@@ -274,10 +274,7 @@ def audit(source: Path) -> tuple[str, list[str]]:
         fail("core-runtime no longer includes rocminfo in source_paths", errors)
 
     feature_cmake = load_text(source, "cmake/therock_features.cmake", errors)
-    if not re.search(
-        r'elseif\(_proc_lower MATCHES "\^\(aarch64\|arm64',
-        feature_cmake,
-    ):
+    if 'elseif(_proc_lower MATCHES "^(aarch64|arm64' not in feature_cmake:
         fail("TheRock CMake feature logic no longer normalizes AArch64", errors)
 
     report = markdown_report(
