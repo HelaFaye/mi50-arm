@@ -174,7 +174,8 @@ def audit(source: Path) -> tuple[str, list[str]]:
 
     supported = load_text(source, "SUPPORTED_GPUS.md", errors)
     gpu_rows: list[list[str]] = []
-    for line in supported.splitlines():
+    linux_support = supported.split("## ROCm on Windows", 1)[0]
+    for line in linux_support.splitlines():
         if re.search(r"\|\s*gfx906\s*\|", line):
             cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
             if len(cells) >= 5:
@@ -209,9 +210,9 @@ def audit(source: Path) -> tuple[str, list[str]]:
             match = re.search(rf'"{key}":\s*(\[[^]]*\])', block)
             if match:
                 matrix[key] = ast.literal_eval(match.group(1))
-        sanity = re.search(r'"sanity_check_only_for_family":\s*(true|false)', block)
+        sanity = re.search(r'"sanity_check_only_for_family":\s*(True|False)', block)
         if sanity:
-            matrix["sanity_check_only_for_family"] = sanity.group(1) == "true"
+            matrix["sanity_check_only_for_family"] = sanity.group(1) == "True"
         runner = re.search(r'"test-runs-on":\s*"([^"]*)"', block)
         if runner:
             matrix["test_runs_on"] = runner.group(1)
