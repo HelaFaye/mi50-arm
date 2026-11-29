@@ -77,6 +77,7 @@ Initial CMake feature selection should be restricted to:
 - `THEROCK_ENABLE_CORE=OFF`
 - `THEROCK_ENABLE_COMPILER=ON`
 - `THEROCK_ENABLE_CORE_RUNTIME=ON`
+- `THEROCK_ENABLE_KPACK=ON`
 - `THEROCK_ENABLE_HIP_RUNTIME=ON`
 - `THEROCK_AMDGPU_TARGETS=gfx906`
 - `THEROCK_BUILD_TESTING=OFF` for the first packaging/build pass
@@ -140,9 +141,11 @@ reuse or mount the production ROCm 6.3.3 prefix here.
 The workflow pins TheRock to the SHA in `lock.json`, fetches the
 `compiler-runtime` source stage without optional DVC payloads, configures
 only the compiler, ROCR runtime, KPack, and HIP runtime features for gfx906,
-then builds the TheRock artifacts and flattened distribution. The script
-records its CMake cache, build/configure logs, submodule pins, source
-manifest, and output provenance report.
+then checks the resolved CMake cache to ensure all optional groups and
+components remain disabled before compilation. It builds the TheRock artifacts
+and flattened distribution only when that allowlist matches exactly. The
+script records its CMake cache, verified feature-selection JSON, build/configure
+logs, submodule pins, source manifest, and output provenance report.
 
 The build output remains on the dedicated ARM64 runner under
 `$THEROCK_BUILDER_ROOT/output/`. Only the compact report directory is uploaded
