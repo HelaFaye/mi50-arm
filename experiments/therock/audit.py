@@ -108,7 +108,7 @@ def markdown_report(
         rows.extend(f"- {error}" for error in errors)
     else:
         rows.append("- None")
-    return "\\n".join(rows) + "\\n"
+    return "\n".join(rows) + "\n"
 
 
 def audit(source: Path) -> tuple[str, list[str]]:
@@ -119,7 +119,7 @@ def audit(source: Path) -> tuple[str, list[str]]:
         commit = git_head(source)
     except subprocess.CalledProcessError as exc:
         raise SystemExit(
-            f"Cannot determine TheRock checkout revision:\\n{exc.output}"
+            f"Cannot determine TheRock checkout revision:\n{exc.output}"
         ) from exc
 
     if commit != lock["commit"]:
@@ -135,7 +135,7 @@ def audit(source: Path) -> tuple[str, list[str]]:
 
     target_cmake = load_text(source, "cmake/therock_amdgpu_targets.cmake", errors)
     target_match = re.search(
-        r"therock_add_amdgpu_target\\(gfx906\\b(?P<body>.*?)^\\)",
+        r"therock_add_amdgpu_target\(gfx906\b(?P<body>.*?)^\)",
         target_cmake,
         re.MULTILINE | re.DOTALL,
     )
@@ -153,7 +153,7 @@ def audit(source: Path) -> tuple[str, list[str]]:
         )
         if exclude_match:
             exclusions = re.findall(
-                r"^\\s+([A-Za-z0-9_-]+)\\s*(?:#.*)?$",
+                r"^\s+([A-Za-z0-9_-]+)\s*(?:#.*)?$",
                 exclude_match.group("items"),
                 re.MULTILINE,
             )
@@ -175,7 +175,7 @@ def audit(source: Path) -> tuple[str, list[str]]:
     supported = load_text(source, "SUPPORTED_GPUS.md", errors)
     gpu_rows: list[list[str]] = []
     for line in supported.splitlines():
-        if re.search(r"\\|\\s*gfx906\\s*\\|", line):
+        if re.search(r"\|\s*gfx906\s*\|", line):
             cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
             if len(cells) >= 5:
                 gpu_rows.append(cells[:5])
@@ -191,7 +191,7 @@ def audit(source: Path) -> tuple[str, list[str]]:
         source, "build_tools/github_actions/amdgpu_family_matrix.py", errors
     )
     matrix_match = re.search(
-        r'^    "gfx906": \\{\\s*\\n(?P<body>.*?)(?=^    "gfx[0-9a-z]+": \\{|\\Z)',
+        r'^    "gfx906": \{\s*\n(?P<body>.*?)(?=^    "gfx[0-9a-z]+": \{|\Z)',
         matrix_text,
         re.MULTILINE | re.DOTALL,
     )
@@ -206,13 +206,13 @@ def audit(source: Path) -> tuple[str, list[str]]:
     else:
         block = matrix_match.group("body").split('"windows":', 1)[0]
         for key in ("builds_on_trigger", "tests_on_trigger"):
-            match = re.search(rf'"{key}":\\s*(\\[[^]]*\\])', block)
+            match = re.search(rf'"{key}":\s*(\[[^]]*\])', block)
             if match:
                 matrix[key] = ast.literal_eval(match.group(1))
-        sanity = re.search(r'"sanity_check_only_for_family":\\s*(true|false)', block)
+        sanity = re.search(r'"sanity_check_only_for_family":\s*(true|false)', block)
         if sanity:
             matrix["sanity_check_only_for_family"] = sanity.group(1) == "true"
-        runner = re.search(r'"test-runs-on":\\s*"([^"]*)"', block)
+        runner = re.search(r'"test-runs-on":\s*"([^"]*)"', block)
         if runner:
             matrix["test_runs_on"] = runner.group(1)
 
@@ -275,7 +275,7 @@ def audit(source: Path) -> tuple[str, list[str]]:
 
     feature_cmake = load_text(source, "cmake/therock_features.cmake", errors)
     if not re.search(
-        r'elseif\\(_proc_lower MATCHES "\\^\\(aarch64\\|arm64',
+        r'elseif\(_proc_lower MATCHES "\^\(aarch64\|arm64',
         feature_cmake,
     ):
         fail("TheRock CMake feature logic no longer normalizes AArch64", errors)
