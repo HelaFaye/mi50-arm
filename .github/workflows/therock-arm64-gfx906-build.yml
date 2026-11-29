@@ -1,0 +1,61 @@
+name: TheRock ARM64 gfx906 native core build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: therock-arm64-gfx906-native-build
+  cancel-in-progress: false
+
+jobs:
+  validate_source:
+    name: Validate pinned TheRock sources and build script
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+      - name: Validate build script
+        run: |
+          bash -n scripts/build-therock-arm64-gfx906.sh
+          shellcheck -x scripts/build-therock-arm64-gfx906.sh
+      - name: Fetch pinned TheRock source and audit metadata
+        run: |
+          mkdir -p "$RUNNER_TEMP/therock-source"
+          ref=$(python3 -c 'import json; print(json.load(open("experiments/therock/lock.json"))["commit"])')
+          git -C "$RUNNER_TEMP/therock-source" init
+          git -C "$RUNNER_TEMP/therock-source" remote add origin https://github.com/ROCm/TheRock.git
+          git -C "$RUNNER_TEMP/therock-source" fetch --depth 1 origin "$ref"
+          git -C "$RUNNER_TEMP/therock-source" checkout --detach FETCH_HEAD
+          python3 experiments/therock/audit.py --source "$RUNNER_TEMP/therock-source"
+
+  build_core:
+    name: Build minimal native ARM64 ROCm core for gfx906
+    needs: validate_source
+    runs-on: [self-hosted, linux, arm64, therock-arm64-builder]
+    timeout-minutes: 360
+    env:
+      THEROCK_BUILDER_ROOT: ${{ vars.THEROCK_BUILDER_ROOT || '/mnt/therock-mi50-arm64' }}
+      THEROCK_BUILD_JOBS: '2'
+      THEROCK_FETCH_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build pinned TheRock core artifacts
+        run: bash scripts/build-therock-arm64-gfx906.sh
+      - name: Retain build report and source provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: therock-arm64-gfx906-report-${{ github.run_id }}
+          path: ${{ vars.THEROCK_BUILDER_ROOT || '/mnt/therock-mi50-arm64' }}/reports/
+          if-no-files-found: error
+          retention-days: 30
