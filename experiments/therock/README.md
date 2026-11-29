@@ -108,16 +108,47 @@ ROCm.
 
 ### Phase B — native ARM64 core build
 
-Use a dedicated native AArch64 Linux builder with a separate persistent
-workspace (at least 240 GB free). The initial build should use TheRock's
-documented Ubuntu 24.04 environment and pinned source revision, with the
-minimal feature selection above.
+The manual workflow is **Actions → TheRock ARM64 gfx906 native core build**.
+It has two jobs:
 
-Use `build_tools/fetch_sources.py` and the `compiler-runtime` stage as the
-starting source-set boundary, then verify the resolved enabled-feature report
-before building. The stage includes more groups than our intended allowlist;
-the CMake feature report and produced artifact manifest must prove that
-unwanted components stayed disabled.
+1. Source validation on a standard Ubuntu 24.04 runner.
+2. The native build on one dedicated self-hosted runner labelled
+   `self-hosted`, `linux`, `arm64`, and `therock-arm64-builder`.
+
+The build runner must be AArch64 Ubuntu 24.04, have at least 240 GiB free on a
+dedicated persistent filesystem, and provide GCC/G++, GFortran, CMake, Ninja,
+Python 3.11+, pkg-config, Git, and the utilities checked by the build script.
+The runner must also have TheRock's pinned patched `patchelf`; upstream
+documents installing it from the checked-out TheRock source with:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  gfortran git ninja-build cmake g++ pkg-config xxd automake libtool \
+  python3-venv python3-dev libegl1-mesa-dev texinfo bison flex curl make
+sudo env INSTALL_PREFIX=/usr/local \
+  ./dockerfiles/install_pinned_patchelf.sh
+```
+
+Mount a dedicated persistent filesystem at `/mnt/therock-mi50-arm64` and
+grant ownership to the runner account. The script rejects the system root
+filesystem and less than 240 GiB free space. To use a different mount path,
+set the repository Actions variable `THEROCK_BUILDER_ROOT` to its absolute
+path. This storage is separate from the x86-64 MI50 image builder; do not
+reuse or mount the production ROCm 6.3.3 prefix here.
+
+The workflow pins TheRock to the SHA in `lock.json`, fetches the
+`compiler-runtime` source stage without optional DVC payloads, configures
+only the compiler, ROCR runtime, KPack, and HIP runtime features for gfx906,
+then builds the TheRock artifacts and flattened distribution. The script
+records its CMake cache, build/configure logs, submodule pins, source
+manifest, and output provenance report.
+
+The build output remains on the dedicated ARM64 runner under
+`$THEROCK_BUILDER_ROOT/output/`. Only the compact report directory is uploaded
+as an Actions artifact for 30 days. This first stage proves a native ARM64
+build and checks the host executables' ELF architecture; it does not prove
+the resulting stack can run on the MI50.
 
 Do not deploy these outputs into the production image yet. Preserve the full
 artifact directory, TheRock manifest, configure log, and build log.
