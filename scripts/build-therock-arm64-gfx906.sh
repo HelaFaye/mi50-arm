@@ -8,9 +8,9 @@ log()  { printf '\n[therock-mi50] %s\n' "$*"; }
 
 REPO_URL=https://github.com/ROCm/TheRock.git
 PIN_FILE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)/experiments/therock/lock.json"
-BUILDER_ROOT=$${THEROCK_BUILDER_ROOT:-/mnt/therock-mi50-arm64}
-BUILD_JOBS=$${THEROCK_BUILD_JOBS:-2}
-FETCH_JOBS=$${THEROCK_FETCH_JOBS:-4}
+BUILDER_ROOT=${THEROCK_BUILDER_ROOT:-/mnt/therock-mi50-arm64}
+BUILD_JOBS=${THEROCK_BUILD_JOBS:-2}
+FETCH_JOBS=${THEROCK_FETCH_JOBS:-4}
 
 [ -f "$PIN_FILE" ] || fail "TheRock pin file not found: $PIN_FILE"
 ROCK_REF=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$PIN_FILE")
@@ -30,8 +30,8 @@ esac
 # The first upstream build proof uses the documented Ubuntu 24.04 environment.
 # shellcheck disable=SC1091
 source /etc/os-release
-[ "${ID:-}" = ubuntu ] || fail "Expected Ubuntu 24.04; found $${ID:-unknown}"
-[ "${VERSION_ID:-}" = 24.04 ] || fail "Expected Ubuntu 24.04; found $${VERSION_ID:-unknown}"
+[ "${ID:-}" = ubuntu ] || fail "Expected Ubuntu 24.04; found ${ID:-unknown}"
+[ "${VERSION_ID:-}" = 24.04 ] || fail "Expected Ubuntu 24.04; found ${VERSION_ID:-unknown}"
 
 [ -d "$BUILDER_ROOT" ] || fail "Builder storage directory does not exist: $BUILDER_ROOT"
 [ -w "$BUILDER_ROOT" ] || fail "Builder storage is not writable: $BUILDER_ROOT"
