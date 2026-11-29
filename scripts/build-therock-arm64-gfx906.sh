@@ -125,6 +125,63 @@ CMAKE_ARGS=(
 cmake -S "$SOURCE" -B "$BUILD" "${CMAKE_ARGS[@]}" 2>&1 | tee "$REPORTS/configure.log"
 cp -f "$BUILD/CMakeCache.txt" "$REPORTS/CMakeCache.txt"
 
+log 'Verifying the resolved CMake feature selection before compiling.'
+python3 - "$BUILD/CMakeCache.txt" "$REPORTS/feature-selection.json" <<'PY_FEATURES'
+import json
+import re
+import sys
+from pathlib import Path
+
+cache_path = Path(sys.argv[1])
+report_path = Path(sys.argv[2])
+values = {}
+for line in cache_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    match = re.match(r"^([^:#]+):BOOL=(ON|OFF)$", line)
+    if match:
+        values[match.group(1)] = match.group(2)
+
+expected_on = {
+    "THEROCK_ENABLE_COMPILER",
+    "THEROCK_ENABLE_CORE_RUNTIME",
+    "THEROCK_ENABLE_KPACK",
+    "THEROCK_ENABLE_HIP_RUNTIME",
+}
+expected_off = {
+    "THEROCK_ENABLE_ALL",
+    "THEROCK_ENABLE_CORE",
+    "THEROCK_ENABLE_COMM_LIBS",
+    "THEROCK_ENABLE_CV_LIBS",
+    "THEROCK_ENABLE_STORAGE_LIBS",
+    "THEROCK_ENABLE_DEBUG_TOOLS",
+    "THEROCK_ENABLE_MATH_LIBS",
+    "THEROCK_ENABLE_ML_LIBS",
+    "THEROCK_ENABLE_PROFILER",
+    "THEROCK_ENABLE_DC_TOOLS",
+    "THEROCK_ENABLE_MEDIA_LIBS",
+    "THEROCK_ENABLE_EMULATION",
+    "THEROCK_ENABLE_CORE_AMDSMI",
+    "THEROCK_ENABLE_CORE_RUNTIME_TESTS",
+    "THEROCK_ENABLE_CORE_KFDTESTS",
+    "THEROCK_ENABLE_OCL_ICD",
+    "THEROCK_ENABLE_OCL_RUNTIME",
+}
+errors = []
+for key in sorted(expected_on):
+    actual = values.get(key)
+    if actual != "ON":
+        errors.append(f"{key}: expected ON, got {actual!r}")
+for key in sorted(expected_off):
+    actual = values.get(key)
+    if actual != "OFF":
+        errors.append(f"{key}: expected OFF, got {actual!r}")
+if errors:
+    raise SystemExit("Unsafe TheRock feature selection:\n  " + "\n  ".join(errors))
+
+selected = {key: values[key] for key in sorted(expected_on | expected_off)}
+report_path.write_text(json.dumps(selected, indent=2) + "\n")
+print(f"Verified {len(selected)} explicit TheRock feature settings")
+PY_FEATURES
+
 log 'Building only the configured TheRock artifacts and flattened distribution.'
 cmake --build "$BUILD" --target therock-artifacts therock-dist \
   --parallel "$BUILD_JOBS" 2>&1 | tee "$REPORTS/build.log"
@@ -180,6 +237,7 @@ manifest = {
     "host_os": os_release.get("PRETTY_NAME", ""),
     "gpu_target": os.environ["ROCK_TARGET"],
     "enabled_artifact_count": int(os.environ["ARTIFACT_COUNT"]),
+  "feature_selection_report": str(reports / "feature-selection.json"),
     "build_directory": str(build),
     "artifacts_directory": str(build / "artifacts"),
     "distribution_directory": str(build / "dist"),
