@@ -56,10 +56,23 @@ python3 -c 'import tomllib' >/dev/null 2>&1 || fail "Python 3.11+ with tomllib i
 
 SOURCE="$BUILDER_ROOT/source"
 OUTPUT="$BUILDER_ROOT/output"
-BUILD="$OUTPUT/build"
+BUILD="$OUTPUT/build-$ROCK_REF-gfx906-minimal"
+CONFIG_MARKER="$BUILD/.mi50-therock-build-config"
+CONFIG_SIGNATURE="$ROCK_REF|gfx906|minimal-core-v1"
 VENV="$BUILDER_ROOT/venv"
 REPORTS="$BUILDER_ROOT/reports"
 mkdir -p "$BUILDER_ROOT" "$OUTPUT" "$REPORTS"
+
+# Never reuse an unmarked CMake build tree: old enabled components could leave
+# stale artifacts that look like outputs of this minimal configuration.
+if [ -d "$BUILD" ]; then
+  if [ -f "$CONFIG_MARKER" ]; then
+    [ "$(cat "$CONFIG_MARKER")" = "$CONFIG_SIGNATURE" ] || fail "Existing build tree has a different config signature: $BUILD"
+  elif [ -n "$(find "$BUILD" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+    fail "Refusing to reuse an unmarked non-empty build tree: $BUILD; inspect and move it aside"
+  fi
+fi
+mkdir -p "$BUILD"
 
 if [ ! -e "$SOURCE" ]; then
   log "Cloning pinned TheRock source into $SOURCE"
@@ -181,6 +194,7 @@ selected = {key: values[key] for key in sorted(expected_on | expected_off)}
 report_path.write_text(json.dumps(selected, indent=2) + "\n")
 print(f"Verified {len(selected)} explicit TheRock feature settings")
 PY_FEATURES
+printf '%s\n' "$CONFIG_SIGNATURE" > "$CONFIG_MARKER"
 
 log 'Building only the configured TheRock artifacts and flattened distribution.'
 cmake --build "$BUILD" --target therock-artifacts therock-dist \
