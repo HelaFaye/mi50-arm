@@ -1,0 +1,46 @@
+name: TheRock ARM64 gfx906 source audit
+
+on:
+  push:
+    branches:
+      - experiment/therock-arm64-gfx906
+    paths:
+      - "experiments/therock/**"
+      - ".github/workflows/therock-arm64-gfx906-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-audit:
+    name: Audit pinned TheRock gfx906 and ARM64 metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read pinned upstream revision
+        id: pin
+        run: |
+          ref=$(python3 -c 'import json; print(json.load(open("experiments/therock/lock.json"))["commit"])')
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch pinned TheRock source without submodules
+        env:
+          THEROCK_REF: ${{ steps.pin.outputs.ref }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/therock-source"
+          git -C "$RUNNER_TEMP/therock-source" init
+          git -C "$RUNNER_TEMP/therock-source" remote add origin https://github.com/ROCm/TheRock.git
+          git -C "$RUNNER_TEMP/therock-source" fetch --depth 1 origin "$THEROCK_REF"
+          git -C "$RUNNER_TEMP/therock-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/therock-source" rev-parse HEAD)" = "$THEROCK_REF"
+
+      - name: Audit gfx906 readiness, exclusions, and ARM64 core artifacts
+        run: |
+          python3 experiments/therock/audit.py \
+            --source "$RUNNER_TEMP/therock-source" \
+            --summary "$GITHUB_STEP_SUMMARY"
