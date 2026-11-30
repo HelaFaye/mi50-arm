@@ -29,10 +29,11 @@ for token in (
     "needs: [validate_source, rebuild_rocm]",
     "self-hosted, linux, x64, mi50-image-builder",
     "timeout-minutes: 360",
-    "actions/upload-artifact@v4",
-    "mi50-resolute-orangepi5-plus-",
+    "contents: write",
+    "gh release create",
+    "--prerelease",
     "MI50_IMAGE_REPORT_DIR:",
-    "compression-level: 0",
+    "github.run_attempt",
 ):
     if token not in workflow:
         raise SystemExit(f"Workflow is missing required control: {token}")
@@ -40,7 +41,7 @@ for token in (
 for token in (
     "COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)",
     "MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)",
-    "MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint)",
+    "MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint gh split)",
     "STAGE=\"$AREA/mi50-resolute-stage\"",
     "Invalidating stale image staging tree after successful ROCm rebuild",
     "rm -rf -- \"$STAGE\"",
@@ -51,7 +52,11 @@ for token in (
     "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts",
     "amdgpu_gtt_mgr.o",
     "zstd -t",
-    'cp -f "$COMPRESSED" "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"',
+    "split -b 1800M -d -a 3",
+    "2147483648",
+    "REASSEMBLED_SHA",
+    "README-download.txt",
+    "RELEASE_ASSETS",
     "REPORT_FREE_KB",
     "REQUIRED_FREE_KB",
     "120 * 1024 * 1024",
@@ -79,15 +84,15 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
     if token not in ELF_CHECKER.read_text():
         raise SystemExit(f"Rootfs dependency checker is missing required behavior: {token}")
 
-if "uploaded as one GitHub Actions" not in doc:
-    raise SystemExit("Documentation must explain that the compressed image is published as a workflow artifact")
-if "raw image remains on the self-hosted builder" not in doc:
+if "GitHub prerelease" not in doc or "smaller than 2 GiB" not in doc:
+    raise SystemExit("Documentation must explain the size-safe GitHub prerelease publishing model")
+if "raw image itself remains" not in doc:
     raise SystemExit("Documentation must explain that the raw image remains on persistent builder storage")
 if "exactly one online runner" not in doc:
     raise SystemExit("Documentation must explain the single-runner persistent-workspace constraint")
 
 print("PASS: path-filtered default-branch pushes and manual rebuild controls are wired")
-print("PASS: compressed image and verification report are staged for artifact upload")
+print("PASS: split image and verification report are staged for a GitHub prerelease")
 print("PASS: manual rebuild workflow is self-hosted, sequenced, and bounded")
 print("PASS: cross-build and Armbian image stages are both wired")
 print("PASS: image audit covers identity, integrity, ROCm, and MI50 integration")
