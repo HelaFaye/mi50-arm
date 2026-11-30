@@ -264,26 +264,28 @@ real ROCr interoperability testing.
   This report independently describes two RK3588 eGPU constraints: lack of
   PCIe cache coherency and limited prefetchable PCIe address space, and points
   readers to Mario Bălănică's patch set. It corroborates the general problem
-  class, but does not establish our exact 1 GiB window calculation or the
-  MI50 BAR resize failure code; those are documented from our board's device
-  tree / PCI resource investigation.
-- **`daimonionnn/amd-vega-rocm-vulkan-llm-toolkit`**
-  ([repository](https://github.com/daimonionnn/amd-vega-rocm-vulkan-llm-toolkit))
-  is a separate Vega 8 / discrete Vega 10, primarily gfx900, project. Its
-  ROCm 6.3.4 Tensile findings concern gfx900 / Vega10 and are not evidence
-  that ROCm 6.3.4 shipped MI50/gfx906 kernels. It is not a source for this
-  project's gfx906 code or kernel files.
+  class, but does not establish our exact 1 GiB window calculation or
+  `-ENOTSUPP` resize refusal; those come from our board device-tree and Linux
+  PCI resource investigation, not from that forum report.
+`daimonionnn/amd-vega-rocm-vulkan-llm-toolkit`
+([repository](https://github.com/daimonionnn/amd-vega-rocm-vulkan-llm-toolkit))
+is a separate Vega 8 (gfx90c, run with a gfx900 override) / discrete Vega 10
+(gfx900) project. Its ROCm 6.3.4 Tensile package and backport findings are for
+**gfx900**, including MI25-class discrete Vega 10 testing; they are not
+evidence that ROCm 6.3.4 shipped MI50/gfx906 kernels. It is not a source for
+this project's gfx906 code or kernel files.
 
 ### Research leads supplied by Gemini Hydrogen
 
-Gemini Hydrogen supplied the earlier list of possible contributors and source
-references to the project maintainer. That list was a research lead, not
-verified provenance. This review checked the repository tree, pinned build
-inputs and public upstream sources; the corrections and distinctions above
-record what could and could not be substantiated. Git history still identifies
+The project maintainer identifies **Gemini Hydrogen** as a prior project
+collaborator. Gemini supplied the earlier list of possible contributors and
+source references; that list is credited as prior research, not treated as
+verified code provenance. This review checked the repository tree, pinned
+build inputs and public upstream sources; the corrections and distinctions
+above record what could and could not be substantiated. Git history identifies
 the gfx906 prototype files as introduced under the repository's `HelaFaye`
-account; no separate commit evidence was found attributing their authorship to
-Gemini Hydrogen.
+account, but does not record file-level authorship contributions from Gemini
+Hydrogen.
 
 ## Attribution limits
 
