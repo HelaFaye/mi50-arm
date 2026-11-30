@@ -91,6 +91,43 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
   `LLAMA_FORK=mx ./scripts/build-llamacpp.sh hip`. Run it with `-lm dio`, and don't set
   `HSA_FORCE_FINE_GRAIN_PCIE=1` on RK3588, because the board's PCIe isn't coherent.
 
+## Acknowledgments & upstream references
+
+This project combines upstream APIs/specifications with local integration work.
+The following projects and researchers are credited as references or
+dependencies; this list does **not** imply that their code is copied into this
+repository or that they validated the Orange Pi 5 Plus + MI50 combination.
+
+- **ARM PCIe / eGPU work:** D. Scott Phillips and Ampere Computing for the
+  original Altra alignment-fixup / PCIe erratum work; Mario Bălănică for
+  `arm-pcie-gpu-patches` and its RK3588 + Radeon RX 580 testing; Yang Bo and
+  Jeff Geerling for Raspberry Pi ARM64 TTM coherency work; Joshua Warren for
+  related Apple Silicon non-coherent GTT work; and Interfacing Linux for its
+  RK3588 AMD eGPU report. See [patch provenance](docs/PATCH-PROVENANCE.md).
+- **MI50 hardware references:** `evilJazz`'s community VBIOS comparison,
+  including its credit to **Merom Green** for `V420.rom`; and
+  `nullkalahar/mi50-rocm7` for community notes and gfx906 rocBLAS/Tensile
+  recovery experience. These are reports, not AMD qualification.
+- **ROCm / GPU ABI references:** AMD ROCm / ROCR-Runtime, LLVM's AMDGPU
+  documentation and relocation definitions, Linux AMDGPU GFX9 / Vega20 SDMA
+  definitions, and the public `libdrm_amdgpu` API. The experimental HSA shim
+  re-declares only a partial ABI subset; it does not vendor the ROCR headers.
+- **ML build dependencies:** PyTorch and bitsandbytes Foundation for their
+  upstream source/build systems; ROCm component repositories (including
+  rocBLAS, hipBLAS, MIOpen and their dependencies) for the actual libraries.
+  This project uses **MIOpen**, not MIVision.
+- **Operational community notes:** Raffaele Spezia's MI50 inference guide for
+  its anecdotal graceful-shutdown / SDMA troubleshooting suggestions. We treat
+  them as leads to test, not established root causes.
+- **Prior research review:** Gemini Hydrogen supplied an earlier attribution
+  lead list. Its claims were checked against repository contents and public
+  source material; corrections and scope limits are recorded in the provenance
+  guide.
+
+The repository currently has no top-level `LICENSE` or `NOTICE` declaring a
+project-wide license. These acknowledgments do not grant licenses to any
+third-party materials; see the relevant upstream projects for their terms.
+
 ## Repo layout
 
 | Path | What it is |
