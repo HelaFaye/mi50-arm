@@ -196,13 +196,18 @@ pinned here to **`rocm-6.3.3`**, matching this project's native ROCm source
 baseline. The shim is not a copied implementation of ROCR and is not a
 drop-in `libhsa-runtime64.so`.
 
-The official public headers carry the **University of Illinois/NCSA Open
-Source License** and AMD copyright notices. Those headers are **not vendored**
-in this repository; the shim keeps a partial local ABI representation and
-cross-checks key values/layouts with compile-time assertions. Do not add an
-MIT SPDX identifier to these files on the basis of the Gemini-suggested
-comment. If the actual upstream headers are ever copied into the repository,
-preserve their full NCSA license and copyright notices.
+The official public headers
+[`hsa.h`](https://github.com/ROCm/ROCR-Runtime/blob/rocm-6.3.3/runtime/hsa-runtime/inc/hsa.h),
+[`hsa_ext_amd.h`](https://github.com/ROCm/ROCR-Runtime/blob/rocm-6.3.3/runtime/hsa-runtime/inc/hsa_ext_amd.h),
+and
+[`AMDHSAKernelDescriptor.h`](https://github.com/ROCm/ROCR-Runtime/blob/rocm-6.3.3/runtime/hsa-runtime/loader/AMDHSAKernelDescriptor.h)
+carry the **University of Illinois/NCSA Open Source License** and AMD
+copyright notices. Those headers are **not vendored** in this repository; the
+shim and code-object helper maintain a partial local ABI representation and
+cross-check key values/layouts with compile-time assertions and tests. Do not
+add an MIT SPDX identifier to these files on the basis of the
+Gemini-suggested comment. If the actual upstream headers are ever copied into
+the repository, preserve their full NCSA license and copyright notices.
 
 During this review, the local shim's status-code constants were found to
 differ from the pinned `rocm-6.3.3` ABI for
