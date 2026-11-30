@@ -89,21 +89,29 @@ jobs:
       }}
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 360
+    permissions:
+      contents: write
     env:
       MI50_BUILDER_ROOT: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}
       MI50_ARMBIAN_REF: ${{ inputs.armbian_ref || 'db15c9ea657a9723dfb62d0c862d17a33987d12a' }}
-      MI50_IMAGE_REPORT_DIR: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}/mi50-image-report-${{ github.run_id }}
+      MI50_IMAGE_REPORT_DIR: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}/mi50-image-report-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
       - name: Build, verify, and compress Resolute image
         run: scripts/ci-build-mi50-resolute-image.sh image
-      - name: Upload compressed image and verification report
-        uses: actions/upload-artifact@v4
-        with:
-          name: mi50-resolute-orangepi5-plus-${{ github.run_id }}
-          path: ${{ env.MI50_IMAGE_REPORT_DIR }}/
-          if-no-files-found: error
-          # The image is already Zstandard-compressed; do not spend CPU
-          # recompressing it into the Actions artifact ZIP.
-          compression-level: 0
-          retention-days: 30
+      - name: Publish verified image as a GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="mi50-resolute-${GITHUB_SHA:0:12}-run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" "$MI50_IMAGE_REPORT_DIR"/* \\
+            --title "MI50 Resolute Orange Pi 5 Plus CI build ${GITHUB_RUN_NUMBER}" \\
+            --notes-file "$MI50_IMAGE_REPORT_DIR/README-download.txt" \\
+            --target "$GITHUB_SHA" \\
+            --prerelease
+          release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag"
+          {
+            printf '\\n## Published image release\\n\\n'
+            printf '[Download the MI50 Resolute Orange Pi 5 Plus prerelease](%s)\\n' "$release_url"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published image release: %s\\n' "$release_url"
