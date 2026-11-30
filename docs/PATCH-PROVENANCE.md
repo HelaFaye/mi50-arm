@@ -257,9 +257,9 @@ real ROCr interoperability testing.
   Its MI50 guide advises graceful process shutdown, avoiding `SIGKILL`, and
   trying `HSA_ENABLE_SDMA=0` for occasional freezes during heavy DMA
   transfers. This is anecdotal troubleshooting guidance; it does not establish
-  a universal MI50 reset bug or prove a root cause. The project identifies its
-  documentation as CC BY-NC-SA 4.0; we link rather than reproduce its text
-  or code.
+  a universal MI50 reset bug or prove a root cause. The repository's
+  `License.md` identifies the material as CC BY-NC 4.0; we link rather than
+  reproduce its text or code.
 - **Interfacing Linux — [AMD GPU on the ROCK 5 ITX+ (RK3588)](https://interfacinglinux.com/community/sbchardware/amd-gpu-on-the-rock-5-itx-rk3588/).**
   This report independently describes two RK3588 eGPU constraints: lack of
   PCIe cache coherency and limited prefetchable PCIe address space, and points
