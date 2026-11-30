@@ -43,7 +43,7 @@ test against the patched CLR checkout. Its final verification builds a separate 
 under `$HOST_ROCM`. That driver uses `HIP_CLANG_PATH=$HOST_LLVM/bin` for
 host-runnable Clang, while `HIP_PATH`, `HIP_ROCCLR_HOME`, `HIP_LIB_PATH`,
 and `DEVICE_LIB_PATH` point at the AArch64 target ROCm prefix. Explicit
-AArch64 target, sysroot, GCC runtime, linker, rpath, and rpath-link flags are
+AArch64 target, sysroot, GCC runtime, ROCm/HIP installation paths, target HIP headers, linker, rpath, and rpath-link flags are
 passed to compile and link `tests/hip-smoke.hip` for gfx906. The resulting
 binary is checked as AArch64 and its dependencies are validated against the
 Noble sysroot/target prefix. The AArch64 target `hipcc` is never executed on

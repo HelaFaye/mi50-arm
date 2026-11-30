@@ -2152,8 +2152,8 @@ stage_verify() {
   HIP_CLANG_PATH="$HOST_LLVM/bin" \
   HIP_LIB_PATH="$TARGET_ROCM/lib" \
   DEVICE_LIB_PATH="$TARGET_ROCM/amdgcn/bitcode" \
-  HIPCC_COMPILE_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++" \
-  HIPCC_LINK_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ -fuse-ld=lld -Wl,-rpath,/opt/rocm/lib -Wl,-rpath-link,$rpath_link" \
+  HIPCC_COMPILE_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -I$TARGET_ROCM/include" \
+  HIPCC_LINK_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -fuse-ld=lld -Wl,-rpath,/opt/rocm/lib -Wl,-rpath-link,$rpath_link" \
     "$HOST_ROCM/bin/hipcc" --offload-arch=gfx906 \
       "$REPO_ROOT/tests/hip-smoke.hip" -o "$smoke_bin"
   readelf -h "$smoke_bin" | grep -q 'Machine:.*AArch64' \
