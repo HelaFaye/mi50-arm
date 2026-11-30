@@ -104,14 +104,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="mi50-resolute-${GITHUB_SHA:0:12}-run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" "$MI50_IMAGE_REPORT_DIR"/* \\
-            --title "MI50 Resolute Orange Pi 5 Plus CI build ${GITHUB_RUN_NUMBER}" \\
-            --notes-file "$MI50_IMAGE_REPORT_DIR/README-download.txt" \\
-            --target "$GITHUB_SHA" \\
+          gh release create "$tag" "$MI50_IMAGE_REPORT_DIR"/* \
+            --title "MI50 Resolute Orange Pi 5 Plus CI build ${GITHUB_RUN_NUMBER}" \
+            --notes-file "$MI50_IMAGE_REPORT_DIR/README-download.txt" \
+            --target "$GITHUB_SHA" \
             --prerelease
           release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag"
           {
-            printf '\\n## Published image release\\n\\n'
-            printf '[Download the MI50 Resolute Orange Pi 5 Plus prerelease](%s)\\n' "$release_url"
+            printf '\n## Published image release\n\n'
+            printf '[Download the MI50 Resolute Orange Pi 5 Plus prerelease](%s)\n' "$release_url"
           } >> "$GITHUB_STEP_SUMMARY"
-          printf 'Published image release: %s\\n' "$release_url"
+          printf 'Published image release: %s\n' "$release_url"
