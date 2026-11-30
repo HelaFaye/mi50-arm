@@ -5,6 +5,7 @@
  * and packet layouts is checked against ROCm/ROCR-Runtime tag rocm-6.3.3:
  *   runtime/hsa-runtime/inc/hsa.h
  *   runtime/hsa-runtime/inc/hsa_ext_amd.h
+ *   runtime/hsa-runtime/loader/AMDHSAKernelDescriptor.h
  *
  * The GFX9 PM4 and SDMA hardware definitions are cross-checked against Linux
  * v6.12 AMDGPU sources; AMDGPU ELF relocation values and kernel descriptor
