@@ -6,9 +6,10 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/mi50-resolute-image.yml"
 BUILDER = ROOT / "scripts/ci-build-mi50-resolute-image.sh"
 VERIFIER = ROOT / "scripts/verify-mi50-resolute-image.sh"
+ELF_CHECKER = ROOT / "scripts/check-mi50-image-elf-deps.py"
 DOC = ROOT / "docs/MI50-IMAGE-CI.md"
 
-for path in (WORKFLOW, BUILDER, VERIFIER, DOC):
+for path in (WORKFLOW, BUILDER, VERIFIER, ELF_CHECKER, DOC):
     if not path.is_file():
         raise SystemExit(f"Required MI50 CI file is missing: {path.relative_to(ROOT)}")
 
@@ -30,6 +31,12 @@ for token in (
         raise SystemExit(f"Workflow is missing required control: {token}")
 
 for token in (
+    "COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)",
+    "MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)",
+    "MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint)",
+    "STAGE=\"$AREA/mi50-resolute-stage\"",
+    "Invalidating stale image staging tree after successful ROCm rebuild",
+    "rm -rf -- \"$STAGE\"",
     "scripts/build-rocm-arm64-cross.sh",
     "scripts/prepare-mi50-resolute-image.sh",
     "./compile.sh mi50-resolute",
@@ -53,9 +60,14 @@ for token in (
     "mi50-power-cap.service",
     "mi50-device-access.timer",
     "amdgpu.ko",
+    "check-mi50-image-elf-deps.py",
 ):
     if token not in verifier:
         raise SystemExit(f"Image verifier is missing required assertion: {token}")
+
+for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
+    if token not in ELF_CHECKER.read_text():
+        raise SystemExit(f"Rootfs dependency checker is missing required behavior: {token}")
 
 if "not uploaded to Actions artifact storage" not in doc:
     raise SystemExit("Documentation must explain why the large disk image is retained on the builder")
@@ -65,4 +77,5 @@ if "exactly one online runner" not in doc:
 print("PASS: manual rebuild workflow is self-hosted, sequenced, and bounded")
 print("PASS: cross-build and Armbian image stages are both wired")
 print("PASS: image audit covers identity, integrity, ROCm, and MI50 integration")
+print("PASS: cross-build and Resolute ELF dependency regression tests are wired")
 print("PASS: build output retention and runner requirements are documented")

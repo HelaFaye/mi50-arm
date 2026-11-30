@@ -17,6 +17,13 @@ jobs:
         run: ./tests/test-gpu-parity.sh
       - name: MI50 Armbian image integration static checks
         run: python3 tests/test-mi50-armbian-image.py
+      - name: ROCm ARM64 cross-build regression suites
+        run: |
+          python3 tests/test-rocm-arm64-cross.py
+          python3 tests/test-rocm-arm64-cross-milestone4.py
+          python3 tests/test-rocm-arm64-cross-version-script.py
+      - name: Resolute image ELF dependency checker fixtures
+        run: python3 tests/test-mi50-resolute-elf-deps.py
       - name: MI50 Resolute preparation fixture and repeat-run test
         run: python3 tests/test-mi50-resolute-prepare.py
       - name: MI50 Resolute rebuild workflow policy checks

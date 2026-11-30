@@ -38,6 +38,13 @@ build-tool selection, and target-triple propagation. The older
 Those changes are for the **cross-build experiment**, not requirements of
 `scripts/build-rocm-aarch64.sh`. The cross path has not been demonstrated to
 produce a complete, hardware-validated ROCm stack on the target system.
+Its `stage_hip` now runs the version-script/dispatch-forwarder regression
+test against the patched CLR checkout. Its final verification also attempts
+to compile and link `tests/hip-smoke.hip` for `gfx906` with the generated
+AArch64 HIP prefix, then checks that the result is an AArch64 executable
+linked to `libamdhip64` and that its dependencies resolve inside the Noble
+sysroot/target prefix. The smoke executable is **not run** by the cross-build:
+it still requires a suitable ARM64 host and physical MI50 for runtime testing.
 See [PATCH-PROVENANCE.md](PATCH-PROVENANCE.md) for patch-by-patch purpose,
 introducing commits, credits, related upstream work, and validation limits.
 

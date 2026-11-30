@@ -116,3 +116,30 @@ quotas.
 This is build-time and filesystem validation only. It does not establish that
 the Orange Pi 5 Plus boots successfully or that the MI50 is detected and
 executes HIP workloads. Those still require hardware tests.
+
+
+## Cache correctness and target-rootfs dependency audit
+
+The builder's `rocm` and `image` modes check separate prerequisite sets.
+The ROCm cross-build mode requires the host LLVM/AMDGPU toolchain, QEMU and
+`mmdebstrap`; it does not require Docker, Zstandard, partition tools, loop
+devices, or mount privileges. Those are image-mode requirements because that
+job runs the Armbian container build and mounts the finished image read-only.
+
+When a `rebuild_rocm=true` job succeeds, it removes the dedicated
+`mi50-resolute-stage` copy. The subsequent image job must therefore stage the
+newly built `target-rocm` prefix instead of reusing an older
+`/opt/rocm` snapshot. Image-only rebuilds remain idempotent and can reuse a
+stage generated from the same cached prefix.
+
+The cross-build's build sysroot is Ubuntu Noble 24.04, while this image uses
+Ubuntu Resolute 26.04. These are deliberately distinct environments. The
+image verifier now scans every ELF object in the packaged ROCm prefix and
+checks direct and transitive `DT_NEEDED` dependencies against libraries
+actually present inside the mounted Resolute rootfs, following in-root
+symlinks and `$ORIGIN` search paths. This catches missing SONAMEs in the
+image that a Noble-only check cannot detect.
+
+This is a filesystem/dependency-presence check. It does not execute the
+AArch64 binaries in Resolute, prove all dynamic-loader search-order behaviour,
+or establish ROCm functionality or physical MI50 operation.

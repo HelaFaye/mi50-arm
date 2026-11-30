@@ -6,9 +6,7 @@ import re
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-CLR = Path(os.environ["MI50_CLR_SOURCE"])
-MAP = CLR / "hipamd/src/hip_hcc.map.in"
-BRIDGE = CLR / "hipamd/src/hip_table_interface.cpp"
+CLR_SOURCE = os.environ.get("MI50_CLR_SOURCE")
 SCRIPT = REPO / "scripts/build-rocm-arm64-cross.sh"
 
 V53 = (
@@ -105,8 +103,20 @@ def wrapper_body(source, symbol):
 class VersionScriptTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.map = MAP.read_text()
-        cls.bridge = BRIDGE.read_text()
+        if not CLR_SOURCE:
+            raise unittest.SkipTest(
+                "MI50_CLR_SOURCE is unset; run this ABI test after the CLR patches in stage_hip."
+            )
+        clr = Path(CLR_SOURCE)
+        if not clr.is_dir():
+            raise FileNotFoundError(f"MI50_CLR_SOURCE is not a directory: {clr}")
+        map_path = clr / "hipamd/src/hip_hcc.map.in"
+        bridge_path = clr / "hipamd/src/hip_table_interface.cpp"
+        for path in (map_path, bridge_path):
+            if not path.is_file():
+                raise FileNotFoundError(f"Required patched CLR source file is missing: {path}")
+        cls.map = map_path.read_text()
+        cls.bridge = bridge_path.read_text()
         cls.script = SCRIPT.read_text()
 
     def test_pch_uses_optional_cpp_pattern_in_hip_42(self):

@@ -55,16 +55,30 @@ MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 if ! [[ "$MEM_KB" =~ ^[0-9]+$ ]] || (( MEM_KB < 24 * 1024 * 1024 )); then
   fail 'Need at least 24 GiB RAM for ROCm/LLVM and Armbian builds'
 fi
-for cmd in git clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja python3 pkg-config readelf findmnt tar patch qemu-aarch64-static mmdebstrap docker zstd fdisk blkid losetup mount umount mountpoint sha256sum file; do
-  command -v "$cmd" >/dev/null 2>&1 || fail "Missing builder prerequisite: $cmd"
+COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)
+case "$MODE" in
+  rocm)
+    MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)
+    ;;
+  image)
+    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint)
+    ;;
+esac
+for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
+  command -v "$cmd" >/dev/null 2>&1 || fail "Missing $MODE-mode builder prerequisite: $cmd"
 done
-clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host clang has no AMDGPU backend'
-printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
-  || fail 'Host clang cannot assemble gfx906 AMDGPU input'
-docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
-sudo -n losetup --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for losetup'
-sudo -n mount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for mount'
-sudo -n umount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for umount'
+
+if [ "$MODE" = rocm ]; then
+  clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host clang has no AMDGPU backend'
+  printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
+    || fail 'Host clang cannot assemble gfx906 AMDGPU input'
+else
+  docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
+  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for read-only image inspection'
+  sudo -n losetup --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for losetup'
+  sudo -n mount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for mount'
+  sudo -n umount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for umount'
+fi
 
 AREA="$BUILDER_ROOT/ArmbianOPi5P"
 ARMBIAN_BUILD="$AREA/build"
@@ -114,6 +128,16 @@ if [ "$MODE" = rocm ]; then
     [ -x "$path" ] || fail "Cross-build did not produce executable: $path"
     readelf -h "$path" | grep -q 'Machine:.*AArch64' || fail "Cross-build output is not AArch64: $path"
   done
+
+  # prepare-mi50-resolute-image.sh is intentionally idempotent for repeated
+  # image-only builds. A freshly rebuilt prefix must invalidate that cached
+  # staging copy or the next image job could package the previous ROCm build.
+  STAGE="$AREA/mi50-resolute-stage"
+  if [ -e "$STAGE" ] || [ -L "$STAGE" ]; then
+    [ -d "$STAGE" ] && [ ! -L "$STAGE" ] || fail "Refusing to remove a non-directory or symlink staging path: $STAGE"
+    log "Invalidating stale image staging tree after successful ROCm rebuild: $STAGE"
+    rm -rf -- "$STAGE"
+  fi
   printf 'ROCM_VER=%s\nPREFIX_INPUTS_SHA=%s\nMI50_REPO_SHA=%s\nARMBIAN_REF=%s\n' \
     "$ROCM_VER" "$PREFIX_INPUTS_SHA" "$(git -C "$REPO_ROOT" rev-parse HEAD)" "$ARMBIAN_REF" \
     > "$WORK_ROOT/.mi50-ci-prefix-manifest"
