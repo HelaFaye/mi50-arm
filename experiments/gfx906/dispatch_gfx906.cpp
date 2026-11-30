@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -75,6 +76,16 @@ struct alignas(64) amd_kernel_descriptor_t {
     uint16_t kernel_code_properties;
     uint8_t  reserved2[6];
 };
+
+static_assert(sizeof(amd_kernel_descriptor_t) == 64);
+static_assert(offsetof(amd_kernel_descriptor_t, group_segment_fixed_size) == 0);
+static_assert(offsetof(amd_kernel_descriptor_t, private_segment_fixed_size) == 4);
+static_assert(offsetof(amd_kernel_descriptor_t, kernarg_size) == 8);
+static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_entry_byte_offset) == 16);
+static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc3) == 44);
+static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc1) == 48);
+static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc2) == 52);
+static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_properties) == 56);
 
 // kernel_code_properties bit masks (LLVM AMDGPUUsage)
 enum KernelCodeProps : uint16_t {
