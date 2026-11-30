@@ -79,9 +79,9 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
     if token not in ELF_CHECKER.read_text():
         raise SystemExit(f"Rootfs dependency checker is missing required behavior: {token}")
 
-if "compressed image is uploaded" not in doc:
+if "uploaded as one GitHub Actions" not in doc:
     raise SystemExit("Documentation must explain that the compressed image is published as a workflow artifact")
-if "raw image remains on the builder" not in doc:
+if "raw image remains on the self-hosted builder" not in doc:
     raise SystemExit("Documentation must explain that the raw image remains on persistent builder storage")
 if "exactly one online runner" not in doc:
     raise SystemExit("Documentation must explain the single-runner persistent-workspace constraint")
