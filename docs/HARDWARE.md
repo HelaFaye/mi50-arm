@@ -88,9 +88,12 @@ bigger.
 
 Whether option 1 above is possible depends on the VBIOS. `check-mi50.sh` reads
 the version (`/sys/bus/pci/devices/<gpu>/vbios_version`, once amdgpu has bound)
-and says which case applies. These are the MI50 32 GB VBIOSes in the community
-comparison at
-<https://gist.github.com/evilJazz/14a4c82a67f2c52a6bb5f9cea02f5e13>:
+and says which case applies. The following MI50 32 GB VBIOS comparison is
+compiled by `evilJazz` in the
+[MI50 32 GB VBIOS gist](https://gist.github.com/evilJazz/14a4c82a67f2c52a6bb5f9cea02f5e13).
+The gist credits **Merom Green** (gfx906 Discord) for providing `V420.rom`.
+Its author cautions that the tested matrix applies to original AMD PCBs; a
+simplified aftermarket PCB may differ:
 
 | VBIOS | Card | Resizable BAR | Full BAR0 | On RK3588 |
 | --- | --- | --- | --- | --- |
