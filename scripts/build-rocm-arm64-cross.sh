@@ -1843,6 +1843,24 @@ stage_hipcc() {
     -DROCM_DIR="$TARGET_ROCM/share/rocm/cmake"
   cmake --build "$BLD/hipcc" --parallel "$JOBS"
   cmake --install "$BLD/hipcc"
+
+  # Build a second, host-native HIPCC frontend. It uses host Clang to drive
+  # AArch64 compilation later; never try to execute TARGET_ROCM/bin/hipcc on
+  # this x86_64 builder.
+  log "Building host-runnable HIPCC frontend into $HOST_ROCM"
+  cmake -S "$SRC/llvm-project/amd/hipcc" -B "$BLD/host-hipcc" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER="$HOST_LLVM/bin/clang" \
+    -DCMAKE_CXX_COMPILER="$HOST_LLVM/bin/clang++" \
+    -DCMAKE_CXX_FLAGS="-include cstdint" \
+    -DCMAKE_INSTALL_PREFIX="$HOST_ROCM" \
+    -DCMAKE_INSTALL_RPATH="$HOST_ROCM/lib" \
+    -DROCM_DIR="$HOST_ROCM/share/rocm/cmake"
+  cmake --build "$BLD/host-hipcc" --parallel "$JOBS"
+  cmake --install "$BLD/host-hipcc"
+  [ -x "$HOST_ROCM/bin/hipcc" ] || die "Host-native HIPCC driver was not installed"
+  readelf -h "$HOST_ROCM/bin/hipcc" | grep -q 'Machine:.*X86-64' \
+    || die "Host HIPCC driver is not an x86_64 executable: $HOST_ROCM/bin/hipcc"
 }
 
 stage_rocr() {
@@ -2113,16 +2131,30 @@ stage_verify() {
   [ -x "$TARGET_ROCM/bin/rocm_agent_enumerator" ] || die "Missing $TARGET_ROCM/bin/rocm_agent_enumerator"
   check_elf_tree "$TARGET_ROCM"
 
-  # Compile and link only: this runs on the x86_64 builder and must not try to
-  # execute the AArch64 host binary or submit work to a physical GPU.
-  local smoke_dir="$BLD/verify-hip-smoke" smoke_bin
+  # Compile and link only through the host-native HIPCC frontend. HIP_PATH
+  # selects the target headers/runtime while HIP_CLANG_PATH selects the
+  # host-runnable Clang binaries; the resulting program is AArch64.
+  local smoke_dir="$BLD/verify-hip-smoke" smoke_bin gcc_dir rpath_link
   smoke_bin="$smoke_dir/hip-smoke"
+  gcc_dir="$SYSROOT/usr/lib/gcc/aarch64-linux-gnu/13"
+  rpath_link="$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+  [ -x "$HOST_ROCM/bin/hipcc" ] || die "Missing host-native HIPCC frontend: $HOST_ROCM/bin/hipcc"
+  [ -d "$TARGET_ROCM/amdgcn/bitcode" ] || die "Missing gfx906 device bitcode: $TARGET_ROCM/amdgcn/bitcode"
+  [ -f "$TARGET_ROCM/include/hip/hip_runtime.h" ] || die "Missing target HIP headers"
+  [ -e "$TARGET_ROCM/lib/libamdhip64.so" ] || die "Missing target HIP runtime library"
+  [ -d "$gcc_dir" ] || die "Missing target GCC runtime directory: $gcc_dir"
   mkdir -p "$smoke_dir"
-  log "Cross-compiling and linking HIP smoke source (execution remains hardware-only)"
-  HIP_PLATFORM=amd ROCM_PATH="$TARGET_ROCM" HIP_PATH="$TARGET_ROCM" \
-    PATH="$TARGET_ROCM/bin:$HOST_LLVM/bin:$PATH" \
-    "$TARGET_ROCM/bin/hipcc" --offload-arch=gfx906 \
-      -Wl,-rpath,/opt/rocm/lib \
+  log "Cross-compiling and linking HIP smoke source with host HIPCC (execution remains hardware-only)"
+  HIP_PLATFORM=amd \
+  HIP_PATH="$TARGET_ROCM" \
+  HIP_ROCCLR_HOME="$TARGET_ROCM" \
+  ROCM_PATH="$TARGET_ROCM" \
+  HIP_CLANG_PATH="$HOST_LLVM/bin" \
+  HIP_LIB_PATH="$TARGET_ROCM/lib" \
+  DEVICE_LIB_PATH="$TARGET_ROCM/amdgcn/bitcode" \
+  HIPCC_COMPILE_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++" \
+  HIPCC_LINK_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ -fuse-ld=lld -Wl,-rpath,/opt/rocm/lib -Wl,-rpath-link,$rpath_link" \
+    "$HOST_ROCM/bin/hipcc" --offload-arch=gfx906 \
       "$REPO_ROOT/tests/hip-smoke.hip" -o "$smoke_bin"
   readelf -h "$smoke_bin" | grep -q 'Machine:.*AArch64' \
     || die "HIP smoke executable is not AArch64: $smoke_bin"

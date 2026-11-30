@@ -39,11 +39,15 @@ Those changes are for the **cross-build experiment**, not requirements of
 `scripts/build-rocm-aarch64.sh`. The cross path has not been demonstrated to
 produce a complete, hardware-validated ROCm stack on the target system.
 Its `stage_hip` now runs the version-script/dispatch-forwarder regression
-test against the patched CLR checkout. Its final verification also attempts
-to compile and link `tests/hip-smoke.hip` for `gfx906` with the generated
-AArch64 HIP prefix, then checks that the result is an AArch64 executable
-linked to `libamdhip64` and that its dependencies resolve inside the Noble
-sysroot/target prefix. The smoke executable is **not run** by the cross-build:
+test against the patched CLR checkout. Its final verification builds a separate host-native HIPCC frontend
+under `$HOST_ROCM`. That driver uses `HIP_CLANG_PATH=$HOST_LLVM/bin` for
+host-runnable Clang, while `HIP_PATH`, `HIP_ROCCLR_HOME`, `HIP_LIB_PATH`,
+and `DEVICE_LIB_PATH` point at the AArch64 target ROCm prefix. Explicit
+AArch64 target, sysroot, GCC runtime, linker, rpath, and rpath-link flags are
+passed to compile and link `tests/hip-smoke.hip` for gfx906. The resulting
+binary is checked as AArch64 and its dependencies are validated against the
+Noble sysroot/target prefix. The AArch64 target `hipcc` is never executed on
+the x86_64 builder. The smoke executable is **not run** by the cross-build:
 it still requires a suitable ARM64 host and physical MI50 for runtime testing.
 See [PATCH-PROVENANCE.md](PATCH-PROVENANCE.md) for patch-by-patch purpose,
 introducing commits, credits, related upstream work, and validation limits.

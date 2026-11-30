@@ -125,7 +125,7 @@ def expand_rpaths(logical_object: str, entries: list[str]) -> list[str]:
     origin = posixpath.dirname(logical_object)
     result: list[str] = []
     for entry in entries:
-        expanded = entry.replace("$ORIGIN", origin)
+        expanded = entry.replace("${ORIGIN}", origin).replace("$ORIGIN", origin)
         if not expanded.startswith("/"):
             expanded = posixpath.join(origin, expanded)
         result.append(posixpath.normpath(expanded))
