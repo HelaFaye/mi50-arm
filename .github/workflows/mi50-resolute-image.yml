@@ -1,6 +1,23 @@
 name: MI50 Resolute image rebuild
 
 on:
+  # Expensive image builds run automatically only for relevant changes merged
+  # or pushed to the maintained default branch. PRs remain validation-only.
+  push:
+    branches:
+      - claude/wonderful-mendel-d4h4r7
+    paths:
+      - ".github/workflows/mi50-resolute-image.yml"
+      - "armbian/**"
+      - "patches/**"
+      - "scripts/build-rocm-arm64-cross.sh"
+      - "scripts/ci-build-mi50-resolute-image.sh"
+      - "scripts/prepare-mi50-resolute-image.sh"
+      - "scripts/verify-mi50-resolute-image.sh"
+      - "scripts/check-mi50-image-elf-deps.py"
+      - "tests/test-mi50-resolute-*"
+      - "tests/test-rocm-arm64-cross*.py"
+      - "docs/MI50-IMAGE-CI.md"
   workflow_dispatch:
     inputs:
       rebuild_rocm:
@@ -46,13 +63,15 @@ jobs:
 
   rebuild_rocm:
     name: Rebuild ARM64 ROCm/HIP prefix
-    if: ${{ inputs.rebuild_rocm }}
+    # A path-filtered push always rebuilds the cross-compiled prefix. Manual
+    # image-only runs may explicitly reuse the checksum-validated prefix.
+    if: ${{ github.event_name == 'push' || inputs.rebuild_rocm }}
     needs: validate_source
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 360
     env:
       MI50_BUILDER_ROOT: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}
-      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref }}
+      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref || 'db15c9ea657a9723dfb62d0c862d17a33987d12a' }}
       MI50_BUILD_JOBS: '4'
       MI50_LLVM_JOBS: '4'
     steps:
@@ -73,15 +92,19 @@ jobs:
     timeout-minutes: 360
     env:
       MI50_BUILDER_ROOT: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}
-      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref }}
+      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref || 'db15c9ea657a9723dfb62d0c862d17a33987d12a' }}
+      MI50_IMAGE_REPORT_DIR: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}/mi50-image-report-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - name: Build, verify, and compress Resolute image
         run: scripts/ci-build-mi50-resolute-image.sh image
-      - name: Retain build manifest, checksums, and Armbian log
+      - name: Upload compressed image and verification report
         uses: actions/upload-artifact@v4
         with:
-          name: mi50-resolute-build-report-${{ github.run_id }}
-          path: ${{ runner.temp }}/mi50-image-report/
+          name: mi50-resolute-orangepi5-plus-${{ github.run_id }}
+          path: ${{ env.MI50_IMAGE_REPORT_DIR }}/
           if-no-files-found: error
+          # The image is already Zstandard-compressed; do not spend CPU
+          # recompressing it into the Actions artifact ZIP.
+          compression-level: 0
           retention-days: 30
