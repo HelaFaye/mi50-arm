@@ -35,11 +35,11 @@ are recorded in [docs/PATCH-PROVENANCE.md](docs/PATCH-PROVENANCE.md).
    32 GiB BAR, it won't fit, and amdgpu will never load. See
    [docs/HARDWARE.md](docs/HARDWARE.md#bar-space).
 3. **The kernel driver is the real risk.** RK3588 PCIe is not cache-coherent,
-   and stock amdgpu assumes it is. This is the same class of problem people hit
-   with GPUs on the Raspberry Pi 5. Stock Armbian kernels also don't build
-   amdgpu at all. [docs/KERNEL.md](docs/KERNEL.md) covers the Armbian build
-   extension, the firmware, and an experimental patch. For ROCm, the patch
-   must be paired with `HSA_USERPTR_FOR_PAGED_MEM=0`.
+   and stock amdgpu assumes it is. Stock Armbian kernels also don't build
+   amdgpu at all. [docs/KERNEL.md](docs/KERNEL.md) explains our current
+   experimental GTT patch and the external RK3588 patch set from Mario
+   Bălănică that we are evaluating but have not yet enabled. For ROCm, the GTT
+   workaround must be paired with `HSA_USERPTR_FOR_PAGED_MEM=0`.
 4. **Get Vulkan working first.** llama.cpp's Vulkan backend runs on Mesa RADV,
    which supports gfx906 and ships as an arm64 package. It needs no ROCm at all.
    If Vulkan works, the kernel side is healthy.
