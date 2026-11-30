@@ -55,13 +55,13 @@ MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 if ! [[ "$MEM_KB" =~ ^[0-9]+$ ]] || (( MEM_KB < 24 * 1024 * 1024 )); then
   fail 'Need at least 24 GiB RAM for ROCm/LLVM and Armbian builds'
 fi
-COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)
+COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file gh)
 case "$MODE" in
   rocm)
     MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)
     ;;
   image)
-    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint gh split)
+    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint split)
     ;;
 esac
 for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
