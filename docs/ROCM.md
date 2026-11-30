@@ -14,42 +14,69 @@ AMD publishes no aarch64 ROCm packages, so you have to build it.
 | `hip` | ROCm/clr + ROCm/HIP | `libamdhip64`, HIP headers |
 | `hipblas_common`, `rocblas`, `hipblas` | ROCm/* | BLAS for llama.cpp |
 
-No source patches are needed. Every one of these projects is portable C++, and
-the GPU code comes from LLVM's AMDGPU backend whatever the host architecture.
-The script does fix up three things a plain source build lacks compared to
-AMD's packages (each one was found by running the build):
+The native build checks out the ROCm 6.3.3 source tags and builds on
+the AArch64 machine itself. It does **not** apply the cross-build patch series.
+The build script does handle three packaging/layout details that a plain
+source install does not provide in the expected locations (found while
+bringing up the build):
 
 - compiler-rt builtins, which `hip::host` links;
 - the `lib/llvm` path, where hipcc looks for clang;
 - the `amdclang`/`amdclang++` names, which Tensile looks for.
 
+### Separate x86_64-to-AArch64 cross-build experiment
+
+`scripts/build-rocm-arm64-cross.sh` is a different, experimental path. It
+runs on x86_64 and attempts to produce AArch64 host binaries using an ARM64
+sysroot and host-native build tools. It applies local downstream changes in
+`patches/0001-rocminfo-*` through `patches/0007-*` and
+`patches/0011-*`. These address target-vs-host processor selection,
+AArch64 runtime intrinsics/barriers, CMake 4 policy compatibility, host
+build-tool selection, and target-triple propagation. The older
+`patches/0010-*` is superseded by `0011-*`.
+
+Those changes are for the **cross-build experiment**, not requirements of
+`scripts/build-rocm-aarch64.sh`. The cross path has not been demonstrated to
+produce a complete, hardware-validated ROCm stack on the target system.
+See [PATCH-PROVENANCE.md](PATCH-PROVENANCE.md) for patch-by-patch purpose,
+introducing commits, credits, related upstream work, and validation limits.
+
 ## Why we retain 6.3.3
 
-ROCm 6.3.3 is the legacy source-build baseline selected by this project. It is
-not an AMD-qualified gfx906 release, and this pin must not be interpreted as
-proof that every ROCm component or library provides MI50 kernels.
+ROCm 6.3.3 is the legacy source-build baseline selected by this project.
+An important correction to earlier wording: AMD's versioned
+[ROCm 6.3.3 Linux installation guide](https://rocm.docs.amd.com/_/downloads/install-on-linux/en/docs-6.3.3/pdf/)
+§9.1 explicitly lists **AMD Instinct MI50 — GCN5.1 — gfx906** in its
+supported-GPU table. The guide also lists Radeon VII family products as gfx906.
+We should not describe the MI50 GPU itself as unsupported by ROCm 6.3.3.
+
+That GPU-level listing does **not** qualify our complete host platform.
+AMD's 6.3.3 operating-system table lists specific supported OS and kernel
+combinations; it does not qualify an AArch64 RK3588 host running
+Armbian/Ubuntu 26.04 with our host-side kernel configuration and PCIe
+coherency adaptations. **GPU support and host-platform support are separate
+questions.** Our build scripts and patches do not make the board/OS/kernel
+combination an AMD-validated platform.
 
 AMD's [ROCm 6.3.3 release notes](https://rocm.docs.amd.com/en/docs-6.3.3/about/release-notes.html)
 say operating-system and hardware support were unchanged from 6.3.2. The
-corresponding [official compatibility matrix](https://rocm.docs.amd.com/en/docs-6.3.3/compatibility/compatibility-matrix.html)
-lists gfx908, gfx90a, gfx942, gfx1030, and gfx1100 in its GPU/LLVM target
-table; it does **not** list gfx906. Therefore, MI50 on this release is an
-out-of-matrix, best-effort source-build target rather than an officially
-listed supported configuration.
+[compatibility matrix](https://rocm.docs.amd.com/en/docs-6.3.3/compatibility/compatibility-matrix.html)
+is a useful summary, but its condensed GPU-target table omits gfx906; do not
+use that summary to override the explicit MI50/gfx906 entry in the versioned
+Linux installation guide. Component-version lists also do not guarantee
+that every library contains every gfx906 kernel. Validate each required
+library against its actual build output and runtime behaviour, especially
+rocBLAS/Tensile and optional libraries such as hipBLASLt.
 
-The 6.3.3 release notes list component versions, but that list is not a
-per-architecture kernel-availability guarantee. Validate each library we use
-against its actual gfx906 build output and runtime behavior. In particular,
-do not infer from the ROCm version number alone that rocBLAS, Tensile, or
-other optional libraries contain the kernels needed by the MI50.
-
-There is some public community evidence of 6.3.3 being used on gfx906: a
-[July 2025 TheRock issue](https://github.com/ROCm/TheRock/issues/9141)
-describes a four-MI50 system running ROCm 6.3.3. That report concerns GPU
-utilization becoming stuck at 100% with multiple models; it is a user report,
-not an AMD validation result, and it does not say the stack was built with
-TheRock. It should be treated as a troubleshooting lead, not proof of
-general compatibility.
+AMD's 6.3.3 Linux installation guide §10.5 documents a multi-GPU application
+hanging while GPU usage stays at 100% without the expected temperature rise.
+It recommends checking for `iommu=pt` on the kernel command line and links
+to [RCCL issue #1129](https://github.com/ROCm/rccl/issues/1129). A
+[July 2025 TheRock issue #9141](https://github.com/ROCm/TheRock/issues/9141)
+reports a four-MI50 system running ROCm 6.3.3 with GPU utilization stuck at
+100% while multiple models are loaded. These reports are not proven to share
+a root cause, but AMD's own note makes the IOMMU setting a useful diagnostic
+lead.
 
 ## TheRock experiment
 
@@ -110,6 +137,7 @@ Details are in [KERNEL.md](KERNEL.md#rocm-needs-one-more-setting).
 | Symptom | Try |
 | --- | --- |
 | `ROCk module is NOT loaded, possibly no GPU devices` (rocminfo) or `no ROCm-capable device is detected` (HIP) | `/dev/kfd` is missing (`CONFIG_HSA_AMD`), or your user isn't in the `render` and `video` groups |
+| Multi-GPU workload hangs while GPU usage stays at 100% without the expected temperature increase | AMD's ROCm 6.3.3 Linux guide §10.5 recommends checking `iommu=pt` in `/proc/cmdline`; see [RCCL issue #1129](https://github.com/ROCm/rccl/issues/1129). This is a diagnostic lead, not a confirmed explanation for every such hang. |
 | `hipcc`: `/opt/rocm/lib/llvm/bin/clang++: not found` | Rerun the `llvm` stage, which creates the `lib/llvm` link |
 | `hip-smoke` prints `FAIL: h[...]` or hangs | Check that `HSA_USERPTR_FOR_PAGED_MEM=0` is set and that the kernel patch is applied, then try `HSA_DISABLE_CACHE=1` and `HSA_ENABLE_SDMA=0` |
 | rocBLAS: `Cannot read TensileLibrary.dat ... for GPU arch : gfx906` | rocBLAS was built without gfx906. Rerun the `rocblas` stage |
