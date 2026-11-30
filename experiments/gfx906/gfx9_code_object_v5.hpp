@@ -1,3 +1,11 @@
+/*
+ * Project-authored helper for the single vec_add AMDGPU Code Object V5 test.
+ * The implicit-argument and kernel-descriptor ABI is cross-checked against
+ * ROCm 6.3.3 LLVM AMDGPUUsage documentation and the ROCr/LLVM ABI sources.
+ * It is intentionally not a general-purpose code-object loader.
+ * See docs/PATCH-PROVENANCE.md.
+ */
+
 #pragma once
 
 #include <cstddef>
