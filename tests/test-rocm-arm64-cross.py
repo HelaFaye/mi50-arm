@@ -124,6 +124,9 @@ checks = {
         and 'DEVICE_LIB_PATH="$TARGET_ROCM/amdgcn/bitcode"' in SCRIPT
         and '--target=aarch64-linux-gnu --sysroot=$SYSROOT' in SCRIPT
         and '--gcc-install-dir=$gcc_dir' in SCRIPT
+        and '--rocm-path=$TARGET_ROCM' in SCRIPT
+        and '--hip-path=$TARGET_ROCM' in SCRIPT
+        and '-I$TARGET_ROCM/include' in SCRIPT
         and '-stdlib=libstdc++' in SCRIPT
         and '-fuse-ld=lld' in SCRIPT
         and '-Wl,-rpath-link,$rpath_link' in SCRIPT
