@@ -1,9 +1,13 @@
 # MI50 Resolute image CI
 
-The `MI50 Resolute image rebuild` workflow is a manually triggered, two-stage
-pipeline. It deliberately keeps the expensive build off standard GitHub-hosted
-runners: the generated raw image is 15.59 GiB, while standard Linux hosted
-runners have a 14 GB SSD.
+The `MI50 Resolute image rebuild` workflow is a two-stage pipeline. It runs
+automatically on relevant changes pushed to the maintained default branch,
+and it remains manually triggerable for explicit rebuilds and Armbian baseline
+updates. Pull requests run validation only; they do not consume the dedicated
+image-builder runner.
+
+The expensive build stays off standard GitHub-hosted runners: the generated
+raw image is 15.59 GiB, while standard Linux hosted runners have a 14 GB SSD.
 
 ## Runner requirements
 
@@ -67,7 +71,12 @@ and do not accept untrusted pull-request workloads on it.
 
 ## Running a rebuild
 
-Open **Actions → MI50 Resolute image rebuild → Run workflow**.
+Relevant pushes to the maintained default branch automatically run both
+stages and always rebuild the ROCm prefix. They use the pinned Armbian
+framework commit recorded in the workflow.
+
+For a manually selected build, open **Actions → MI50 Resolute image rebuild →
+Run workflow**.
 
 - `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 core prefix, then
   builds the Armbian image.
@@ -85,13 +94,25 @@ persistent build directory.
 
 ## Outputs and verification
 
-The full image is not uploaded to Actions artifact storage by design.
-It is much larger than a suitable CI report artifact and remains on the
-self-hosted builder under:
+The raw image remains on the self-hosted builder under:
 
 ```text
 $MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-clean/output/images/
 ```
+
+The compressed `.img.zst` image, its SHA-256 sidecar, the raw-image checksum,
+the JSON manifest, and the Armbian build log are copied into a run-specific
+staging directory under `$MI50_BUILDER_ROOT` and uploaded as one GitHub Actions
+artifact for 30 days. The artifact name is
+`mi50-resolute-orangepi5-plus-<run-id>`. Zstandard data is uploaded with
+artifact compression disabled to avoid recompressing it.
+
+The uploaded compressed image can still be several GiB. It consumes the
+repository/account's Actions artifact storage quota and is subject to the
+repository's configured retention and storage limits. If staging space is
+insufficient or the artifact upload is rejected, the workflow fails instead
+of reporting a publishable build. The raw image stays on persistent builder
+storage and is not duplicated into the artifact.
 
 The workflow verifies the raw image checksum, GPT/ext4 layout, Resolute
 release identity, AArch64 ROCm executables, symlink containment, MI50 systemd
@@ -99,19 +120,16 @@ and udev integration, and presence of the built `amdgpu.ko` module. It also
 requires the latest Armbian build log to show both the MI50 GTT patch and
 compilation of `amdgpu_gtt_mgr.o`.
 
-For each successful build, the output directory contains:
+For each successful build, the image output directory contains:
 
 - the raw `.img` image;
 - a `.img.zst` compressed copy;
 - SHA-256 sidecars for both;
 - a `.manifest.json` with source revisions and payload/image digests.
 
-A small Actions artifact retains the manifest, checksum files, and Armbian
-build log for 30 days. The builder also requires a provenance marker in the
-cache before a no-ROCm-rebuild run, so an untracked or mismatched prefix is not
-reused silently. The raw and compressed image remain on the builder's
-persistent storage so the workflow does not depend on GitHub artifact storage
-quotas.
+The builder also requires a provenance marker in the cache before a
+no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
+silently.
 
 This is build-time and filesystem validation only. It does not establish that
 the Orange Pi 5 Plus boots successfully or that the MI50 is detected and
