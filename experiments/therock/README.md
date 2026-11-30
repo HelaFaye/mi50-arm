@@ -1,4 +1,3 @@
-
 # TheRock ARM64 / gfx906 experiment
 
 **Status:** isolated research/build track; not a production migration.
@@ -19,6 +18,110 @@ The source revision is fixed in [lock.json](lock.json):
 The pin is deliberate. Do not silently advance this experiment to upstream
 main. Update the lock only after reviewing GPU exclusions, source topology,
 toolchain changes, and compatibility with the target Ubuntu release.
+
+## Relationship to TheRock: code provenance and project scope
+
+This repository is **not** a forked or reimplemented ROCm/TheRock tree. The
+actual compiler, HIP runtime, ROCR runtime, KPack, and their upstream
+dependencies are fetched from the pinned TheRock checkout and its pinned
+submodules when the native build runs.
+
+Our added files provide target-specific integration and validation:
+
+| Our file | Project-authored responsibility |
+| --- | --- |
+| `experiments/therock/lock.json` | Immutable upstream commit/version/GPU pin |
+| `experiments/therock/audit.py` | Checks upstream support metadata, gfx906 exclusions, CI policy, ARM64 handling, and artifact dependencies |
+| `scripts/build-therock-arm64-gfx906.sh` | Native ARM64 build orchestration, storage/OS/tool checks, feature allowlist enforcement, output checks, and provenance capture |
+| `.github/workflows/therock-arm64-gfx906-audit.yml` | CI source-metadata audit |
+| `.github/workflows/therock-arm64-gfx906-build.yml` | Manual source-validation and dedicated native ARM64 build workflow |
+| `experiments/therock/README.md` | Research, scope, prerequisites, and validation/migration criteria |
+
+The build script deliberately calls TheRock's own
+`build_tools/fetch_sources.py` and
+`build_tools/generate_therock_manifest.py`, configures TheRock's published
+CMake feature options, and builds its `therock-artifacts` and `therock-dist`
+targets. Those tools and targets remain upstream code; we do not vendor copies
+of their implementation into this repository.
+
+At the experiment branch snapshot `1c31f4a0096e155f435437070d72c42309f03ede`,
+the branch adds six files and 903 lines: 302 lines of audit code, 281 lines
+of build orchestration, 107 lines of workflows, 207 lines of documentation,
+and a six-line source lock. Those additions are our integration layer; they
+are not a replacement implementation of ROCm or TheRock.
+
+The appropriate project description is **an ARM64/gfx906 TheRock integration,
+build, and validation experiment**. We should not describe it as an independent
+ROCm implementation or claim upstream implementation ownership.
+
+## Historical context: ROCm 6.3.x and TheRock
+
+We checked the public TheRock commit and release history as of 2026-11-29.
+That history does not establish a formal TheRock 6.3.3 release or a validated
+TheRock-built ROCm 6.3.3 stack for gfx906/MI50.
+
+Relevant milestones:
+
+1. **18 January 2025 — ROCm 6.3.1.** TheRock commit
+   [`96c0e49`](https://github.com/ROCm/TheRock/commit/96c0e49b689ece6ec0a320c0c1d4385006e0048e),
+   titled “Bump to rocm 6.3.1”, changed the top-level version from 6.1.0 to
+   6.3.1. Its explicit `AMDGPU_TARGETS` list was
+   `gfx90a gfx940 gfx942 gfx1100`—it did not include gfx906. The commit notes
+   also describe moving LLVM under `lib/llvm`, a new rocprofiler dependency
+   for `libamdhip64`, RCCL compiler/dependency changes, removal of 6.1
+   patches, and moving ROCR to the top level.
+
+2. **3 March 2025 — source pinning model changed.** Commit
+   [`0a102e4`](https://github.com/ROCm/TheRock/commit/0a102e4e3237e676fa84e8475075f9f51947a032)
+   replaced the `repo` manifest-based source layout with Git submodules. Its
+   rationale explicitly favors hermetic, committed source pins over floating
+   manifest heads. It does not document a 6.3.3 build or MI50 validation.
+
+3. **2 April 2025 — explicit 6.4.0 version file.** Commit
+   [`4bf64ec`](https://github.com/ROCm/TheRock/commit/4bf64ec2301536274034e9b94bba773734019e01)
+   introduced `version.json` with `rocm-version: 6.4.0`.
+
+4. **11 June 2025 — move to 7.0.0.** Commit
+   [`ce80990`](https://github.com/ROCm/TheRock/commit/ce80990fd311a7bb40b4454965bd600f81ac5859)
+   changed the recorded version from 6.5.0 to 7.0.0.
+
+The public TheRock GitHub releases we reviewed start with
+[`therock-7.10`](https://github.com/ROCm/TheRock/releases/tag/therock-7.10)
+on 11 December 2025. We found no public TheRock 6.3.3 release tag or release
+notes. This does not rule out an individual developer having run an
+unpublished or local 6.3.3 build; it means we have no public upstream evidence
+to treat one as an official or validated baseline.
+
+### What the official ROCm 6.3.3 notes say
+
+AMD published ROCm 6.3.3 on 19 February 2025. Its release notes say OS and
+hardware support were unchanged from 6.3.2. The corresponding official
+compatibility matrix lists gfx908, gfx90a, gfx942, gfx1030, and gfx1100, but
+not gfx906. The release notes therefore do not establish official MI50
+support, nor do their component-version rows promise gfx906 kernels in every
+library.
+
+- [ROCm 6.3.3 release notes](https://rocm.docs.amd.com/en/docs-6.3.3/about/release-notes.html)
+- [ROCm 6.3.3 compatibility matrix](https://rocm.docs.amd.com/en/docs-6.3.3/compatibility/compatibility-matrix.html)
+
+### Relevant user reports (not upstream validation)
+
+- [TheRock issue #9141](https://github.com/ROCm/TheRock/issues/9141), opened
+  27 July 2025, describes a four-MI50 system running ROCm 6.3.3. The reporter
+  observed 100% GPU utilization after loading multiple models with
+  `device_map="auto"`. It is a user-submitted troubleshooting report; it does
+  not identify the ROCm build as TheRock-produced or establish general support.
+- [TheRock issue #1264](https://github.com/ROCm/TheRock/issues/1264), opened
+  17 August 2025, is about a gfx1103 Radeon 780M, not gfx906. Its author says
+  ROCm 6.3.1 passed a large rocBLAS test, 6.3.3 and 6.4.1 failed, and a 7.0
+  release-candidate build using TheRock also failed. It is not evidence that
+  TheRock itself built or validated the 6.3.3 stack.
+
+**Conclusion:** TheRock's published history includes a 6.3.1-era build-system
+baseline, but we found no documented 6.3.3 TheRock release, gfx906 target in
+that early 6.3.1 target list, or historical MI50 validation. Our existing
+ROCm 6.3.3 stack and the new TheRock 10.3.0 experiment are separate projects
+with different source/build histories. Do not conflate them.
 
 ## What the upstream source establishes
 
@@ -62,7 +165,7 @@ It is intentionally metadata-only and does not claim runtime support.
 Start with only the host compiler and the HIP runtime chain:
 
 | Artifact | Purpose | Upstream dependency path |
-|---|---|---|
+| --- | --- | --- |
 | `amd-llvm` | ARM64-hosted AMD compiler toolchain with gfx906 device support | `sysdeps` |
 | `core-runtime` | ROCR runtime and `rocminfo` | `base`, `sysdeps`, `amd-llvm` |
 | `core-kpack` | Runtime device-code packaging support | `sysdeps` |
@@ -187,8 +290,8 @@ against the production 6.3.3 baseline:
 7. Existing gfx906 workload smoke tests and performance baselines pass.
 
 A successful compile or filesystem audit is not a substitute for these
-hardware tests. Compare failure modes and performance before considering a
-default-stack change.
+hardware tests. Compare failure modes and performance before considering
+a default-stack change.
 
 ## Migration gates
 
