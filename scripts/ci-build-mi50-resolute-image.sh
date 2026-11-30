@@ -61,7 +61,7 @@ case "$MODE" in
     MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)
     ;;
   image)
-    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint)
+    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint gh split)
     ;;
 esac
 for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
@@ -264,24 +264,62 @@ manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"Wrote build manifest: {manifest_path}")
 PY
 
-REPORT_DIR="${MI50_IMAGE_REPORT_DIR:-$BUILDER_ROOT/mi50-image-report-${GITHUB_RUN_ID:-manual}}"
+REPORT_DIR="${MI50_IMAGE_REPORT_DIR:-$BUILDER_ROOT/mi50-image-report-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}}"
 REPORT_PARENT=$(dirname "$REPORT_DIR")
 mkdir -p "$REPORT_PARENT"
 [ ! -L "$REPORT_DIR" ] || fail "Refusing to use a symlink as the image report directory: $REPORT_DIR"
 mkdir -p "$REPORT_DIR"
+[ -z "$(find "$REPORT_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ] \
+  || fail "Image release staging directory is not empty: $REPORT_DIR"
 
-# The compressed image is copied to the artifact staging directory. Check
-# its filesystem before copying so a full runner volume fails with a useful
-# diagnostic instead of leaving a partial artifact behind.
+# GitHub Releases allow assets smaller than 2 GiB each, while Actions artifact
+# storage is too small for this multi-GiB disk image on common plans. Split
+# the Zstandard stream into 1800 MiB parts and verify reassembly before upload.
 REPORT_FREE_KB=$(df -Pk "$REPORT_DIR" | awk 'NR == 2 {print $4}')
 COMPRESSED_BYTES=$(stat -c %s "$COMPRESSED")
-[[ "$REPORT_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space for artifact staging directory: $REPORT_DIR"
+[[ "$REPORT_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space for release staging directory: $REPORT_DIR"
 REQUIRED_FREE_KB=$(((COMPRESSED_BYTES + 1023) / 1024 + 512 * 1024))
 if [ "$REPORT_FREE_KB" -lt "$REQUIRED_FREE_KB" ]; then
-  fail "Need $((REQUIRED_FREE_KB / 1024)) MiB free to stage the compressed image and report at $REPORT_DIR; found $((REPORT_FREE_KB / 1024)) MiB"
+  fail "Need $((REQUIRED_FREE_KB / 1024)) MiB free to stage the split image and report at $REPORT_DIR; found $((REPORT_FREE_KB / 1024)) MiB"
 fi
 
-cp -f "$COMPRESSED" "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
+COMPRESSED_BASENAME=$(basename "$COMPRESSED")
+IMAGE_BASENAME=$(basename "$IMAGE")
+PART_PREFIX="$REPORT_DIR/$COMPRESSED_BASENAME.part-"
+split -b 1800M -d -a 3 -- "$COMPRESSED" "$PART_PREFIX"
+shopt -s nullglob
+PART_FILES=("$PART_PREFIX"*)
+[ "${#PART_FILES[@]}" -gt 0 ] || fail "Image splitting produced no release assets"
+for part in "${PART_FILES[@]}"; do
+  part_bytes=$(stat -c %s "$part")
+  [ "$part_bytes" -lt 2147483648 ] || fail "Release asset exceeds GitHub's 2 GiB per-file limit: $part"
+done
+REASSEMBLED_SHA=$(cat "${PART_FILES[@]}" | sha256sum | awk '{print $1}')
+[ "$REASSEMBLED_SHA" = "$COMPRESSED_SHA" ] || fail "Split image does not reassemble to the verified Zstandard SHA-256"
+
+cat > "$REPORT_DIR/README-download.txt" <<DOWNLOAD
+MI50 Orange Pi 5 Plus Resolute image
+====================================
+
+Download every `$COMPRESSED_BASENAME.part-NNN` asset into the same directory.
+Reassemble and verify the compressed image:
+
+  cat $COMPRESSED_BASENAME.part-* > $COMPRESSED_BASENAME
+  sha256sum -c $COMPRESSED_BASENAME.sha256
+  zstd -t $COMPRESSED_BASENAME
+  zstd -d -f $COMPRESSED_BASENAME -o $IMAGE_BASENAME
+  sha256sum -c $IMAGE_BASENAME.sha256
+
+The Zstandard image is split into 1800 MiB parts so every release asset stays
+below GitHub's 2 GiB per-file limit. The full-image checksum is recorded in
+the sidecar and build manifest.
+
+This is a core-only ROCm/HIP image. It does not include PyTorch, rocBLAS,
+hipBLAS, or bitsandbytes. First-boot MI50/PCIe/coherency validation is still
+required; a successful build does not establish hardware functionality.
+DOWNLOAD
+
+cp -f "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
 cp -f "$BUILD_LOG" "$REPORT_DIR/armbian-build.log.ans"
 
 log 'Build and audit complete.'
@@ -290,7 +328,7 @@ printf 'Raw image SHA256: %s\n' "$IMAGE_SHA"
 printf 'Zstandard image:  %s\n' "$COMPRESSED"
 printf 'Zstandard SHA256: %s\n' "$COMPRESSED_SHA"
 printf 'Manifest:         %s\n' "$MANIFEST"
-printf 'Armbian log:      %s\n' "$BUILD_LOG"
+printf 'Armbian log:      %s\n' "$BUILD_LOG"\nprintf 'Release assets:   %s\n' "$REPORT_DIR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
@@ -304,6 +342,6 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '%s\n' "| Armbian commit | \`$(git -C "$CLEAN" rev-parse HEAD)\` |"
     printf '| MI50 GTT patch | applied and compiled |\n'
     printf '| Rootfs / ROCm audit | passed |\n'
-    printf '\nThe compressed image and verification report are uploaded as the run artifact; the raw image remains on the self-hosted builder.\n'
+    printf '\nSplit image assets and verification reports are staged for a GitHub prerelease; the raw image remains on the self-hosted builder.\n'
   } >> "$GITHUB_STEP_SUMMARY"
 fi
