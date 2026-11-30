@@ -78,6 +78,36 @@ reports a four-MI50 system running ROCm 6.3.3 with GPU utilization stuck at
 a root cause, but AMD's own note makes the IOMMU setting a useful diagnostic
 lead.
 
+## Community gfx906 artifacts after ROCm 6.3.3
+
+The production build remains pinned to ROCm 6.3.3. There is community evidence
+that individual gfx906 rocBLAS/Tensile assets appeared in later package sets,
+but this must not be confused with official MI50 support.
+
+The MI50-specific community guide
+[`nullkalahar/mi50-rocm7`](https://github.com/nullkalahar/mi50-rocm7)
+publishes approximately 156 gfx906-named rocBLAS/Tensile files and describes
+them as extracted from a ROCm 6.4-era rocBLAS package. Its guide also says a
+direct ROCm 6.4.0 installation contains the relevant files, while ROCm 7.0+
+packages need them restored manually. It reports using the files with ROCm
+7.0.2. This is a community packaging recipe, not an AMD validation report;
+the repository does not declare a license, so we link to it but do not copy
+its scripts or kernel binaries.
+
+AMD's official
+[ROCm 6.4.0 Linux system requirements](https://rocm.docs.amd.com/projects/install-on-linux/en/docs-6.4.0/reference/system-requirements.html)
+explicitly mark MI50/gfx906 as **not officially supported**. Finding gfx906
+Tensile files in a 6.4-era package therefore does not mean AMD qualified the
+MI50 on ROCm 6.4, or that every component contains gfx906 kernels. Conversely,
+a component's missing precompiled kernels do not prove every ROCm 6.4 build
+lacks all gfx906 code. Validate the actual libraries and workloads needed.
+
+A related project,
+[`daimonionnn/amd-vega-rocm-vulkan-llm-toolkit`](https://github.com/daimonionnn/amd-vega-rocm-vulkan-llm-toolkit),
+reports ROCm 6.3.4 gfx900 findings for Vega 8 / Vega 10. Those gfx900 results
+are not direct evidence for gfx906 / MI50 and are not the source for this
+repository's MI50 kernel-availability claims.
+
 ## TheRock experiment
 
 We maintain a separate, non-production [TheRock ARM64/gfx906 experiment](../experiments/therock/README.md).
