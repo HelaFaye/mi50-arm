@@ -1,3 +1,26 @@
+/*
+ * Project-authored gfx906 direct-dispatch proof of concept.
+ *
+ * Hardware-facing constants and packet layouts are cross-checked against
+ * Linux v6.12 AMDGPU GFX9/SDMA definitions:
+ *   drivers/gpu/drm/amd/amdgpu/soc15d.h
+ *   drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
+ *   drivers/gpu/drm/amd/amdgpu/vega10_sdma_pkt_open.h
+ *   drivers/gpu/drm/amd/include/asic_reg/gc/gc_9_0_offset.h
+ *
+ * The code-object descriptor and AMDGPU ELF ABI references follow the
+ * ROCm 6.3.3 LLVM AMDGPU documentation and relocation definitions:
+ *   llvm/docs/AMDGPUUsage.rst
+ *   llvm/include/llvm/BinaryFormat/ELFRelocs/AMDGPU.def
+ *
+ * libdrm_amdgpu calls use the public libdrm API. These are references for
+ * ABI/encoding validation, not copied Mesa RADV/radeonsi implementation code.
+ * See docs/PATCH-PROVENANCE.md for full attribution and validation status.
+ *
+ * Copyright / licensing: this repository does not currently declare a
+ * project-wide license. Do not infer MIT licensing from these references.
+ */
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
