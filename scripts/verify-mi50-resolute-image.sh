@@ -90,6 +90,9 @@ for rel in bin/hipcc bin/rocminfo llvm/bin/clang llvm/bin/clang++; do
   printf '%s\n' "$header" | grep -q 'Machine:.*AArch64' || fail "$rel is not AArch64"
 done
 
+log 'Checking the installed ROCm DT_NEEDED closure against the actual Resolute rootfs.'
+python3 "$(dirname -- "${BASH_SOURCE[0]}")/check-mi50-image-elf-deps.py" "$ROCM" "$MNT"
+
 log 'Checking /opt/rocm symlink containment and resolution.'
 python3 - "$ROCM" <<'PY'
 from pathlib import Path

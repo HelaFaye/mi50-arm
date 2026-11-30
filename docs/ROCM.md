@@ -96,3 +96,26 @@ Details are in [KERNEL.md](KERNEL.md#rocm-needs-one-more-setting).
 - To check a backend without the MI50 (CI, or a machine with no GPU):
   `GGML_VK_VISIBLE_DEVICES=0` lets llama.cpp use Mesa's software Vulkan
   device (lavapipe), which it otherwise hides.
+
+
+## Separate experimental x86_64-to-AArch64 cross-build
+
+`scripts/build-rocm-arm64-cross.sh` is separate from the native ARM64 build
+above. It uses an Ubuntu Noble 24.04 target sysroot and downstream patches to
+cross-build the core runtime and HIP host components from an x86_64 builder.
+It is a build/ABI experiment, not an officially supported AMD build path and
+not evidence that this host platform or a physical MI50 has been validated.
+
+The cross-build's HIP stage runs the version-script and dispatch-forwarder
+regression test against the patched CLR source. Its final verification also
+attempts to compile and link `tests/hip-smoke.hip` for gfx906 using the
+generated AArch64 HIP prefix, checks the output architecture and
+`libamdhip64` linkage, and validates dependencies against its Noble sysroot
+and target prefix. It does **not** execute the resulting AArch64 binary or
+submit work to a GPU. Running that smoke test successfully still requires an
+ARM64 host with the MI50 installed.
+
+The Resolute image workflow has a separate post-packaging dependency check:
+it verifies the staged ROCm ELF objects' direct and transitive `DT_NEEDED`
+dependencies against the actual Ubuntu Resolute 26.04 rootfs. See
+[MI50-IMAGE-CI.md](MI50-IMAGE-CI.md) for the image validation boundary.

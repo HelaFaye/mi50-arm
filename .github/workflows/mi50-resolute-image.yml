@@ -39,6 +39,10 @@ jobs:
           shellcheck -x scripts/*.sh
           python3 tests/test-mi50-resolute-prepare.py
           python3 tests/test-mi50-resolute-ci.py
+          python3 tests/test-rocm-arm64-cross.py
+          python3 tests/test-rocm-arm64-cross-milestone4.py
+          python3 tests/test-rocm-arm64-cross-version-script.py
+          python3 tests/test-mi50-resolute-elf-deps.py
 
   rebuild_rocm:
     name: Rebuild ARM64 ROCm/HIP prefix

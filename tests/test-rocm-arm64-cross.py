@@ -103,6 +103,15 @@ checks = {
         and "HIPRTC_MC_TRIPLE" in CLR_PATCH
         and "CMAKE_HIP_COMPILER_TARGET" in HIP_LANG_PATCH
     ),
+    "HIP smoke source is cross-compiled and linked but never executed in verify": (
+        '"$TARGET_ROCM/bin/hipcc"' in SCRIPT
+        and '"$REPO_ROOT/tests/hip-smoke.hip"' in SCRIPT
+        and 'libamdhip64' in SCRIPT
+        and 'check_elf_tree "$smoke_bin"' in SCRIPT
+    ),
+    "patched CLR version-script and HIP graph forwarders are tested in the HIP stage": (
+        'MI50_CLR_SOURCE="$SRC/clr" python3 "$REPO_ROOT/tests/test-rocm-arm64-cross-version-script.py"' in SCRIPT
+    ),
     "QEMU accepts only HSA success, absent-KFD diagnostics, or verified unemulated KFD ioctl": (
         "Unable to open /dev/kfd read-write:" in SCRIPT
         and "ROCk module is NOT loaded" in SCRIPT
