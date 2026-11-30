@@ -83,9 +83,10 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
     if token not in ELF_CHECKER.read_text():
         raise SystemExit(f"Rootfs dependency checker is missing required behavior: {token}")
 
-if "GitHub prerelease" not in doc or "smaller than 2 GiB" not in doc:
+doc_flat = " ".join(doc.split())
+if "GitHub prerelease" not in doc_flat or "smaller than 2 GiB" not in doc_flat:
     raise SystemExit("Documentation must explain the size-safe GitHub prerelease publishing model")
-if "raw image itself remains" not in doc:
+if "raw image itself remains" not in doc_flat:
     raise SystemExit("Documentation must explain that the raw image remains on persistent builder storage")
 if "exactly one online runner" not in doc:
     raise SystemExit("Documentation must explain the single-runner persistent-workspace constraint")
