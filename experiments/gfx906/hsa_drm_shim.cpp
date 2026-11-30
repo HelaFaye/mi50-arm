@@ -228,6 +228,16 @@ struct alignas(64) amd_kernel_descriptor_t {
     uint8_t  reserved2[6];
 };
 
+static_assert(sizeof(amd_kernel_descriptor_t) == 64);
+static_assert(offsetof(amd_kernel_descriptor_t, group_segment_fixed_size) == 0);
+static_assert(offsetof(amd_kernel_descriptor_t, private_segment_fixed_size) == 4);
+static_assert(offsetof(amd_kernel_descriptor_t, kernarg_size) == 8);
+static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_entry_byte_offset) == 16);
+static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc3) == 44);
+static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc1) == 48);
+static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc2) == 52);
+static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_properties) == 56);
+
 enum KernelCodeProps : uint16_t {
     ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER = 1u << 0, // 4 SGPRs
     ENABLE_SGPR_DISPATCH_PTR           = 1u << 1, // 2 SGPRs
