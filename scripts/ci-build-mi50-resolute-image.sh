@@ -328,7 +328,8 @@ printf 'Raw image SHA256: %s\n' "$IMAGE_SHA"
 printf 'Zstandard image:  %s\n' "$COMPRESSED"
 printf 'Zstandard SHA256: %s\n' "$COMPRESSED_SHA"
 printf 'Manifest:         %s\n' "$MANIFEST"
-printf 'Armbian log:      %s\n' "$BUILD_LOG"\nprintf 'Release assets:   %s\n' "$REPORT_DIR"
+printf 'Armbian log:      %s\n' "$BUILD_LOG"
+printf 'Release assets:   %s\n' "$REPORT_DIR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
