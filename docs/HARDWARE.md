@@ -81,6 +81,14 @@ options, in this order:
    `amdvbflash` on an x86 machine, keep a backup of the original image, and
    match the memory size (16 GB vs 32 GB) exactly.
 
+The 1 GiB range and the roughly 14 MiB 32-bit region above are read
+from the Orange Pi 5 Plus board's `rk3588-extra.dtsi` PCIe controller
+description and checked against the Linux PCI resource layout. Interfacing
+Linux's [RK3588 AMD GPU report](https://interfacinglinux.com/community/sbchardware/amd-gpu-on-the-rock-5-itx-rk3588/)
+independently notes limited prefetchable PCIe address space and lack of cache
+coherency, but does not publish these exact range values or our
+`-ENOTSUPP` BAR-resize explanation.
+
 The 1 GiB window is a hardware limit. A device tree change can't make it
 bigger.
 
