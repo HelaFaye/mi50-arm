@@ -22,7 +22,7 @@ and it selects the full firmware package:
 git clone --depth 1 https://github.com/armbian/build && cd build
 mkdir -p userpatches/extensions userpatches/kernel/archive/rockchip64-7.3   # 7.3 = edge; 6.18 = current
 cp ../mi50-arm/armbian/extensions/mi50-amdgpu.sh userpatches/extensions/
-cp ../mi50-arm/patches/0001-*.patch userpatches/kernel/archive/rockchip64-7.3/
+cp ../mi50-arm/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch userpatches/kernel/archive/rockchip64-7.3/
 ./compile.sh kernel BOARD=orangepi5plus BRANCH=edge ENABLE_EXTENSIONS=mi50-amdgpu
 ```
 
@@ -118,6 +118,39 @@ ledger, including the separate ROCm cross-build patches.
   registered with the GPU. These stay CPU-cached. This matters for ROCm
   (next section) and for Vulkan's `VK_EXT_external_memory_host`.
 
+### Related RK3588 eGPU patches (not currently enabled here)
+
+Before extending our local kernel patch, compare it with
+[Mario Bălănică's `arm-pcie-gpu-patches`](https://github.com/mariobalanica/arm-pcie-gpu-patches).
+That GPL-2.0 patch set has direct RK3588 + AMD Radeon RX 580 test evidence.
+It contains separate changes for ARM64 alignment fixups, forcing Device
+mappings for PCIe MMIO, forcing write-combined TTM mappings, and optionally
+disabling Rockchip root-port BARs. See
+[PATCH-PROVENANCE.md](PATCH-PROVENANCE.md) for each patch's purpose, the
+Ampere Computing lineage, Yang Bo / Jeff Geerling's alternative Raspberry Pi
+TTM approach, and current reuse status.
+
+**We are not applying Mario's patch set yet.** Our build currently applies only
+the local AMDGPU-specific GTT caching patch above. In particular:
+
+- Evaluate Mario's 6.16 alignment-fixup and PCIe Device-mapping patches
+  together. The upstream patch author reports verification through Linux
+  6.17; our 6.18 and 7.3 trees need separate apply/build validation.
+- Do not combine our local GTT patch, Mario's generic
+  `DRM_FORCE_DMA_WRITE_COMBINED_MAPPINGS` patch, and the Yang/Geerling
+  `pgprot_dmacoherent()` TTM approach without choosing and testing one cache
+  policy. They overlap and modify shared TTM behaviour.
+- Consider Mario's optional Rockchip root-port BAR patch only if PCI resource
+  inspection shows root-port BAR reservations consume address space needed
+  by the MI50.
+
+The alignment-fixup handler is complex and incurs extra work for emulated
+unaligned operations. The Device-mapping approach may expose accesses that
+were previously tolerated but incorrectly issued. Neither should be enabled
+without running the PCIe probe, VRAM/GTT integrity, GPU parity, and workload
+tests. The published RK3588 test uses an RX 580, not our MI50, so it is strong
+platform precedent rather than proof of gfx906 hardware compatibility.
+
 ### ROCm needs one more setting
 
 By default, libhsakmt (ROCm's thunk library) allocates **all pageable host
@@ -138,9 +171,12 @@ are still wrong.
 ### Alignment faults
 
 If you see `Unhandled fault: alignment fault`, or SIGBUS in Mesa or ROCm, when
-the CPU writes to VRAM through BAR0, user space is making unaligned accesses
-to device memory. That was the other big issue on the Raspberry Pi 5. Report
-the exact backtrace; the fix depends on where it happens.
+the CPU writes to VRAM through BAR0, user space may be making unaligned
+accesses to PCIe Device memory. This class of issue has been addressed in the
+Raspberry Pi community's AMDGPU work and in Mario Bălănică's RK3588-oriented
+ARM PCIe patch set. Capture the exact backtrace and kernel version before
+choosing a fix; see the candidate patches and attribution in
+[PATCH-PROVENANCE.md](PATCH-PROVENANCE.md).
 
 ## Checks
 
