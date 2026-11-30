@@ -96,6 +96,16 @@ Typical symptoms:
 maps GTT buffer objects write-combined (Normal-NC on arm64) instead of cached
 whenever `dev_is_dma_coherent()` is false.
 
+**Provenance:** This patch was introduced in
+[commit `76bf236`](https://github.com/HelaFaye/mi50-arm/commit/76bf23623f86f31d1686e37c9aa70f52acc044e0).
+GitHub records `claude` as its author/committer; the commit message credits
+**Claude Opus 5.5** as co-author and links the
+[development session](https://claude.ai/code/session_01C3b4bBBnrZp7hzqvS3ZaP7).
+It is a project-specific experimental patch using Linux DMA/TTM APIs; the
+commit does not identify it as a cherry-pick of a particular upstream kernel
+patch. See [PATCH-PROVENANCE.md](PATCH-PROVENANCE.md) for the complete patch
+ledger, including the separate ROCm cross-build patches.
+
 - **Tested:** applies to v6.12, v6.18, v7.3 and mainline, and compiles for
   arm64 against v6.12. **Not yet tested:** running on hardware.
 - **Why it should be sufficient for GTT:** it follows the same model as
