@@ -20,12 +20,19 @@ doc = DOC.read_text()
 
 for token in (
     "workflow_dispatch:",
+    "push:",
+    "claude/wonderful-mendel-d4h4r7",
+    "tests/test-mi50-resolute-*",
     "rebuild_rocm:",
+    "github.event_name == 'push' || inputs.rebuild_rocm",
     "needs: validate_source",
     "needs: [validate_source, rebuild_rocm]",
     "self-hosted, linux, x64, mi50-image-builder",
     "timeout-minutes: 360",
     "actions/upload-artifact@v4",
+    "mi50-resolute-orangepi5-plus-",
+    "MI50_IMAGE_REPORT_DIR:",
+    "compression-level: 0",
 ):
     if token not in workflow:
         raise SystemExit(f"Workflow is missing required control: {token}")
@@ -44,6 +51,9 @@ for token in (
     "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts",
     "amdgpu_gtt_mgr.o",
     "zstd -t",
+    'cp -f "$COMPRESSED" "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"',
+    "REPORT_FREE_KB",
+    "REQUIRED_FREE_KB",
     "120 * 1024 * 1024",
     ".mi50-ci-prefix-manifest",
     "PREFIX_INPUTS_SHA",
@@ -69,11 +79,15 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
     if token not in ELF_CHECKER.read_text():
         raise SystemExit(f"Rootfs dependency checker is missing required behavior: {token}")
 
-if "not uploaded to Actions artifact storage" not in doc:
-    raise SystemExit("Documentation must explain why the large disk image is retained on the builder")
+if "compressed image is uploaded" not in doc:
+    raise SystemExit("Documentation must explain that the compressed image is published as a workflow artifact")
+if "raw image remains on the builder" not in doc:
+    raise SystemExit("Documentation must explain that the raw image remains on persistent builder storage")
 if "exactly one online runner" not in doc:
     raise SystemExit("Documentation must explain the single-runner persistent-workspace constraint")
 
+print("PASS: path-filtered default-branch pushes and manual rebuild controls are wired")
+print("PASS: compressed image and verification report are staged for artifact upload")
 print("PASS: manual rebuild workflow is self-hosted, sequenced, and bounded")
 print("PASS: cross-build and Armbian image stages are both wired")
 print("PASS: image audit covers identity, integrity, ROCm, and MI50 integration")
