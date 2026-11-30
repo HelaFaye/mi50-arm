@@ -39,9 +39,9 @@ for token in (
         raise SystemExit(f"Workflow is missing required control: {token}")
 
 for token in (
-    "COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)",
+    "COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file gh)",
     "MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)",
-    "MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint gh split)",
+    "MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint split)",
     "STAGE=\"$AREA/mi50-resolute-stage\"",
     "Invalidating stale image staging tree after successful ROCm rebuild",
     "rm -rf -- \"$STAGE\"",
