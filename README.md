@@ -1,9 +1,11 @@
 # MI50 on ARM64: running LLMs on an AMD Instinct MI50 32GB from an RK3588 board
 
-This repo has notes, scripts and one experimental kernel patch for running LLM
+This repo has notes, scripts and experimental patches for running LLM
 inference (llama.cpp) on an **AMD Instinct MI50 (Vega 20, gfx906)** attached to an
 **ARM64** host. The main target is an **Orange Pi 5 Plus (RK3588)** with the card
 on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
+Patch origins, commit-level credits, upstream references and validation limits
+are recorded in [docs/PATCH-PROVENANCE.md](docs/PATCH-PROVENANCE.md).
 
 > **Status: not yet run on an MI50.** Everything that can be tested without the
 > card has been; [TESTING.md](TESTING.md) lists exactly what was run and what
@@ -41,10 +43,14 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
 4. **Get Vulkan working first.** llama.cpp's Vulkan backend runs on Mesa RADV,
    which supports gfx906 and ships as an arm64 package. It needs no ROCm at all.
    If Vulkan works, the kernel side is healthy.
-5. **Build ROCm only if you want it.** AMD ships no aarch64 ROCm packages, so
-   `scripts/build-rocm-aarch64.sh` builds a minimal ROCm 6.3.3 for gfx906 from
-   source: compiler, runtime, HIP, rocBLAS and hipBLAS. The sources need no
-   patches for aarch64. See [docs/ROCM.md](docs/ROCM.md).
+5. **Build ROCm only if you want it.** AMD does not publish an official
+   aarch64 ROCm 6.3.3 package set for this board. The native script
+   `scripts/build-rocm-aarch64.sh` builds a minimal stack from source on ARM64;
+   it applies no ROCm source patches. The separate
+   `scripts/build-rocm-arm64-cross.sh` is an x86_64-to-AArch64 proof of
+   concept and applies a downstream patch series. Those are different build
+   paths; see [docs/ROCM.md](docs/ROCM.md) and
+   [docs/PATCH-PROVENANCE.md](docs/PATCH-PROVENANCE.md).
 
 ## Quick start
 
@@ -94,9 +100,12 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/arm-cpu.sh` | What the ARM cores can execute: portable build flags, thread pinning, and a check that a build doesn't use missing instructions |
 | `scripts/cpu-threads-bench.sh` | Times llama.cpp with the fast cores, every core, and a longer thread spin, so the thread setup is measured rather than assumed |
 | `scripts/gpu-parity.sh` | Compares every operation on the GPU with the CPU (llama.cpp's `test-backend-ops`): catches stale reads from non-coherent PCIe |
-| `scripts/build-rocm-aarch64.sh` | Builds a minimal ROCm 6.3.3 for gfx906 from source; can resume from any stage |
+| `scripts/build-rocm-aarch64.sh` | Native ARM64 build of a minimal ROCm 6.3.3 for gfx906; no ROCm source patches applied |
+| `scripts/build-rocm-arm64-cross.sh` | Experimental x86_64-to-AArch64 cross-build; applies the separate downstream patch series |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
-| `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
+| `patches/0001-drm-amdgpu-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
+| `patches/0001-rocminfo-…` through `0011-…` | Cross-build-specific ROCm source patches; see provenance ledger |
+| `docs/PATCH-PROVENANCE.md` | Patch origins, introducing commits, credits, external references, and test status |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
 | `tests/test-check-mi50.sh` | Runs `check-mi50.sh` against six simulated systems (no hardware needed) |
 | `tests/hip-smoke.hip` | Error-checking HIP test: verifies 1 Mi values round-trip through the GPU |
