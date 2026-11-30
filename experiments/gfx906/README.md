@@ -48,6 +48,28 @@ and does not exceed its 256-byte kernarg capacity before writing the fields.
 The host-side `gfx906_code_object_v5_implicit_args` CTest verifies the exact
 values, offsets, preserved surrounding bytes, and rejected size boundaries.
 
+## Source references and attribution
+
+The dispatcher, partial HSA shim and small header helpers are project-authored
+experimental code. The register/packet and ABI references they are checked
+against are documented in
+[the project provenance guide](../../docs/PATCH-PROVENANCE.md). In particular:
+
+- Linux v6.12 AMDGPU GFX9 / Vega20 SDMA definitions are references for PM4
+  opcodes, register offsets, cache-control fields and SDMA COPY_LINEAR packet
+  layout.
+- LLVM AMDGPUUsage and AMDGPU ELF relocation definitions are references for
+  code-object, kernel-descriptor, kernarg and relocation ABI.
+- The partial HSA declarations are compared with ROCR-Runtime
+  `rocm-6.3.3` public headers. Those upstream headers carry the University
+  of Illinois/NCSA Open Source License; they are not copied or vendored here.
+- libdrm-amdgpu is used through its public API. This source does not copy Mesa
+  RADV/radeonsi implementation code.
+
+The project has no top-level license declaration. The source comments
+therefore do not assert `SPDX-License-Identifier: MIT` or make any claim
+about the project's licensing.
+
 ## Important limitations
 
 CI compiles the host code and emits a gfx906 code object. It does not submit
