@@ -264,9 +264,24 @@ manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"Wrote build manifest: {manifest_path}")
 PY
 
-REPORT_DIR="${RUNNER_TEMP:-$BUILDER_ROOT}/mi50-image-report"
+REPORT_DIR="${MI50_IMAGE_REPORT_DIR:-$BUILDER_ROOT/mi50-image-report-${GITHUB_RUN_ID:-manual}}"
+REPORT_PARENT=$(dirname "$REPORT_DIR")
+mkdir -p "$REPORT_PARENT"
+[ ! -L "$REPORT_DIR" ] || fail "Refusing to use a symlink as the image report directory: $REPORT_DIR"
 mkdir -p "$REPORT_DIR"
-cp -f "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
+
+# The compressed image is copied to the artifact staging directory. Check
+# its filesystem before copying so a full runner volume fails with a useful
+# diagnostic instead of leaving a partial artifact behind.
+REPORT_FREE_KB=$(df -Pk "$REPORT_DIR" | awk 'NR == 2 {print $4}')
+COMPRESSED_BYTES=$(stat -c %s "$COMPRESSED")
+[[ "$REPORT_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space for artifact staging directory: $REPORT_DIR"
+REQUIRED_FREE_KB=$(((COMPRESSED_BYTES + 1023) / 1024 + 512 * 1024))
+if [ "$REPORT_FREE_KB" -lt "$REQUIRED_FREE_KB" ]; then
+  fail "Need $((REQUIRED_FREE_KB / 1024)) MiB free to stage the compressed image and report at $REPORT_DIR; found $((REPORT_FREE_KB / 1024)) MiB"
+fi
+
+cp -f "$COMPRESSED" "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
 cp -f "$BUILD_LOG" "$REPORT_DIR/armbian-build.log.ans"
 
 log 'Build and audit complete.'
@@ -289,6 +304,6 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '%s\n' "| Armbian commit | \`$(git -C "$CLEAN" rev-parse HEAD)\` |"
     printf '| MI50 GTT patch | applied and compiled |\n'
     printf '| Rootfs / ROCm audit | passed |\n'
-    printf '\nImages remain on the self-hosted builder at the paths above; the 16 GiB disk image is not uploaded to Actions artifact storage.\n'
+    printf '\nThe compressed image and verification report are uploaded as the run artifact; the raw image remains on the self-hosted builder.\n'
   } >> "$GITHUB_STEP_SUMMARY"
 fi
