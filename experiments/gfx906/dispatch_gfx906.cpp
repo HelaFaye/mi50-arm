@@ -8,8 +8,9 @@
  *   drivers/gpu/drm/amd/amdgpu/vega10_sdma_pkt_open.h
  *   drivers/gpu/drm/amd/include/asic_reg/gc/gc_9_0_offset.h
  *
- * The code-object descriptor and AMDGPU ELF ABI references follow the
- * ROCm 6.3.3 LLVM AMDGPU documentation and relocation definitions:
+ * The code-object descriptor layout follows ROCR-Runtime's
+ * AMDHSAKernelDescriptor.h; the code-object/ELF ABI conventions are checked
+ * against ROCm 6.3.3 LLVM AMDGPU documentation and relocation definitions:
  *   llvm/docs/AMDGPUUsage.rst
  *   llvm/include/llvm/BinaryFormat/ELFRelocs/AMDGPU.def
  *
