@@ -101,10 +101,16 @@ whenever `dev_is_dma_coherent()` is false.
 GitHub records `claude` as its author/committer; the commit message credits
 **Claude Opus 5.5** as co-author and links the
 [development session](https://claude.ai/code/session_01C3b4bBBnrZp7hzqvS3ZaP7).
-It is a project-specific experimental patch using Linux DMA/TTM APIs; the
-commit does not identify it as a cherry-pick of a particular upstream kernel
-patch. See [PATCH-PROVENANCE.md](PATCH-PROVENANCE.md) for the complete patch
-ledger, including the separate ROCm cross-build patches.
+It is a project-specific experimental patch using Linux DMA/TTM APIs.
+
+**Related prior art:** Joshua Warren's earlier
+[`aurora-silicon/linux` commit `ad99d32`](https://github.com/aurora-silicon/linux/commit/ad99d32f4da8ea84119bd1d96260ffb70389b4f4)
+also selects write-combined GTT mappings when the PCI device is non-coherent,
+but additionally requires a non-posted BAR and targets Apple Silicon PCIe
+tunnels. Our condition is broader and RK3588-oriented. The local commit does
+not cite that work, so we cannot prove a derivation; it is credited as
+preceding related prior art. Full comparison is in
+[PATCH-PROVENANCE.md](PATCH-PROVENANCE.md).
 
 - **Tested:** applies to v6.12, v6.18, v7.3 and mainline, and compiles for
   arm64 against v6.12. **Not yet tested:** running on hardware.
