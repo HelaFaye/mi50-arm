@@ -1,3 +1,12 @@
+/*
+ * Project-authored GFX9 PM4 constants/helper for the gfx906 experiment.
+ * Packet type/count and opcode references: Linux v6.12
+ * drivers/gpu/drm/amd/amdgpu/soc15d.h. GFX9 ACQUIRE_MEM cache-control
+ * fields are cross-checked against Linux GFX9 register definitions and
+ * gfx_v9_0.c. This is a small local helper, not copied Linux source.
+ * See docs/PATCH-PROVENANCE.md.
+ */
+
 #pragma once
 
 #include <cstdint>
