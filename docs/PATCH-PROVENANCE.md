@@ -142,6 +142,144 @@ The following work provides relevant upstream groundwork or a useful gfx906 refe
 - **mixa3607 — [ML-gfx906](https://github.com/mixa3607/ML-gfx906).** At the time of this review the repository showed roughly 395 stars and 42 forks and published TheRock-based gfx906 packages/images for Radeon VII / MI50 / MI60. Its documentation shows Ubuntu 24.04 package/image workflows for TheRock 7.14, 10.0, and 10.1. We did not find an explicit ARM64 build-host claim in its build documentation, so it is a strong gfx906/TheRock reference but **not evidence of an ARM64 TheRock host build** and not the source of our cross patches.
 - **Linux kernel DMA/TTM and Arm architecture documentation.** The kernel patch is expressed in terms of existing Linux DMA coherency and TTM memory-caching APIs; the AArch64 barrier additions use architectural instructions. Those standards and upstream APIs are the technical basis, not a claim that a specific external patch was copied.
 
+## gfx906 direct-dispatch, HSA shim, and QLoRA source references
+
+The experimental direct-dispatch files were introduced in
+[commit `552d9b7`](https://github.com/HelaFaye/mi50-arm/commit/552d9b79b8b0db428a2cef4f6b7a1d309b0b9f6d),
+recorded under the repository's `HelaFaye` account. The later headers and ABI
+checks are project changes. The upstream references below establish the ABI
+and hardware definitions used for cross-checking; they are not claims that
+Linux, AMD, LLVM, Mesa, or ROCR authored our dispatcher or shim.
+
+### Direct DRM / PM4 / SDMA dispatcher
+
+- `experiments/gfx906/dispatch_gfx906.cpp` and
+  `experiments/gfx906/gfx9_pm4.hpp` are project-authored experimental code.
+  PM4 packet types/opcodes and GFX9 cache-control fields are cross-checked
+  against Linux v6.12 AMDGPU definitions:
+  [`soc15d.h`](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/amdgpu/soc15d.h)
+  and [`gfx_v9_0.c`](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c).
+- GFX9 register offset names and values are cross-checked against Linux's
+  generated [`gc_9_0_offset.h`](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/include/asic_reg/gc/gc_9_0_offset.h)
+  and [GFX9 register masks](https://github.com/torvalds/linux/tree/v6.12/drivers/gpu/drm/amd/include/asic_reg/gc).
+- Vega20 SDMA v4.x COPY_LINEAR packet field layout is cross-checked against
+  Linux's [`vega10_sdma_pkt_open.h`](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/amdgpu/vega10_sdma_pkt_open.h)
+  and the [`sdma_v4_0.c`](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/amd/amdgpu/sdma_v4_0.c)
+  implementation.
+- Host-side submission uses the public
+  [`libdrm_amdgpu` API](https://gitlab.freedesktop.org/mesa/drm), not Mesa's
+  RADV or radeonsi implementation code. RADV/radeonsi are related open-source
+  implementations and comparison backends elsewhere in the wider project;
+  this direct-dispatch experiment does not copy their source.
+
+### Code-object V5 and AMDGPU ELF ABI
+
+- `experiments/gfx906/gfx9_code_object_v5.hpp` is a small project helper for
+  the `vec_add` test; it is not a general-purpose code-object loader.
+- Kernel descriptor, kernarg, hidden-argument and target ABI details are
+  cross-checked against the pinned
+  [LLVM AMDGPUUsage guide](https://github.com/ROCm/llvm-project/blob/rocm-6.3.3/llvm/docs/AMDGPUUsage.rst)
+  and the ROCm LLVM
+  [AMDGPU ELF relocation definitions](https://github.com/ROCm/llvm-project/blob/rocm-6.3.3/llvm/include/llvm/BinaryFormat/ELFRelocs/AMDGPU.def).
+  The local relocation constants in the shim are a selected subset; the shim
+  does not implement the complete AMDGPU relocation model.
+
+### Partial HSA / ROCR ABI shim
+
+`experiments/gfx906/hsa_drm_shim.cpp` contains locally declared C ABI types,
+status values, AQL packet structures and a limited set of functions. The
+reference ABI is AMD's
+[ROCR-Runtime `hsa.h`](https://github.com/ROCm/ROCR-Runtime/blob/rocm-6.3.3/runtime/hsa-runtime/inc/hsa.h)
+and
+[`hsa_ext_amd.h`](https://github.com/ROCm/ROCR-Runtime/blob/rocm-6.3.3/runtime/hsa-runtime/inc/hsa_ext_amd.h),
+pinned here to **`rocm-6.3.3`**, matching this project's native ROCm source
+baseline. The shim is not a copied implementation of ROCR and is not a
+drop-in `libhsa-runtime64.so`.
+
+The official public headers carry the **University of Illinois/NCSA Open
+Source License** and AMD copyright notices. Those headers are **not vendored**
+in this repository; the shim keeps a partial local ABI representation and
+cross-checks key values/layouts with compile-time assertions. Do not add an
+MIT SPDX identifier to these files on the basis of the Gemini-suggested
+comment. If the actual upstream headers are ever copied into the repository,
+preserve their full NCSA license and copyright notices.
+
+During this review, the local shim's status-code constants were found to
+differ from the pinned `rocm-6.3.3` ABI for
+`HSA_STATUS_ERROR_OUT_OF_RESOURCES`,
+`HSA_STATUS_ERROR_NOT_INITIALIZED`,
+`HSA_STATUS_ERROR_INVALID_ISA`, and
+`HSA_STATUS_ERROR_INVALID_SYMBOL_NAME`. These values have been corrected
+against upstream, and compile-time checks now guard the principal status
+values, `hsa_queue_t`, kernel-dispatch packet, barrier packet, and relevant
+field offsets. This does not substitute for broader HSA ABI conformance or
+real ROCr interoperability testing.
+
+### PyTorch, bitsandbytes, and ROCm component builds
+
+- `scripts/build-rocm-math-and-torch.sh` builds upstream ROCm component
+  repositories at their `rocm-6.3.3` tags and PyTorch at `v2.5.1`.
+  Its use of `python3 tools/amd_build/build_amd.py`, HIP architecture
+  environment variables and CMake options follows the upstream PyTorch /
+  ROCm build systems; the script and selected configuration are project
+  integration work.
+- `scripts/build-bitsandbytes-gfx906.sh` checks out
+  [bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes)
+  at the pin in the script and configures its upstream HIP backend with
+  `COMPUTE_BACKEND=hip` and `BNB_ROCM_ARCH=gfx906`. The local optional
+  hipBLASLt patch is separately attributed in the patch section above.
+- The extended stack builds **MIOpen**, not MIVision. It should not be
+  described as an MIVision port.
+
+### MI50 hardware, VBIOS, and operational community references
+
+- **`evilJazz` — [MI50 32 GB VBIOS matrix](https://gist.github.com/evilJazz/14a4c82a67f2c52a6bb5f9cea02f5e13).**
+  The gist consolidates community testing of VBIOS variants, ReBAR support,
+  BAR-visible VRAM, PCIe generation, P2P and power limits. It explicitly says
+  its tested matrix applies to original AMD PCBs, not every simplified
+  aftermarket PCB. It thanks **Merom Green** in the gfx906 Discord community
+  for providing `V420.rom`. Our hardware guide uses this as a community
+  reference, not as a guarantee for every MI50 board.
+- **`nullkalahar` — [mi50-rocm7](https://github.com/nullkalahar/mi50-rocm7).**
+  This MI50-specific community guide documents ROCm 7 installation and
+  restoration of roughly 156 gfx906 rocBLAS/Tensile assets from a ROCm 6.4-era
+  package. It also reports a 150–180 W power-limit range and a gfx906
+  dynamic-VMM limitation. These are that project's observations and advice,
+  not measurements made by this repository or AMD support statements. The
+  repository has no declared license in its GitHub metadata or root file
+  listing; we link to it but do not copy its scripts or tensor binaries.
+- **Raffaele Spezia — [local-llm-inference-lab](https://github.com/RaffaeleSpezia/local-llm-inference-lab).**
+  Its MI50 guide advises graceful process shutdown, avoiding `SIGKILL`, and
+  trying `HSA_ENABLE_SDMA=0` for occasional freezes during heavy DMA
+  transfers. This is anecdotal troubleshooting guidance; it does not establish
+  a universal MI50 reset bug or prove a root cause. The project identifies its
+  documentation as CC BY-NC-SA 4.0; we link rather than reproduce its text
+  or code.
+- **Interfacing Linux — [AMD GPU on the ROCK 5 ITX+ (RK3588)](https://interfacinglinux.com/community/sbchardware/amd-gpu-on-the-rock-5-itx-rk3588/).**
+  This report independently describes two RK3588 eGPU constraints: lack of
+  PCIe cache coherency and limited prefetchable PCIe address space, and points
+  readers to Mario Bălănică's patch set. It corroborates the general problem
+  class, but does not establish our exact 1 GiB window calculation or the
+  MI50 BAR resize failure code; those are documented from our board's device
+  tree / PCI resource investigation.
+- **`daimonionnn/amd-vega-rocm-vulkan-llm-toolkit`**
+  ([repository](https://github.com/daimonionnn/amd-vega-rocm-vulkan-llm-toolkit))
+  is a separate Vega 8 / discrete Vega 10, primarily gfx900, project. Its
+  ROCm 6.3.4 Tensile findings concern gfx900 / Vega10 and are not evidence
+  that ROCm 6.3.4 shipped MI50/gfx906 kernels. It is not a source for this
+  project's gfx906 code or kernel files.
+
+### Research leads supplied by Gemini Hydrogen
+
+Gemini Hydrogen supplied the earlier list of possible contributors and source
+references to the project maintainer. That list was a research lead, not
+verified provenance. This review checked the repository tree, pinned build
+inputs and public upstream sources; the corrections and distinctions above
+record what could and could not be substantiated. Git history still identifies
+the gfx906 prototype files as introduced under the repository's `HelaFaye`
+account; no separate commit evidence was found attributing their authorship to
+Gemini Hydrogen.
+
 ## Attribution limits
 
 Git metadata identifies the account that authored and committed the software cross-build patch additions as HelaFaye, and separately identifies Claude / Claude Opus 5.5 for the original kernel patch. Git metadata does not record every tool, reviewer, or design conversation used while developing the diffs. We therefore credit only the authorship that is actually recorded, and do not invent co-authors or attribute these changes to AMD.
