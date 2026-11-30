@@ -36,11 +36,15 @@ jobs:
           armbian/image/overlay/usr/local/sbin/mi50-*
           tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh
       - name: kernel patch applies to supported kernels
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           for tag in v6.12 v6.18 v7.3 master; do
             d=$(mktemp -d); mkdir -p "$d/drivers/gpu/drm/amd/amdgpu"
             curl --retry 5 --retry-delay 2 --retry-max-time 60 -sSfL \
-              "https://raw.githubusercontent.com/torvalds/linux/$tag/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c" \
+              -H "Accept: application/vnd.github.raw" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/torvalds/linux/contents/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c?ref=$tag" \
               -o "$d/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c"
             (cd "$d" && patch -p1 --dry-run < "$GITHUB_WORKSPACE"/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch) || { echo "does not apply to $tag"; exit 1; }
             echo "applies to $tag"
