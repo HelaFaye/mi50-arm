@@ -301,7 +301,7 @@ cat > "$REPORT_DIR/README-download.txt" <<DOWNLOAD
 MI50 Orange Pi 5 Plus Resolute image
 ====================================
 
-Download every `$COMPRESSED_BASENAME.part-NNN` asset into the same directory.
+Download all image-part assets into the same directory.
 Reassemble and verify the compressed image:
 
   cat $COMPRESSED_BASENAME.part-* > $COMPRESSED_BASENAME
