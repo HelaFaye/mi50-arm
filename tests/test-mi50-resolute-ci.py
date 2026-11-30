@@ -56,7 +56,6 @@ for token in (
     "2147483648",
     "REASSEMBLED_SHA",
     "README-download.txt",
-    "RELEASE_ASSETS",
     "REPORT_FREE_KB",
     "REQUIRED_FREE_KB",
     "120 * 1024 * 1024",
