@@ -20,6 +20,25 @@ The patch files are diffs against upstream component sources. They do not contai
 
 **Purpose:** For amdgpu GTT buffer objects, select `ttm_write_combined` rather than `ttm_cached` when `dev_is_dma_coherent(adev->dev)` is false. This is intended for ARM64 hosts whose PCIe path does not snoop CPU caches, including the RK3588 scenario.
 
+**Closely related earlier implementation:** On 22 October 2026, **Joshua Warren** (`joshuaswarren`) committed a similar check in the
+[`aurora-silicon/linux` kernel fork](https://github.com/aurora-silicon/linux):
+[commit `ad99d32`](https://github.com/aurora-silicon/linux/commit/ad99d32f4da8ea84119bd1d96260ffb70389b4f4),
+also carried in [commit `3306be2`](https://github.com/aurora-silicon/linux/commit/3306be2c1003e7537547a836825c9d66a91951f7).
+That code chooses `ttm_write_combined` when the device is non-DMA-coherent
+**and** PCI BAR0 has `IORESOURCE_MEM_NONPOSTED`, addressing Apple Silicon PCIe
+tunnels. At review time the fork showed approximately 108 stars and 95 forks.
+
+The shared mechanism is unusually close: both changes inspect
+`dev_is_dma_coherent()` and change the GTT caching mode to
+`ttm_write_combined`. The conditions are not identical. Warren's change is
+restricted to non-coherent devices behind a non-posted BAR; our patch uses
+`!dev_is_dma_coherent(adev->dev)` without the BAR flag condition and targets
+RK3588. Our introducing commit does not reference Warren's commits, and we
+cannot establish whether the earlier work informed the local patch. We credit
+Warren's code as **preceding related prior art**, not as a proven source or
+copying relationship. It is another candidate to compare during any redesign
+of the local GTT workaround.
+
 **Provenance and credit:**
 
 - Introduced in [commit `76bf236`](https://github.com/HelaFaye/mi50-arm/commit/76bf23623f86f31d1686e37c9aa70f52acc044e0), “Add MI50-on-ARM64 guide, diagnostics, and build scripts”.
