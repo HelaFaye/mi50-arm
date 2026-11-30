@@ -42,7 +42,7 @@ sudo apt-get install -y --no-install-recommends \
   libdrm-dev libelf-dev libnuma-dev libzstd-dev zlib1g-dev \
   libxml2-dev libedit-dev libncurses-dev libffi-dev libssl-dev \
   libtinfo-dev libpciaccess-dev liblzma-dev \
-  fdisk e2fsprogs util-linux file jq docker.io
+  fdisk e2fsprogs util-linux file jq docker.io gh
 ```
 
 Install and enable Docker Engine, then make the runner user a member of the
@@ -100,19 +100,25 @@ The raw image remains on the self-hosted builder under:
 $MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-clean/output/images/
 ```
 
-The compressed `.img.zst` image, its SHA-256 sidecar, the raw-image checksum,
-the JSON manifest, and the Armbian build log are copied into a run-specific
-staging directory under `$MI50_BUILDER_ROOT` and uploaded as one GitHub Actions
-artifact for 30 days. The artifact name is
-`mi50-resolute-orangepi5-plus-<run-id>`. Zstandard data is uploaded with
-artifact compression disabled to avoid recompressing it.
+The compressed `.img.zst` stream is split into 1800 MiB parts. Each part,
+the compressed-image checksum, raw-image checksum, JSON manifest, download
+instructions, and Armbian build log are staged under a run-specific directory
+on `$MI50_BUILDER_ROOT`. The workflow publishes these files as a GitHub
+prerelease named `mi50-resolute-<commit>-run-<run-id>-attempt-<attempt>`.
 
-The uploaded compressed image can still be several GiB. It consumes the
-repository/account's Actions artifact storage quota and is subject to the
-repository's configured retention and storage limits. If staging space is
-insufficient or the artifact upload is rejected, the workflow fails instead
-of reporting a publishable build. The raw image stays on persistent builder
-storage and is not duplicated into the artifact.
+GitHub Releases permit up to 1000 assets per release, with each individual
+asset smaller than 2 GiB; there is no aggregate release-asset size or bandwidth
+limit. Splitting the image below 2 GiB per file avoids the much smaller,
+account-wide GitHub Actions artifact-storage quota. The release is a public
+prerelease because this repository is public; release assets remain available
+until the release is deleted. Every successful automatic image build creates
+a distinct prerelease so its source commit and build run remain traceable.
+
+Download every `.part-NNN` asset into one directory, then follow
+`README-download.txt` in the release to reassemble the original Zstandard
+image and verify its SHA-256 before decompression. The raw image itself remains
+on persistent builder storage and is not uploaded. If release publication
+fails, the build job fails rather than reporting a downloadable build.
 
 The workflow verifies the raw image checksum, GPT/ext4 layout, Resolute
 release identity, AArch64 ROCm executables, symlink containment, MI50 systemd
@@ -126,6 +132,9 @@ For each successful build, the image output directory contains:
 - a `.img.zst` compressed copy;
 - SHA-256 sidecars for both;
 - a `.manifest.json` with source revisions and payload/image digests.
+
+The release contains 1800 MiB `.img.zst.part-NNN` segments plus the sidecars,
+manifest, download instructions, and build log.
 
 The builder also requires a provenance marker in the cache before a
 no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
