@@ -17,7 +17,6 @@ on:
       - "scripts/check-mi50-image-elf-deps.py"
       - "tests/test-mi50-resolute-*"
       - "tests/test-rocm-arm64-cross*.py"
-      - "docs/MI50-IMAGE-CI.md"
   workflow_dispatch:
     inputs:
       rebuild_rocm:
