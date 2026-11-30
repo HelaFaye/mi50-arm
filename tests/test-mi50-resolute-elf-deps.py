@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 import subprocess
 import tempfile
+import runpy
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKER = ROOT / "scripts/check-mi50-image-elf-deps.py"
@@ -30,6 +31,15 @@ def build_shared(source: Path, output: Path, soname: str) -> None:
 def main() -> None:
     if not shutil.which("cc") or not shutil.which("readelf"):
         raise SystemExit("This test requires a C compiler and readelf")
+
+    checker = runpy.run_path(str(CHECKER))
+    expand_rpaths = checker["expand_rpaths"]
+    paths = expand_rpaths(
+        "/opt/rocm/bin/hip-smoke",
+        ["$ORIGIN/../lib", "${ORIGIN}/../lib"],
+    )
+    if paths != ["/opt/rocm/lib", "/opt/rocm/lib"]:
+        raise AssertionError(f"Incorrect ORIGIN expansion: {paths}")
 
     with tempfile.TemporaryDirectory(prefix="mi50-elf-deps-") as temp:
         root = Path(temp) / "rootfs"
@@ -85,7 +95,7 @@ def main() -> None:
         if "libmi50-system.so.1" not in failed.stderr:
             raise AssertionError(f"Failure did not identify the unresolved SONAME:\n{failed.stderr}")
 
-    print("PASS: Resolute DT_NEEDED checker follows $ORIGIN paths and rootfs symlinks")
+    print("PASS: Resolute DT_NEEDED checker follows $ORIGIN and ${ORIGIN} paths plus rootfs symlinks")
     print("PASS: missing rootfs SONAME is rejected with a specific diagnostic")
 
 

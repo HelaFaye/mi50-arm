@@ -103,10 +103,31 @@ checks = {
         and "HIPRTC_MC_TRIPLE" in CLR_PATCH
         and "CMAKE_HIP_COMPILER_TARGET" in HIP_LANG_PATCH
     ),
-    "HIP smoke source is cross-compiled and linked but never executed in verify": (
-        '"$TARGET_ROCM/bin/hipcc"' in SCRIPT
+    "target and host HIPCC frontends are built separately": (
+        '"$BLD/hipcc"' in SCRIPT
+        and 'CMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake"' in SCRIPT
+        and '"$BLD/host-hipcc"' in SCRIPT
+        and 'CMAKE_C_COMPILER="$HOST_LLVM/bin/clang"' in SCRIPT
+        and 'CMAKE_CXX_COMPILER="$HOST_LLVM/bin/clang++"' in SCRIPT
+        and 'CMAKE_INSTALL_PREFIX="$HOST_ROCM"' in SCRIPT
+        and '[ -x "$HOST_ROCM/bin/hipcc" ]' in SCRIPT
+        and "Machine:.*X86-64" in SCRIPT
+    ),
+    "HIP smoke uses host HIPCC with target runtime paths and AArch64 compiler flags": (
+        '"$HOST_ROCM/bin/hipcc" --offload-arch=gfx906' in SCRIPT
+        and '"$TARGET_ROCM/bin/hipcc"' not in SCRIPT
+        and 'HIP_PATH="$TARGET_ROCM"' in SCRIPT
+        and 'HIP_ROCCLR_HOME="$TARGET_ROCM"' in SCRIPT
+        and 'ROCM_PATH="$TARGET_ROCM"' in SCRIPT
+        and 'HIP_CLANG_PATH="$HOST_LLVM/bin"' in SCRIPT
+        and 'HIP_LIB_PATH="$TARGET_ROCM/lib"' in SCRIPT
+        and 'DEVICE_LIB_PATH="$TARGET_ROCM/amdgcn/bitcode"' in SCRIPT
+        and '--target=aarch64-linux-gnu --sysroot=$SYSROOT' in SCRIPT
+        and '--gcc-install-dir=$gcc_dir' in SCRIPT
+        and '-stdlib=libstdc++' in SCRIPT
+        and '-fuse-ld=lld' in SCRIPT
+        and '-Wl,-rpath-link,$rpath_link' in SCRIPT
         and '"$REPO_ROOT/tests/hip-smoke.hip"' in SCRIPT
-        and 'libamdhip64' in SCRIPT
         and 'check_elf_tree "$smoke_bin"' in SCRIPT
     ),
     "patched CLR version-script and HIP graph forwarders are tested in the HIP stage": (
