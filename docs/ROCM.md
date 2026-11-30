@@ -23,13 +23,46 @@ AMD's packages (each one was found by running the build):
 - the `lib/llvm` path, where hipcc looks for clang;
 - the `amdclang`/`amdclang++` names, which Tensile looks for.
 
-## Why 6.3.3
+## Why we retain 6.3.3
 
-gfx906 entered maintenance in ROCm 6.x, and newer releases trim its rocBLAS
-kernels and test coverage. 6.3.3 is the last release where gfx906 is fully
-present in every component. Current llama.cpp needs ROCm 6.1 or newer. If you
-want to try newer releases, set `ROCM_VER=6.4.x`; it will probably still build
-for gfx906.
+ROCm 6.3.3 is the legacy source-build baseline selected by this project. It is
+not an AMD-qualified gfx906 release, and this pin must not be interpreted as
+proof that every ROCm component or library provides MI50 kernels.
+
+AMD's [ROCm 6.3.3 release notes](https://rocm.docs.amd.com/en/docs-6.3.3/about/release-notes.html)
+say operating-system and hardware support were unchanged from 6.3.2. The
+corresponding [official compatibility matrix](https://rocm.docs.amd.com/en/docs-6.3.3/compatibility/compatibility-matrix.html)
+lists gfx908, gfx90a, gfx942, gfx1030, and gfx1100 in its GPU/LLVM target
+table; it does **not** list gfx906. Therefore, MI50 on this release is an
+out-of-matrix, best-effort source-build target rather than an officially
+listed supported configuration.
+
+The 6.3.3 release notes list component versions, but that list is not a
+per-architecture kernel-availability guarantee. Validate each library we use
+against its actual gfx906 build output and runtime behavior. In particular,
+do not infer from the ROCm version number alone that rocBLAS, Tensile, or
+other optional libraries contain the kernels needed by the MI50.
+
+There is some public community evidence of 6.3.3 being used on gfx906: a
+[July 2025 TheRock issue](https://github.com/ROCm/TheRock/issues/9141)
+describes a four-MI50 system running ROCm 6.3.3. That report concerns GPU
+utilization becoming stuck at 100% with multiple models; it is a user report,
+not an AMD validation result, and it does not say the stack was built with
+TheRock. It should be treated as a troubleshooting lead, not proof of
+general compatibility.
+
+## TheRock experiment
+
+We maintain a separate, non-production [TheRock ARM64/gfx906 experiment](../experiments/therock/README.md).
+It pins TheRock 10.3.0 and uses TheRock's own source-fetch, CMake, artifact,
+and provenance tooling. It is an integration/build harness around upstream
+software, not a second ROCm implementation. The public upstream history we
+reviewed shows an early 6.3.1 baseline and then 6.4.0/6.5.0/7.0.0; we found
+no public TheRock 6.3.3 release or MI50 validation record. Details and source
+links are in the experiment notes.
+
+The experimental stack must not replace this 6.3.3 baseline until the native
+ARM64 build, Resolute ABI checks, and physical MI50 validation gates pass.
 
 ## Resources
 
