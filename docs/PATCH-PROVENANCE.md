@@ -28,6 +28,60 @@ The patch files are diffs against upstream component sources. They do not contai
 
 **Validation status:** The project documentation records that the patch applies to Linux v6.12, v6.18, v7.3, and mainline, and compiles for arm64 against v6.12. It has **not** been validated on the actual Orange Pi 5 Plus + MI50 hardware. This is an experimental project patch, not an upstream Linux fix.
 
+## ARM PCIe / external-GPU prior art and reuse assessment
+
+**Current status: we are not yet applying these external patchsets.** The active Armbian build instructions apply only our local GTT patch. We have reused the same general engineering ideas—non-cacheable/write-combined GTT mappings and ARM-specific PCIe handling—but have not imported Mario Bălănică's or Yang Bo's patch files into this repository.
+
+### Mario Bălănică — `arm-pcie-gpu-patches`
+
+Repository: [mariobalanica/arm-pcie-gpu-patches](https://github.com/mariobalanica/arm-pcie-gpu-patches)  
+License: GPL-2.0  
+Review snapshot: approximately 50 stars / 4 forks; last repository update observed 4 April 2026.
+
+This is the closest platform-level precedent found. Its README says it is based on Ampere Altra Linux patches and has been tested on an **RK3588-based single-board computer with an AMD Radeon RX 580 connected through an M.2-to-PCIe x4 adapter**. It documents patch versions for Linux 6.1, 6.11, and 6.16, says the series was verified through Linux 6.17, and asks users to select the latest patch directory not newer than their kernel. That is direct RK3588 + AMDGPU evidence, but it is **not an MI50/gfx906 test**.
+
+The 6.16 patch set contains four distinct changes:
+
+| Upstream patch | What it does | Relevance to our board | Reuse assessment |
+| --- | --- | --- | --- |
+| [0001 — ARM64 alignment fault fixups](https://github.com/mariobalanica/arm-pcie-gpu-patches/blob/main/linux/6.16/0001-arm64-mm-Handle-alignment-faults.patch) | Adds an ARM64 exception handler that emulates supported misaligned load/store instructions when Device mappings trigger alignment faults. | Relevant where RK3588 PCIe MMIO requires strict alignment but userspace or kernel code performs unaligned accesses. | Strong candidate. Large and correctness-sensitive; review the emulated instruction coverage and performance cost before enabling. |
+| [0002 — force Device mappings for PCIe MMIO](https://github.com/mariobalanica/arm-pcie-gpu-patches/blob/main/linux/6.16/0002-arm64-mm-Force-Device-mappings-for-PCIe-MMIO.patch) | Converts relevant PCIe MMIO mappings from Normal-NC to Device-nGnRE and identifies PCI resource ranges. | Directly addresses RK35xx PCIe outbound transactions that cannot tolerate unaligned accesses. It is designed to pair with patch 0001. | Strong candidate, but test together with 0001 and validate BAR/MMIO access paths. |
+| [0003 — force write-combined DMA mappings](https://github.com/mariobalanica/arm-pcie-gpu-patches/blob/main/linux/6.16/0003-drm-Force-writecombined-mappings-for-DMA.patch) | Adds `CONFIG_DRM_FORCE_DMA_WRITE_COMBINED_MAPPINGS`, changing all cached TTM pages to write-combined and enabling the DRM WC helper. | Addresses non-coherent ARM PCIe DMA/GTT cache behaviour. | Conceptually overlaps with our local patch. Do **not** stack it with our patch without a deliberate cache-policy decision; its global TTM scope is broader. |
+| [0004 — disable Rockchip PCIe root-port BARs](https://github.com/mariobalanica/arm-pcie-gpu-patches/blob/main/linux/6.16/0004-PCI-dwrockchip-Disable-root-port-BARs.patch) | Clears root-port BARs so they do not consume PCI MMIO address space. | Potentially useful if RK3588 root-port BAR reservations are reducing the available aperture for the MI50's large BAR. | Conditional candidate. First confirm the root-port BAR reservations in `lspci -vv` and the kernel resource tree; do not apply blindly. |
+
+Their README says `CONFIG_ARM64_FORCE_PCIE_MMIO_DEVICE_MAPPINGS` can affect performance and should be disabled when unaligned PCIe accesses already work, and warns that `CONFIG_DRM_FORCE_DMA_WRITE_COMBINED_MAPPINGS` may cause problems on coherent PCIe systems that ignore NoSnoop. This is why we should treat the patch set as a set of selectable workarounds, not a single unconditional bundle.
+
+**Our local GTT patch versus Mario's patch 0003:** both choose write-combined TTM caching for memory shared with the GPU. Ours changes the AMDGPU GTT creation path only, selecting `ttm_write_combined` when `dev_is_dma_coherent(adev->dev)` is false. Mario's patch changes generic TTM initialization for all cached TTM pages behind a Kconfig option and changes the DRM WC capability helper. They are not the same diff or scope. Our narrower device-specific approach is a reasonable candidate to retain, but we still need runtime validation; Mario's patch provides proven RK3588-oriented prior art and a useful comparison implementation.
+
+### Ampere Computing — original ARM64 alignment/PCIe work
+
+Mario's patch set is based on the [Ampere Altra PCIe erratum patch repository](https://github.com/AmpereComputing/linux-ampere-altra-erratum-pcie-65). The original patch series was authored by **D. Scott Phillips** of Ampere Computing in February 2024. It adds the ARM64 alignment-fault emulation code (copyright notice: Ampere Computing LLC, 2023) and a Device-mapping workaround for the Altra `PCIE_65` / erratum 82288.
+
+That original erratum is specific to Ampere Altra and must not be enabled on RK3588 as though the hardware had the same erratum. What is reusable is the generic alignment-fixup mechanism and the broader lesson that PCIe MMIO access attributes can affect correctness. Mario's later patch set adapts the ideas for multiple Arm platforms, including RK35xx; it is the more relevant candidate for our board.
+
+### Yang Bo (`yanghaku`) and Jeff Geerling — Raspberry Pi 5 TTM coherency work
+
+In [Raspberry Pi PCIe Devices discussion #756](https://github.com/geerlingguy/raspberry-pi-pcie-devices/discussions/756), Yang Bo (`yanghaku`) posted a Linux Raspberry Pi 6.15.0 AMDGPU patch dated 28 May 2025. The described changes replace a single-page `kmap` path with the `vmap` path and use `pgprot_dmacoherent()` for cached TTM mappings on ARM64. Yang reported an AMD Radeon RX 460 working on a Raspberry Pi 5B, including successful AMDGPU initialization and Vulkan enumeration.
+
+Jeff Geerling later documented and tested a compact TTM-based ARM coherency fix on Raspberry Pi 5 variants in [“Full eGPU acceleration on the Pi 500+ with a 15-line patch”](https://www.jeffgeerling.com/blog/2025/full-egpu-acceleration-on-pi-500-15-line-patch/). This is another useful implementation to compare, but it is not the same patch as Mario's RK3588-oriented set.
+
+The Yang/Geerling approach is an **alternative TTM mapping strategy** to forcing all TTM cached pages to write-combined. It modifies the same TTM mapping layer as Mario's patch 0003 and overlaps the problem addressed by our local GTT patch. Do not combine these strategies blindly. Evaluate them as alternatives with the same cache-coherency tests.
+
+### Coreforge — Raspberry Pi AMDGPU kernel work
+
+James Mackenzie's [15 September 2026 Raspberry Pi 5 Radeon report](https://www.jamesfmackenzie.com/2026/09/15/i-installed-a-modern-radeon-gpu-on-a-raspberry-pi-5/) credits Jeff Geerling and **Coreforge** for earlier ARM64 AMDGPU kernel work, and reports using [Coreforge's `linux` fork](https://github.com/Coreforge/linux), branch `rpi-6.6.y-gpu`. This is useful precedent for the ARM64 alignment and device-mapping problem, but it is a Raspberry Pi kernel fork, not a clean patch series for our Armbian RK3588 kernel.
+
+### What we should reuse, and what we should not
+
+1. **Prioritize a controlled evaluation of Mario's 0001 + 0002 together.** They address the PCIe MMIO alignment/memory-attribute area that our current local GTT patch does not cover, and the patch set has direct RK3588 + Radeon test evidence. First test whether the 6.16 versions apply cleanly to the exact 6.18 and 7.3 kernel trees we target. The upstream README reports verification only through 6.17; do not claim 6.18/7.3 support without our own apply/build checks.
+2. **Keep the GTT strategy as a separate A/B decision.** Compare our AMDGPU-specific patch against Mario's generic TTM patch 0003 and Yang/Geerling's `pgprot_dmacoherent()` approach. Do not apply all three together.
+3. **Evaluate patch 0004 only from PCI resource evidence.** It is specifically about saving Rockchip root-port BAR space; it may help our large-BAR constraint but must be tested against our board DT and PCI resource layout.
+4. **Do not import Ampere's Altra erratum-enable logic.** The source code for generic alignment fixups is reusable with its proper attribution; the Altra PCI ID/erratum mechanism is not evidence of an RK3588 silicon erratum.
+
+The immediate comparison tests should include AMDGPU probe, VRAM BAR assignment, GTT reads/writes, the existing `gpu-parity.sh` and HIP smoke test, unaligned VRAM BAR accesses if exercised by the stack, and performance measurements to quantify alignment-trap or non-cacheable mapping costs. Until those pass on the actual Orange Pi + MI50, these remain candidate integrations rather than validated fixes.
+
+
+
 ## x86_64-to-AArch64 ROCm cross-build patches
 
 These patches were added in November 2026 as the cross-build script was developed in milestones. They are local adaptations against the ROCm 6.3.3 source tags, recorded in the following commits.
