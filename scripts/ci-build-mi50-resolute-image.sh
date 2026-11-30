@@ -134,7 +134,9 @@ if [ "$MODE" = rocm ]; then
   # staging copy or the next image job could package the previous ROCm build.
   STAGE="$AREA/mi50-resolute-stage"
   if [ -e "$STAGE" ] || [ -L "$STAGE" ]; then
-    [ -d "$STAGE" ] && [ ! -L "$STAGE" ] || fail "Refusing to remove a non-directory or symlink staging path: $STAGE"
+    if [ ! -d "$STAGE" ] || [ -L "$STAGE" ]; then
+      fail "Refusing to remove a non-directory or symlink staging path: $STAGE"
+    fi
     log "Invalidating stale image staging tree after successful ROCm rebuild: $STAGE"
     rm -rf -- "$STAGE"
   fi
