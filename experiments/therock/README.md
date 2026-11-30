@@ -6,6 +6,10 @@ The existing ROCm 6.3.3 build, image integration, and image-rebuild workflow
 remain the production baseline. This experiment must not modify or replace
 those paths until the migration gates below pass.
 
+For the history and credits of the separate ROCm ARM64 patches (native-kernel
+coherency patch and x86_64-to-AArch64 cross-build patch series), see the
+project-wide [patch provenance ledger](../../docs/PATCH-PROVENANCE.md).
+
 ## Pinned upstream
 
 The source revision is fixed in [lock.json](lock.json):
@@ -92,16 +96,30 @@ notes. This does not rule out an individual developer having run an
 unpublished or local 6.3.3 build; it means we have no public upstream evidence
 to treat one as an official or validated baseline.
 
-### What the official ROCm 6.3.3 notes say
+### What the official ROCm 6.3.3 documentation says
 
 AMD published ROCm 6.3.3 on 19 February 2025. Its release notes say OS and
-hardware support were unchanged from 6.3.2. The corresponding official
-compatibility matrix lists gfx908, gfx90a, gfx942, gfx1030, and gfx1100, but
-not gfx906. The release notes therefore do not establish official MI50
-support, nor do their component-version rows promise gfx906 kernels in every
-library.
+hardware support were unchanged from 6.3.2. The versioned
+[ROCm 6.3.3 Linux installation guide](https://rocm.docs.amd.com/_/downloads/install-on-linux/en/docs-6.3.3/pdf/)
+§9.1 explicitly lists **AMD Instinct MI50 — GCN5.1 — gfx906** in its
+supported-GPU table. This is GPU-level support for 6.3.3; it is not
+qualification of our AArch64 RK3588 host platform.
+
+There is a documentation mismatch: the condensed
+[6.3.3 compatibility matrix](https://rocm.docs.amd.com/en/docs-6.3.3/compatibility/compatibility-matrix.html)
+GPU/LLVM target list omits gfx906, while the detailed Linux installation guide
+lists MI50/gfx906. Record both, and use the detailed versioned GPU support
+table when answering whether the MI50 itself is listed.
+
+AMD's 6.3.3 Linux guide §10.5 also documents a multi-GPU hang where utilization
+stays at 100% without an expected temperature rise. It recommends checking
+for `iommu=pt` and references
+[RCCL issue #1129](https://github.com/ROCm/rccl/issues/1129). This resembles
+the symptom in TheRock issue #9141 below, but does not prove both reports
+share a cause.
 
 - [ROCm 6.3.3 release notes](https://rocm.docs.amd.com/en/docs-6.3.3/about/release-notes.html)
+- [ROCm 6.3.3 Linux installation guide (PDF)](https://rocm.docs.amd.com/_/downloads/install-on-linux/en/docs-6.3.3/pdf/)
 - [ROCm 6.3.3 compatibility matrix](https://rocm.docs.amd.com/en/docs-6.3.3/compatibility/compatibility-matrix.html)
 
 ### Relevant user reports (not upstream validation)
