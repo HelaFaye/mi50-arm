@@ -14,9 +14,16 @@ AMD publishes no aarch64 ROCm packages, so you have to build it.
 | `hip` | ROCm/clr + ROCm/HIP | `libamdhip64`, HIP headers |
 | `hipblas_common`, `rocblas`, `hipblas` | ROCm/* | BLAS for llama.cpp |
 
-No source patches are needed. Every one of these projects is portable C++, and
-the GPU code comes from LLVM's AMDGPU backend whatever the host architecture.
-The script does fix up three things a plain source build lacks compared to
+ROCm 6.3.3 is *not* quite portable: ROCR-Runtime and CLR call the x86
+intrinsics `_mm_pause`, `_mm_sfence` and `_mm_mfence` without an architecture
+guard, so they don't compile on aarch64 as-is. The script applies
+`patches/0002-rocr-runtime-aarch64-intrinsics.patch` and
+`patches/0007-clr-aarch64-memory-barriers.patch` (`yield`, `dsb st`, `dsb sy`)
+plus the CMake 4 guard `0003`. An earlier version of this page said no patches
+were needed; that was only ever tested on x86. The GPU code itself comes from
+LLVM's AMDGPU backend whatever the host architecture.
+
+The script also fixes up three things a plain source build lacks compared to
 AMD's packages (each one was found by running the build):
 
 - compiler-rt builtins, which `hip::host` links;
@@ -25,11 +32,15 @@ AMD's packages (each one was found by running the build):
 
 ## Why 6.3.3
 
-gfx906 entered maintenance in ROCm 6.x, and newer releases trim its rocBLAS
-kernels and test coverage. 6.3.3 is the last release where gfx906 is fully
-present in every component. Current llama.cpp needs ROCm 6.1 or newer. If you
-want to try newer releases, set `ROCM_VER=6.4.x`; it will probably still build
-for gfx906.
+AMD's support matrix dropped gfx906 after 6.3, which is why the repo pins it,
+but the *code* has not gone away: rocBLAS carries the same 130 gfx906 Tensile
+logic files at `rocm-6.3.3`, `rocm-6.4.0` and `rocm-7.0.0`, and AMD's TheRock
+build system still defines a `gfx906` target family (without hipBLASLt,
+hipSPARSELt, Composable Kernel, rocWMMA and hipTensor). Debian sid's arm64
+`librocblas4` 6.4.4 ships 140 gfx906 kernel files. So newer versions are an
+option (`ROCM_VER=6.4.x`), just an untested one here. Current llama.cpp needs
+ROCm 6.1 or newer. See [PYTORCH-ARM64.md](PYTORCH-ARM64.md) for prebuilt
+arm64 ROCm packages.
 
 ## Resources
 

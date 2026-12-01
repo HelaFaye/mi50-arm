@@ -100,6 +100,9 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
 | `tests/test-check-mi50.sh` | Runs `check-mi50.sh` against six simulated systems (no hardware needed) |
 | `tests/hip-smoke.hip` | Error-checking HIP test: verifies 1 Mi values round-trip through the GPU |
+| `docs/PYTORCH-ARM64.md` | What prebuilt arm64 ROCm/PyTorch exists (Debian, Ubuntu, TheRock) and its gfx906 coverage |
+| `scripts/fetch-arm-pcie-gpu-patches.sh` | Copies Mario Bălănică's pinned arm-pcie-gpu-patches (the established RK3588 GPU kernel fix) into a patch dir |
+| `CREDITS.md` | Third-party material, licenses, and the missing repo LICENSE |
 | `TESTING.md` | What has been tested, how, and what still needs the real card |
 | `docs/BLUEPRINT-REVIEW.md` | What in the original blueprint is wrong, and why |
 | `docs/HARDWARE.md` | Adapter, power, cooling, BAR space |

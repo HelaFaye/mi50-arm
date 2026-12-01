@@ -90,11 +90,38 @@ Typical symptoms:
 - fence timeouts or GPU hangs under load
 - garbage output or NaNs from llama.cpp on otherwise healthy kernels
 
-### The patch
+### Existing patchset: arm-pcie-gpu-patches
+
+Mario Bălănică (author of edk2-rk3588) maintains
+[arm-pcie-gpu-patches](https://github.com/mariobalanica/arm-pcie-gpu-patches)
+(GPL-2.0), based on Ampere's
+[Altra PCIe erratum patches](https://github.com/AmpereComputing/linux-ampere-altra-erratum-pcie-65).
+It is the established fix for this exact problem and is reported working on
+RK3588 with an AMD card (RX 580 over an M.2 adapter). It predates this repo's
+patch and covers more:
+
+| Patch | What it does |
+| --- | --- |
+| `0001-arm64-mm-Handle-alignment-faults` | traps alignment faults on device memory and splits the access (the Pi 5 / RK3588 SIGBUS problem below) |
+| `0002-arm64-mm-Force-Device-mappings-for-PCIe-MMIO` | `CONFIG_ARM64_FORCE_PCIE_MMIO_DEVICE_MAPPINGS` |
+| `0003-drm-Force-writecombined-mappings-for-DMA` | `CONFIG_DRM_FORCE_DMA_WRITE_COMBINED_MAPPINGS`: all TTM drivers map system memory write-combined |
+| `0004-PCI-dwrockchip-Disable-root-port-BARs` | stops the RK3588 root port's own BARs eating the MMIO window the GPU needs ([HARDWARE.md](HARDWARE.md#bar-space)) |
+
+The December 2026 audit applied its `linux/6.16` series (`git am` order) to
+the files of v6.17, v6.18 and v7.3: all four apply, and this repo's patch below
+still applies on top (it is then redundant but harmless). Not yet run on an
+MI50. **Recommended:** start with this series; `scripts/fetch-arm-pcie-gpu-patches.sh`
+copies a pinned copy into an Armbian userpatches directory.
+
+### This repo's narrower patch
 
 [`patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch`](../patches)
 maps GTT buffer objects write-combined (Normal-NC on arm64) instead of cached
-whenever `dev_is_dma_coherent()` is false.
+whenever `dev_is_dma_coherent()` is false. It is the amdgpu-only,
+coherency-aware variant of arm-pcie-gpu-patches `0003` (whose commit message
+names exactly this as the "proper solution"): unlike `0003` it does nothing on
+coherent hosts such as Ampere Altra. It does not handle alignment faults or the
+root-port BARs; use the patchset above for those.
 
 - **Tested:** applies to v6.12, v6.18, v7.3 and mainline, and compiles for
   arm64 against v6.12. **Not yet tested:** running on hardware.
@@ -129,8 +156,9 @@ are still wrong.
 
 If you see `Unhandled fault: alignment fault`, or SIGBUS in Mesa or ROCm, when
 the CPU writes to VRAM through BAR0, user space is making unaligned accesses
-to device memory. That was the other big issue on the Raspberry Pi 5. Report
-the exact backtrace; the fix depends on where it happens.
+to device memory. That was the other big issue on the Raspberry Pi 5.
+arm-pcie-gpu-patches `0001` (above) handles exactly this in the kernel. Without
+it, report the exact backtrace; the fix depends on where it happens.
 
 ## Checks
 

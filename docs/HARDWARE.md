@@ -41,7 +41,12 @@ temperature:
 
 The `pcie3x4` controller's 64-bit prefetchable window is **1 GiB**
 (`0x9_0000_0000`–`0x9_3fff_ffff` in `rk3588-extra.dtsi`), with about 14 MiB of
-32-bit space. The MI50 needs:
+32-bit space. The RK3588 root port can also claim part of that window for
+its own BARs; arm-pcie-gpu-patches `0004-PCI-dwrockchip-Disable-root-port-BARs`
+exists because "root port BARs waste MMIO space, preventing large devices like
+GPUs from assigning their BARs" ([KERNEL.md](KERNEL.md#existing-patchset-arm-pcie-gpu-patches)).
+Check `lspci -vv -s <root port>` for `Region` lines if the GPU's BARs don't fit.
+The MI50 needs:
 
 | BAR | Purpose | Size |
 | --- | --- | --- |

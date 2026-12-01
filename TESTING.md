@@ -29,9 +29,12 @@ Debian trixie **arm64** chroots under qemu-user.
 | Source claims | Checked against upstream source: VFIO's coherency requirement, the RK3588 DT PCIe windows and SMMU, edk2-rk3588 `_CCA`, KFD's PCIe-atomics rules, amdgpu BAR resizing, sysfs `resourceN_resize`, `drm_arch_can_wc_memory`, TTM page handling, libhsakmt userptr allocation, Armbian config/patch/extension mechanics, llama.cpp flags | see [docs/BLUEPRINT-REVIEW.md](docs/BLUEPRINT-REVIEW.md) and [docs/KERNEL.md](docs/KERNEL.md) |
 
 The ROCm build ran natively on x86_64. LLVM's target list is `host;AMDGPU`, so
-on the board the same script builds for AArch64. The code paths that depend
-on the host architecture are ordinary portable C++. Building on real arm64
-hardware is still worth doing once; see below.
+on the board the same script builds for AArch64. ROCR and CLR are **not**
+portable as shipped (unguarded x86 intrinsics); `build-rocm-aarch64.sh` now
+applies patches 0002, 0003 and 0007, which the December 2026 audit verified
+apply idempotently to fresh `rocm-6.3.3` checkouts. An earlier version of this
+file called the host-dependent code "ordinary portable C++"; that was wrong.
+Building on real arm64 hardware is still worth doing once; see below.
 
 ## Bugs found by this testing (all fixed)
 

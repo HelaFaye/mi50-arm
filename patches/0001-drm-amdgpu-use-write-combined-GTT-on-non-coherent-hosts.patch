@@ -6,6 +6,15 @@ CPU caches (RK3588 and similar), amdgpu's default cached GTT mappings let the
 CPU and GPU see different data. Force write-combined caching for GTT buffer
 objects when dev_is_dma_coherent() is false.
 
+This is an amdgpu-only, coherency-aware variant of the approach in Mario
+Bălănică's "drm: Force write-combined mappings for DMA"
+(https://github.com/mariobalanica/arm-pcie-gpu-patches), whose commit message
+suggests drivers check device coherency themselves. Unlike that patch it does
+nothing on coherent hosts.
+
+TODO before upstreaming: replace the From: line with the real author and add
+a Signed-off-by: (Developer Certificate of Origin).
+
 ---
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
