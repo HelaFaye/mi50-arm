@@ -9,11 +9,12 @@ log()  { printf '\n[mi50-local] %s\n' "$*"; }
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/run-mi50-resolute-image-local.sh [all|rocm|image] [--publish|--no-publish]
+Usage: scripts/run-mi50-resolute-image-local.sh [all|rocm|image] [--check-only] [--publish|--no-publish]
 
   all          Rebuild the ARM64 ROCm/HIP prefix, then build and audit the image (default).
   rocm         Build only the ARM64 ROCm/HIP prefix.
   image        Reuse a validated cached prefix and build/audit only the image.
+  --check-only Run resource and prerequisite checks without building anything.
   --publish    Publish the completed image as a GitHub alpha pre-release.
   --no-publish Build locally and retain the release assets without uploading.
 
@@ -28,6 +29,7 @@ USAGE
 
 MODE=all
 PUBLISH=0
+CHECK_ONLY=0
 MODE_SET=0
 for arg in "$@"; do
   case "$arg" in
@@ -36,6 +38,7 @@ for arg in "$@"; do
       MODE=$arg
       MODE_SET=1
       ;;
+    --check-only) CHECK_ONLY=1 ;;
     --publish) PUBLISH=1 ;;
     --no-publish) PUBLISH=0 ;;
     -h|--help) usage; exit 0 ;;
@@ -45,6 +48,9 @@ done
 
 if [ "$MODE" = rocm ] && [ "$PUBLISH" -eq 1 ]; then
   fail '--publish applies to image builds; use all or image mode.'
+fi
+if [ "$CHECK_ONLY" -eq 1 ] && [ "$PUBLISH" -eq 1 ]; then
+  fail '--check-only cannot be combined with --publish.'
 fi
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -115,6 +121,14 @@ if [ "$PUBLISH" -eq 1 ]; then
   REPOSITORY=${MI50_GITHUB_REPOSITORY:-HelaFaye/mi50-arm}
   gh api "repos/$REPOSITORY/commits/$GIT_SHA" --jq .sha >/dev/null \\
     || fail "Commit $GIT_SHA is not visible in $REPOSITORY. Push the clean source commit before building with --publish."
+fi
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  log "Preflight passed for mode '$MODE'. No build or image writes were started."
+  log "Build filesystem: $BUILDER_ROOT"
+  log "Free build space: $((FREE_KB / 1024 / 1024)) GiB"
+  log "Host RAM: $((MEM_KB / 1024 / 1024)) GiB"
+  exit 0
 fi
 
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
