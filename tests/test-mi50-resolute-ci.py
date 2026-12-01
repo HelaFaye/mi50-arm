@@ -101,6 +101,15 @@ for token in (
     "mi50-resolute-alpha-",
     "readiness.get('tier') != 'alpha'",
     "readiness.get('score') != 70",
+    "'required_cold_boots', 3",
+    "'required_cold_starts', 5",
+    "'required_hip_smoke_passes', 10",
+    "'required_inference_soak_minutes') != 30",
+    "'sha256_and_split_reassembly'",
+    "'arm64_rocm_hip_core_prefix'",
+    "'mi50_amdgpu_kernel_module'",
+    "gpu_parity_passed",
+    "score = sum(",
 ):
     if token not in local_runner:
         raise SystemExit(f"Local image runner is missing a preflight/build/publication control: {token}")
