@@ -112,13 +112,13 @@ if [ "$MODE" = all ] || [ "$MODE" = image ]; then
     || fail 'Docker daemon is unavailable to this user; start Docker and verify docker info works without sudo.'
   [ -d "$DOCKER_ROOT" ] || fail "Docker reported a missing data root: $DOCKER_ROOT"
   BUILDER_FS_ID=$(stat -f -c '%d' "$BUILDER_ROOT") || fail 'Could not identify the builder filesystem.'
-  DOCKER_FS_ID=$(stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem.'
+  DOCKER_FS_ID=$(sudo -n stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem; refresh sudo with sudo -v.'
   if [ "$BUILDER_FS_ID" = "$DOCKER_FS_ID" ]; then
     # The builder-root free-space check already accounts for image layers,
     # named volumes, build data, and release staging on this same filesystem.
     DOCKER_FREE_KB=$FREE_KB
   else
-    DOCKER_FREE_KB=$(df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
+    DOCKER_FREE_KB=$(sudo -n df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
     [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage.'
     MIN_DOCKER_FREE_GIB=50
     MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
