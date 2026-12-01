@@ -262,4 +262,4 @@ printf 'Image profile:     %s\n' "$CONFIG"
 printf 'Config profile:    %s\n' "$CONFIG"
 printf 'Kernel patch dir:  %s\n' "$USERPATCHES/kernel/archive/rockchip64-6.18"
 printf '\nNext build command (run manually after reviewing the profile):\n'
-printf '  cd %q && ./compile.sh mi50-resolute\n' "$CLEAN"
+printf '  cd %q && ./compile.sh mi50-resolute PREFER_DOCKER=no\n' "$CLEAN"
