@@ -78,9 +78,12 @@ for cmd in git bash python3 awk df findmnt readelf file sha256sum gh tar patch; 
 done
 
 if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
-  for cmd in clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config mmdebstrap; do
+  for cmd in clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config; do
     command -v "$cmd" >/dev/null 2>&1 || fail "Missing ROCm cross-build prerequisite: $cmd"
   done
+  if ! command -v mmdebstrap >/dev/null 2>&1 && ! command -v debootstrap >/dev/null 2>&1; then
+    fail 'Install mmdebstrap or debootstrap to create the Ubuntu Noble ARM64 sysroot.'
+  fi
   if ! command -v qemu-aarch64-static >/dev/null 2>&1 && ! command -v qemu-aarch64 >/dev/null 2>&1; then
     fail 'Install qemu-user (qemu-aarch64 or qemu-aarch64-static) for the ARM64 sysroot smoke checks.'
   fi
