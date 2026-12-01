@@ -70,7 +70,7 @@ FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 [[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on the build filesystem.'
 MIN_FREE_GIB=120
 if [ "$MODE" = image ]; then
-  MIN_FREE_GIB=40
+  MIN_FREE_GIB=50
 fi
 MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
@@ -83,7 +83,7 @@ if [ "$MEM_KB" -lt $((24 * 1024 * 1024)) ]; then
   fail "Need at least 24 GiB RAM; found $((MEM_KB / 1024 / 1024)) GiB."
 fi
 
-for cmd in git bash python3 awk df findmnt readelf file sha256sum tar patch; do
+for cmd in git bash python3 awk df findmnt readelf file sha256sum tar patch stat; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Missing host prerequisite: $cmd"
 done
 
@@ -102,36 +102,30 @@ if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
   printf 'int f(void) { return 0; }\n' | clang --target=aarch64-linux-gnu -x c -c - -o /dev/null || fail 'Host Clang cannot compile AArch64 input.'
 fi
 
+DOCKER_ROOT=
+DOCKER_FREE_KB=
 if [ "$MODE" = all ] || [ "$MODE" = image ]; then
-  if [ ! -r /etc/os-release ]; then
-    fail 'Cannot identify host OS for native Armbian image assembly.'
-  fi
-  # shellcheck source=/etc/os-release
-  . /etc/os-release
-  case "${ID:-}" in
-    debian)
-      [ "${VERSION_CODENAME:-}" = trixie ] \
-        || fail "Native Armbian image assembly requires Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
-      ;;
-    armbian)
-      case " ${ID_LIKE:-} " in
-        *" debian "*) ;;
-        *) fail "Native Armbian image assembly requires an Armbian host based on Debian 13 (Trixie)." ;;
-      esac
-      [ "${VERSION_CODENAME:-}" = trixie ] \
-        || fail "Native Armbian image assembly requires Armbian based on Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
-      ;;
-    *)
-      fail "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie), not ${PRETTY_NAME:-${ID:-unknown}}. Use a supported Trixie host for the Docker-free build."
-      ;;
-  esac
-  for cmd in zstd fdisk blkid losetup mount umount mountpoint split sudo dpkg dpkg-query dpkg-architecture arch-test; do
-    command -v "$cmd" >/dev/null 2>&1 || fail "Missing native Armbian image-build prerequisite: $cmd"
+  for cmd in docker zstd fdisk blkid losetup mount umount mountpoint split sudo; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "Missing image-build host prerequisite: $cmd"
   done
-  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \
-    || fail 'Image build needs qemu-aarch64 or qemu-aarch64-static for the ARM64 rootfs.'
-  [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host.'
-  arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building.'
+  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) \
+    || fail 'Docker daemon is unavailable to this user; start Docker and verify docker info works without sudo.'
+  [ -d "$DOCKER_ROOT" ] || fail "Docker reported a missing data root: $DOCKER_ROOT"
+  BUILDER_FS_ID=$(stat -f -c '%d' "$BUILDER_ROOT") || fail 'Could not identify the builder filesystem.'
+  DOCKER_FS_ID=$(stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem.'
+  if [ "$BUILDER_FS_ID" = "$DOCKER_FS_ID" ]; then
+    # The builder-root free-space check already accounts for image layers,
+    # named volumes, build data, and release staging on this same filesystem.
+    DOCKER_FREE_KB=$FREE_KB
+  else
+    DOCKER_FREE_KB=$(df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
+    [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage.'
+    MIN_DOCKER_FREE_GIB=50
+    MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
+    if [ "$DOCKER_FREE_KB" -lt "$MIN_DOCKER_FREE_KB" ]; then
+      fail "Need at least $MIN_DOCKER_FREE_GIB GiB free on Docker storage at $DOCKER_ROOT; found $((DOCKER_FREE_KB / 1024 / 1024)) GiB. Move Docker's data root to adequate storage or free space before building."
+    fi
+  fi
   sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed.'
   sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed.'
   sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed.'
@@ -149,6 +143,10 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   log "Build filesystem: $BUILDER_ROOT"
   log "Free build space: $((FREE_KB / 1024 / 1024)) GiB"
   log "Host RAM: $((MEM_KB / 1024 / 1024)) GiB"
+  if [ -n "$DOCKER_ROOT" ]; then
+    log "Docker data root: $DOCKER_ROOT"
+    log "Docker storage free: $((DOCKER_FREE_KB / 1024 / 1024)) GiB"
+  fi
   exit 0
 fi
 
@@ -178,7 +176,7 @@ if [ "$MODE" = rocm ]; then
 fi
 
 if [ "$MODE" = all ]; then
-  log 'Refreshing sudo authorization before the native Armbian image stage.'
+  log 'Refreshing sudo authorization before the Armbian Docker image stage.'
   sudo -v
 fi
 

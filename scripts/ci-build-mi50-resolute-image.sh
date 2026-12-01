@@ -21,35 +21,6 @@ prefix_inputs_sha() {
 MODE=${1:-}
 case "$MODE" in rocm|image) ;; *) fail "Usage: $0 rocm|image" ;; esac
 
-require_native_armbian_host() {
-  if [ ! -r /etc/os-release ]; then
-    fail 'Cannot identify host OS for native Armbian image assembly'
-  fi
-  # shellcheck source=/etc/os-release
-  . /etc/os-release
-  case "${ID:-}" in
-    debian)
-      [ "${VERSION_CODENAME:-}" = trixie ] \
-        || fail "Native Armbian image assembly requires Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}"
-      ;;
-    armbian)
-      case " ${ID_LIKE:-} " in
-        *" debian "*) ;;
-        *) fail 'Native Armbian image assembly requires Armbian based on Debian 13 (Trixie)' ;;
-      esac
-      [ "${VERSION_CODENAME:-}" = trixie ] \
-        || fail "Native Armbian image assembly requires Armbian based on Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}"
-      ;;
-    *)
-      fail "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie), not ${PRETTY_NAME:-${ID:-unknown}}. Use a supported Trixie host for the Docker-free build."
-      ;;
-  esac
-}
-
-if [ "$MODE" = image ]; then
-  require_native_armbian_host
-fi
-
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
@@ -76,10 +47,9 @@ FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 [ -n "$FREE_KB" ] || fail "Could not determine free space for $BUILDER_ROOT"
 MIN_FREE_GIB=120
 if [ "$MODE" = image ]; then
-  # The ROCm prefix already occupies this workspace in image-only mode. The
-  # remaining phase needs room for the rootfs, raw image, compressed stream,
-  # and release parts, not another 120 GiB of initially empty space.
-  MIN_FREE_GIB=40
+  # The ROCm prefix already occupies this workspace. Keep the upstream
+  # Armbian container-build baseline available for image assembly.
+  MIN_FREE_GIB=50
 fi
 MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
@@ -91,13 +61,13 @@ MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 if ! [[ "$MEM_KB" =~ ^[0-9]+$ ]] || (( MEM_KB < 24 * 1024 * 1024 )); then
   fail 'Need at least 24 GiB RAM for ROCm/LLVM and Armbian builds'
 fi
-COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)
+COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file stat)
 case "$MODE" in
   rocm)
     MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config)
     ;;
   image)
-    MODE_TOOLS=(zstd fdisk blkid losetup mount umount mountpoint split dpkg dpkg-query dpkg-architecture arch-test)
+    MODE_TOOLS=(zstd fdisk blkid losetup mount umount mountpoint split)
     ;;
 esac
 for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
@@ -112,11 +82,24 @@ if [ "$MODE" = rocm ]; then
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || fail 'Host clang cannot assemble gfx906 AMDGPU input'
 else
-  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for native Armbian build and read-only image inspection'
-  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \
-    || fail 'Image build needs qemu-aarch64 or qemu-aarch64-static for the ARM64 rootfs'
-  [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host'
-  arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building'
+  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for Armbian image build and read-only image inspection'
+  command -v docker >/dev/null 2>&1 || fail 'Docker Engine is required for the supported containerized Armbian build'
+  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) \
+    || fail 'Docker daemon is unavailable to this user; verify docker info works without sudo'
+  [ -d "$DOCKER_ROOT" ] || fail "Docker reported a missing data root: $DOCKER_ROOT"
+  BUILDER_FS_ID=$(stat -f -c '%d' "$BUILDER_ROOT") || fail 'Could not identify the builder filesystem'
+  DOCKER_FS_ID=$(stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem'
+  if [ "$BUILDER_FS_ID" = "$DOCKER_FS_ID" ]; then
+    DOCKER_FREE_KB=$FREE_KB
+  else
+    DOCKER_FREE_KB=$(df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
+    [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage'
+    MIN_DOCKER_FREE_GIB=50
+    MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
+    if [ "$DOCKER_FREE_KB" -lt "$MIN_DOCKER_FREE_KB" ]; then
+      fail "Need at least $MIN_DOCKER_FREE_GIB GiB free on Docker storage at $DOCKER_ROOT; found $((DOCKER_FREE_KB / 1024 / 1024)) GiB"
+    fi
+  fi
   sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed'
   sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed'
   sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed'
@@ -229,8 +212,8 @@ MI50_CLEAN_BUILD="$CLEAN" \
 MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
   bash "$REPO_ROOT/scripts/prepare-mi50-resolute-image.sh"
 
-log 'Building Orange Pi 5 Plus Resolute KDE image with the native Armbian build path (Docker disabled).'
-ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)
+log "Building Orange Pi 5 Plus Resolute KDE image inside Armbian's Docker build environment."
+ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)
 BUILD_STARTED=$(date +%s)
 (
   cd "$CLEAN"

@@ -262,5 +262,4 @@ printf 'Image profile:     %s\n' "$CONFIG"
 printf 'Config profile:    %s\n' "$CONFIG"
 printf 'Kernel patch dir:  %s\n' "$USERPATCHES/kernel/archive/rockchip64-6.18"
 printf '\nNext build command (run manually after reviewing the profile):\n'
-printf '  cd %q && ./compile.sh mi50-resolute PREFER_DOCKER=no\n' "$CLEAN"
-printf '  Arch-family only: append NO_HOST_RELEASE_CHECK=yes OFFLINE_WORK=yes after installing all equivalent host dependencies.\n'
+printf '  cd %q && ./compile.sh mi50-resolute PREFER_DOCKER=yes\n' "$CLEAN"

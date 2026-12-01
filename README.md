@@ -51,10 +51,12 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
 
 ## Building the Resolute image
 
-A permanent GitHub runner is not required. The Docker-free native image
-builder must run on Armbian/Debian 13 (Trixie) x86-64, with at least 24 GiB
-RAM and 120 GiB free storage. Arch Linux is not a supported native Armbian
-build host. On a clean checkout of the supported host, run:
+A permanent GitHub runner is not required. The image builder can run on
+Arch Linux or another Docker-capable x86-64 Linux host, with at least 24 GiB
+RAM, Docker Engine, and 120 GiB free builder storage. The Armbian stage runs
+inside its supported Debian Trixie container. If Docker's data-root is on a
+separate filesystem, it also needs at least 50 GiB free. On a clean checkout,
+run:
 
 ```bash
 MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \

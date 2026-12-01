@@ -61,9 +61,11 @@ for token in (
 for token in (
     "scripts/build-rocm-arm64-cross.sh",
     "scripts/prepare-mi50-resolute-image.sh",
-    "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)",
+    "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)",
     './compile.sh "${ARMBIAN_BUILD_ARGS[@]}"',
-    "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie)",
+    "PREFER_DOCKER=yes",
+    "docker info --format '{{.DockerRootDir}}'",
+    "MIN_DOCKER_FREE_GIB=50",
     "scripts/verify-mi50-resolute-image.sh",
     "amdgpu_ttm.o",
     "zstd -t",
@@ -79,12 +81,9 @@ for token in (
     '"mi50_hip_workload"',
     '"status": "not_tested"',
     "MIN_FREE_GIB=120",
-    "MIN_FREE_GIB=40",
-    "PREFER_DOCKER=no",
-    "VERSION_CODENAME",
-    "Armbian/Debian 13 (Trixie)",
-    "arch-test arm64",
-    "dpkg-architecture",
+    "MIN_FREE_GIB=50",
+    "docker info --format '{{.DockerRootDir}}'",
+    "MIN_DOCKER_FREE_GIB=50",
     ".mi50-ci-prefix-manifest",
     "PREFIX_INPUTS_SHA",
     "Recognized an interrupted --no-checkout clone",
@@ -102,13 +101,13 @@ for token in (
     "--publish",
     "MI50_BUILDER_ROOT",
     "MIN_FREE_GIB=120",
-    "MIN_FREE_GIB=40",
+    "MIN_FREE_GIB=50",
     "24 * 1024 * 1024",
-    "dpkg-architecture",
-    "arch-test arm64",
+    "docker info --format '{{.DockerRootDir}}'",
+    "MIN_DOCKER_FREE_GIB=50",
     "clang --print-targets",
     "sudo -n losetup",
-    "Refreshing sudo authorization before the native Armbian image stage",
+    "Refreshing sudo authorization before the Armbian Docker image stage",
     "sudo -v",
     "scripts/ci-build-mi50-resolute-image.sh",
     "gh auth status",
@@ -179,19 +178,13 @@ for token in (
         raise SystemExit(f"Release-readiness policy is missing a quantified qualification rule: {token}")
 
 print("PASS: ordinary CI is separate from the manual full-image workflow")
-host_guard = local_runner.index("Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie)")
-dpkg_checks = local_runner.index("for cmd in zstd fdisk")
-if host_guard > dpkg_checks:
-    raise SystemExit("Local preflight must reject unsupported hosts before checking Debian-only tools")
-image_guard_call = builder.index('if [ "$MODE" = image ]; then\n  require_native_armbian_host')
-mode_tool_checks = builder.index('for cmd in "${COMMON_TOOLS[@]}"')
-if image_guard_call > mode_tool_checks:
-    raise SystemExit("Shared image builder must reject unsupported hosts before checking image tools")
-for forbidden in ("NO_HOST_RELEASE_CHECK=yes", "OFFLINE_WORK=yes"):
-    if forbidden in local_runner or forbidden in builder:
-        raise SystemExit(f"Unsupported native-host bypass must not be used: {forbidden}")
-if "docker " in local_runner or "PREFER_DOCKER=yes" in builder:
-    raise SystemExit("The local image build must not require or invoke Docker")
+if "PREFER_DOCKER=yes" not in builder:
+    raise SystemExit("The Armbian image build must use the supported Docker container path")
+for script in (local_runner, builder):
+    if "docker info --format '{{.DockerRootDir}}'" not in script or "MIN_DOCKER_FREE_GIB=50" not in script:
+        raise SystemExit("Image preflight must verify Docker daemon access and separate Docker storage")
+if "Native Armbian image assembly" in local_runner or "NO_HOST_RELEASE_CHECK=yes" in builder or "OFFLINE_WORK=yes" in builder:
+    raise SystemExit("The Docker image build must not use the unsupported native-host bypass")
 
 print("PASS: local builder checks host resources, native Armbian prerequisites, and read-only mount permissions")
 print("PASS: local builder validates the alpha manifest before optional GitHub publication")
