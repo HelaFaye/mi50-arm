@@ -97,7 +97,9 @@ maps GTT buffer objects write-combined (Normal-NC on arm64) instead of cached
 whenever `dev_is_dma_coherent()` is false.
 
 - **Tested:** applies to v6.12, v6.18, v7.3 and mainline, and compiles for
-  arm64 against v6.12. **Not yet tested:** running on hardware.
+  arm64 against v6.12. Hosted CI also compiles the patched `amdgpu_ttm.o`
+  translation unit natively on ARM64 against Linux v6.18. **Not yet tested:**
+  running on hardware.
 - **Why it should be sufficient for GTT:** it follows the same model as
   arm64's own `dma_alloc_coherent` on non-coherent devices. The kernel's
   cacheable linear-map alias stays, but TTM DMA-maps each page with
