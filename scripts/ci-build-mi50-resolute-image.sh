@@ -206,6 +206,7 @@ ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)
 # hosts, use its unsupported-host override and offline dependency mode:
 # all equivalent host tools must already be installed by the operator.
 if [ -r /etc/os-release ]; then
+  # shellcheck source=/etc/os-release
   . /etc/os-release
 fi
 case " ${ID:-} ${ID_LIKE:-} " in
