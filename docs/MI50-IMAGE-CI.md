@@ -124,10 +124,10 @@ label. The ROCm prefix is kept on persistent local storage between the
 this label unless the workspace is moved to a shared, safely locked filesystem.
 
 Use Ubuntu 24.04 x86-64 as the builder host. It needs at least 24 GiB RAM and
-120 GiB free space on the filesystem containing the builder root. The runner
-must have Docker access and non-interactive sudo permission for `losetup`,
-`mount`, and `umount`, which are used only to inspect the finished image
-read-only.
+120 GiB free space on the filesystem containing the builder root. Docker is
+not required. The runner must have native sudo access for the Armbian build
+and non-interactive sudo permission for loop-device attachment and
+`mount`/`umount` operations used by the build and read-only image audit.
 
 Standard GitHub-hosted public Linux runners currently provide 16 GiB RAM and
 14 GiB SSD, so they cannot run this full image builder: they fall short of both
@@ -149,7 +149,7 @@ sudo apt-get install -y --no-install-recommends \
   libdrm-dev libelf-dev libnuma-dev libzstd-dev zlib1g-dev \
   libxml2-dev libedit-dev libncurses-dev libffi-dev libssl-dev \
   libtinfo-dev libpciaccess-dev liblzma-dev \
-  fdisk e2fsprogs util-linux file jq dpkg-dev gh
+  fdisk e2fsprogs util-linux file jq dpkg-dev arch-test gh
 ```
 
 Docker is not installed or used. Armbian builds natively and escalates through
