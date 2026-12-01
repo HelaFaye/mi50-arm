@@ -89,6 +89,8 @@ for token in (
     "MI50_BUILDER_ROOT",
     "120 * 1024 * 1024",
     "24 * 1024 * 1024",
+    "30 * 1024 * 1024",
+    "docker info --format '{{.DockerRootDir}}'",
     "clang --print-targets",
     "docker info",
     "sudo -n losetup",
