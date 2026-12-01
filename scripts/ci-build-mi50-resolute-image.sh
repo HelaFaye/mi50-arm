@@ -250,9 +250,63 @@ manifest = {
     "desktop": "KDE Plasma mid",
     "kernel": image.name.split("_current_", 1)[1].split("_kde-plasma", 1)[0],
     "rocm_source_tag": os.environ["ROCM_VER"],
-    # These statuses are written only after the ARM64 ROCm build, Armbian
-    # kernel build, and read-only image audit have all completed successfully.
+    # Alpha is awarded only after the two included source-build gates and the
+    # full image-integrity audit pass. Hardware gates remain independently
+    # recorded and earn no points until evidence is attached to this image SHA.
     "release_channel": "pre-release",
+    "readiness": {
+        "tier": "alpha",
+        "score": 70,
+        "max_score": 100,
+        "gates": {
+            "included_source_component_compile": {
+                "weight": 40,
+                "status": "passed",
+                "components": [
+                    "arm64_rocm_hip_core_prefix",
+                    "mi50_amdgpu_kernel_module",
+                ],
+            },
+            "image_integrity": {
+                "weight": 30,
+                "status": "passed",
+                "checks": [
+                    "fresh_image_identity",
+                    "gpt_partition_table",
+                    "ext4_root_partition",
+                    "resolute_release_identity",
+                    "aarch64_rocm_elf",
+                    "target_rootfs_elf_dependency_closure",
+                    "contained_rocm_symlinks",
+                    "mi50_systemd_udev_integration",
+                    "amdgpu_kernel_module_present",
+                    "zstd_integrity",
+                    "sha256_and_split_reassembly",
+                ],
+            },
+            "orangepi5_plus_boot": {
+                "weight": 15,
+                "status": "not_tested",
+                "successful_cold_boots": 0,
+                "required_cold_boots": 3,
+            },
+            "mi50_pcie_driver_kfd": {
+                "weight": 7,
+                "status": "not_tested",
+                "successful_cold_starts": 0,
+                "required_cold_starts": 5,
+            },
+            "mi50_hip_workload": {
+                "weight": 8,
+                "status": "not_tested",
+                "hip_smoke_passes": 0,
+                "required_hip_smoke_passes": 10,
+                "gpu_parity_passed": False,
+                "inference_soak_minutes": 0,
+                "required_inference_soak_minutes": 30,
+            },
+        },
+    },
     "component_compile_validation": {
         "arm64_rocm_hip_core": "passed",
         "amdgpu_kernel_module": "passed",
@@ -313,17 +367,26 @@ REASSEMBLED_SHA=$(cat "${PART_FILES[@]}" | sha256sum | awk '{print $1}')
 [ "$REASSEMBLED_SHA" = "$COMPRESSED_SHA" ] || fail "Split image does not reassemble to the verified Zstandard SHA-256"
 
 cat > "$REPORT_DIR/README-download.txt" <<DOWNLOAD
-MI50 Orange Pi 5 Plus Resolute image — PRE-RELEASE
-=================================================
+MI50 Orange Pi 5 Plus Resolute image — ALPHA PRE-RELEASE
+=======================================================
 
 RELEASE CHANNEL: PRE-RELEASE
+MATURITY TIER: ALPHA
+READINESS SCORE: 70/100
 HARDWARE VALIDATION: NOT TESTED
 
-The ARM64 ROCm/HIP core and MI50 kernel module compiled, and the image
-integrity/root-filesystem audit passed. This image has not been boot-tested
-on an Orange Pi 5 Plus. MI50 PCIe enumeration and HIP execution have not
-been tested on physical hardware. Do not interpret this pre-release as a
-hardware-validated or production-ready image.
+The included source-build gates passed (40/40 points): the ARM64 ROCm/HIP
+core prefix and MI50 AMDGPU kernel module. All required image-integrity
+checks passed (30/30 points). This qualifies the artifact as ALPHA (70/100).
+
+BETA requires 3/3 successful cold boots of this exact image SHA-256.
+RELEASE CANDIDATE requires BETA plus 5/5 MI50 PCIe/driver/KFD cold-start
+checks, 10/10 HIP smoke passes, a complete GPU parity pass, and a 30-minute
+inference soak on this exact image.
+
+This image has not been boot-tested on an Orange Pi 5 Plus. MI50 PCIe
+enumeration and HIP execution have not been tested on physical hardware.
+Do not interpret this pre-release as hardware-validated or production-ready.
 
 Download all image-part assets into the same directory.
 Reassemble and verify the compressed image:
