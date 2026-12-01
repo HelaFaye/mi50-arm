@@ -45,9 +45,16 @@ done
 # to standard GitHub-hosted runners: the finished raw image alone is 15.59 GiB.
 FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 [ -n "$FREE_KB" ] || fail "Could not determine free space for $BUILDER_ROOT"
-MIN_FREE_KB=$((120 * 1024 * 1024))
+MIN_FREE_GIB=120
+if [ "$MODE" = image ]; then
+  # The ROCm prefix already occupies this workspace in image-only mode. The
+  # remaining phase needs room for the rootfs, raw image, compressed stream,
+  # and release parts, not another 120 GiB of initially empty space.
+  MIN_FREE_GIB=40
+fi
+MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
-  fail "Need at least 120 GiB free on $BUILDER_ROOT; found $((FREE_KB / 1024 / 1024)) GiB"
+  fail "Need at least $MIN_FREE_GIB GiB free on $BUILDER_ROOT for mode '$MODE'; found $((FREE_KB / 1024 / 1024)) GiB"
 fi
 
 [ "$(uname -m)" = x86_64 ] || fail "The ROCm cross-build requires an x86_64 host; found $(uname -m)"
@@ -61,7 +68,7 @@ case "$MODE" in
     MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config)
     ;;
   image)
-    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint split)
+    MODE_TOOLS=(zstd fdisk blkid losetup mount umount mountpoint split dpkg dpkg-query dpkg-architecture arch-test)
     ;;
 esac
 for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
@@ -76,11 +83,14 @@ if [ "$MODE" = rocm ]; then
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || fail 'Host clang cannot assemble gfx906 AMDGPU input'
 else
-  docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
-  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for read-only image inspection'
-  sudo -n losetup --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for losetup'
-  sudo -n mount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for mount'
-  sudo -n umount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for umount'
+  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for native Armbian build and read-only image inspection'
+  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \
+    || fail 'Image build needs qemu-aarch64 or qemu-aarch64-static for the ARM64 rootfs'
+  [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host'
+  arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building'
+  sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed'
+  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed'
+  sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed'
 fi
 
 AREA="$BUILDER_ROOT/ArmbianOPi5P"
@@ -190,11 +200,28 @@ MI50_CLEAN_BUILD="$CLEAN" \
 MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
   bash "$REPO_ROOT/scripts/prepare-mi50-resolute-image.sh"
 
-log 'Building Orange Pi 5 Plus Resolute KDE image through Armbian.'
+log 'Building Orange Pi 5 Plus Resolute KDE image with the native Armbian build path (Docker disabled).'
+ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)
+# Armbian officially supports Debian/Ubuntu build hosts. On Arch-family
+# hosts, use its unsupported-host override and offline dependency mode:
+# all equivalent host tools must already be installed by the operator.
+if [ -r /etc/os-release ]; then
+  . /etc/os-release
+fi
+case " ${ID:-} ${ID_LIKE:-} " in
+  *" debian "*|*" ubuntu "*) ;;
+  *" arch "*)
+    ARMBIAN_BUILD_ARGS+=(NO_HOST_RELEASE_CHECK=yes OFFLINE_WORK=yes)
+    log 'Arch-family host detected: skipping Armbian apt dependency management; native host dependencies must already be installed.'
+    ;;
+  *)
+    fail "Unsupported native Armbian build host ID='${ID:-unknown}' ID_LIKE='${ID_LIKE:-}'. Use Debian/Ubuntu or an Arch-family host with the documented overrides."
+    ;;
+esac
 BUILD_STARTED=$(date +%s)
 (
   cd "$CLEAN"
-  PREFER_DOCKER=yes ./compile.sh mi50-resolute
+  ./compile.sh "${ARMBIAN_BUILD_ARGS[@]}"
 )
 
 IMAGE=$(find "$CLEAN/output/images" -maxdepth 1 -type f \
