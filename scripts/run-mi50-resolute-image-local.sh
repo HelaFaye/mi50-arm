@@ -163,6 +163,11 @@ if [ "$MODE" = rocm ]; then
   exit 0
 fi
 
+if [ "$MODE" = all ]; then
+  log 'Refreshing sudo authorization before the native Armbian image stage.'
+  sudo -v
+fi
+
 log 'Building, auditing, compressing, and staging the Resolute image.'
 bash "$REPO_ROOT/scripts/ci-build-mi50-resolute-image.sh" image
 
