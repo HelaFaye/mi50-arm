@@ -31,8 +31,9 @@ MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
   ./scripts/run-mi50-resolute-image-local.sh all
 ```
 
-The `--check-only` mode verifies the host and both build stages but does not
-download source trees, create build directories, or start compilation.
+The `--check-only` mode verifies the host and both build stages. It may
+create the selected builder-root directory if it does not exist, but it does
+not download source trees, prepare Armbian work trees, or start compilation.
 
 The build directory defaults to `$HOME/mi50-builder` when
 `MI50_BUILDER_ROOT` is omitted. Use a filesystem with at least 120 GiB free.
