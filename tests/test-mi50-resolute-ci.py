@@ -76,7 +76,13 @@ for token in (
     '"mi50_pcie_driver_kfd"',
     '"mi50_hip_workload"',
     '"status": "not_tested"',
-    "120 * 1024 * 1024",
+    "MIN_FREE_GIB=120",
+    "MIN_FREE_GIB=40",
+    "PREFER_DOCKER=no",
+    "OFFLINE_WORK=yes",
+    "NO_HOST_RELEASE_CHECK=yes",
+    "arch-test arm64",
+    "dpkg-architecture",
     ".mi50-ci-prefix-manifest",
     "PREFIX_INPUTS_SHA",
     "Recognized an interrupted --no-checkout clone",
@@ -93,12 +99,12 @@ for token in (
     "Preflight passed for mode",
     "--publish",
     "MI50_BUILDER_ROOT",
-    "120 * 1024 * 1024",
+    "MIN_FREE_GIB=120",
+    "MIN_FREE_GIB=40",
     "24 * 1024 * 1024",
-    "30 * 1024 * 1024",
-    "docker info --format '{{.DockerRootDir}}'",
+    "dpkg-architecture",
+    "arch-test arm64",
     "clang --print-targets",
-    "docker info",
     "sudo -n losetup",
     "scripts/ci-build-mi50-resolute-image.sh",
     "gh auth status",
@@ -169,7 +175,10 @@ for token in (
         raise SystemExit(f"Release-readiness policy is missing a quantified qualification rule: {token}")
 
 print("PASS: ordinary CI is separate from the manual full-image workflow")
-print("PASS: local builder checks host resources, compilers, Docker, and read-only mount permissions")
+if "docker " in local_runner or "PREFER_DOCKER=yes" in builder:
+    raise SystemExit("The local image build must not require or invoke Docker")
+
+print("PASS: local builder checks host resources, native Armbian prerequisites, and read-only mount permissions")
 print("PASS: local builder validates the alpha manifest before optional GitHub publication")
 print("PASS: included components and image-integrity checks are explicit alpha gates")
 print("PASS: beta and release-candidate promotions require exact-image hardware evidence")
