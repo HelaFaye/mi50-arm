@@ -5,10 +5,13 @@ inference (llama.cpp) on an **AMD Instinct MI50 (Vega 20, gfx906)** attached to 
 **ARM64** host. The main target is an **Orange Pi 5 Plus (RK3588)** with the card
 on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
 
-> **Status: not yet run on an MI50.** Everything that can be tested without the
-> card has been; [TESTING.md](TESTING.md) lists exactly what was run and what
-> remains. On real hardware, run `scripts/check-mi50.sh` first and keep its
-> output.
+> **Hardware status: not yet validated on an MI50.** The repository now
+> defines quantitative alpha, beta, and release-candidate image tiers in
+> [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md). A compile-verified,
+> integrity-audited image may be published as an **alpha pre-release** before
+> physical boot/GPU testing; its limitations remain explicit in its manifest
+> and release notes. See [docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md) for the
+> one-shot local builder and GitHub CI workflow.
 
 ## The short version
 
@@ -45,6 +48,20 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
    `scripts/build-rocm-aarch64.sh` builds a minimal ROCm 6.3.3 for gfx906 from
    source: compiler, runtime, HIP, rocBLAS and hipBLAS. The sources need no
    patches for aarch64. See [docs/ROCM.md](docs/ROCM.md).
+
+## Building the Resolute image
+
+A permanent GitHub runner is not required. On a clean x86-64 Linux checkout
+with at least 24 GiB RAM and 120 GiB free storage, run the local builder:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all
+```
+
+Add `--publish` to publish the audited 70/100 alpha pre-release to GitHub
+after authenticating `gh` and pushing the exact source commit. See
+[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md) for prerequisites and details.
 
 ## Quick start
 
