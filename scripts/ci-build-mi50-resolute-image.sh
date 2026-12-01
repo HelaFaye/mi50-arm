@@ -199,8 +199,8 @@ if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
 fi
 grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show the MI50 GTT patch'
-grep -Fq 'amdgpu_gtt_mgr.o' "$BUILD_LOG" \
-  || fail 'Latest Armbian build log does not show amdgpu_gtt_mgr.o compilation'
+grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
+  || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
 
 log "Running read-only image audit: $IMAGE"
 bash "$REPO_ROOT/scripts/verify-mi50-resolute-image.sh" "$IMAGE"
