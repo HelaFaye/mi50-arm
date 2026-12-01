@@ -85,6 +85,9 @@ for token in (
 
 for token in (
     "[all|rocm|image]",
+    "--check-only",
+    "CHECK_ONLY=1",
+    "Preflight passed for mode",
     "--publish",
     "MI50_BUILDER_ROOT",
     "120 * 1024 * 1024",
