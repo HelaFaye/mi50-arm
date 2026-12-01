@@ -168,6 +168,34 @@ for name, (weight, status) in expected.items():
     gate = gates.get(name, {})
     if gate.get('weight') != weight or gate.get('status') != status:
         raise SystemExit(f'Unexpected readiness evidence for {name}: {gate}')
+hardware = {
+    'orangepi5_plus_boot': ('required_cold_boots', 3),
+    'mi50_pcie_driver_kfd': ('required_cold_starts', 5),
+    'mi50_hip_workload': ('required_hip_smoke_passes', 10),
+}
+for name, (field, required) in hardware.items():
+    if gates[name].get(field) != required:
+        raise SystemExit(f'Unexpected hardware qualification threshold for {name}.')
+if gates['mi50_hip_workload'].get('required_inference_soak_minutes') != 30:
+    raise SystemExit('The release-candidate inference soak threshold must be 30 minutes.')
+if gates['mi50_hip_workload'].get('gpu_parity_passed') is not False:
+    raise SystemExit('Alpha manifest must not claim GPU parity before hardware testing.')
+components = gates['included_source_component_compile'].get('components', [])
+if set(components) != {'arm64_rocm_hip_core_prefix', 'mi50_amdgpu_kernel_module'}:
+    raise SystemExit(f'Unexpected component set in this core-only image: {components}')
+integrity_checks = set(gates['image_integrity'].get('checks', []))
+required_checks = {
+    'fresh_image_identity', 'gpt_partition_table', 'ext4_root_partition',
+    'resolute_release_identity', 'aarch64_rocm_elf',
+    'target_rootfs_elf_dependency_closure', 'contained_rocm_symlinks',
+    'mi50_systemd_udev_integration', 'amdgpu_kernel_module_present',
+    'zstd_integrity', 'sha256_and_split_reassembly',
+}
+if not required_checks.issubset(integrity_checks):
+    raise SystemExit(f'Image-integrity manifest omits required checks: {required_checks - integrity_checks}')
+score = sum(g.get('weight', 0) for g in gates.values() if g.get('status') == 'passed')
+if score != readiness['score']:
+    raise SystemExit(f'Readiness score mismatch: gates total {score}, manifest says {readiness["score"]}.')
 if sum(g.get('weight', 0) for g in gates.values()) != 100:
     raise SystemExit('Readiness gate weights do not sum to 100.')
 print(f"{readiness['tier']} {readiness['score']}/{readiness['max_score']}")
