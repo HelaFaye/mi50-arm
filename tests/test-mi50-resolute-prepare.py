@@ -92,6 +92,8 @@ def main():
     for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH):
         if not required.is_file():
             raise SystemExit(f"Required fixture source missing: {required}")
+    if "./compile.sh mi50-resolute PREFER_DOCKER=no" not in PREPARE.read_text():
+        raise SystemExit("Preparation output must recommend the native Docker-free Armbian build command.")
 
     with tempfile.TemporaryDirectory(prefix="mi50-resolute-prep-ci-") as tmp:
         tmp = Path(tmp)
