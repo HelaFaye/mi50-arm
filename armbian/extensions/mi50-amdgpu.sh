@@ -7,7 +7,7 @@
 #   # e.g. edge = 7.3, current = 6.18 (see config/sources/families/include/rockchip64_common.inc):
 #   mkdir -p userpatches/kernel/archive/rockchip64-7.3
 #   cp /path/to/mi50-arm/patches/0001-*.patch userpatches/kernel/archive/rockchip64-7.3/
-#   ./compile.sh kernel BOARD=orangepi5plus BRANCH=edge ENABLE_EXTENSIONS=mi50-amdgpu
+#   ./compile.sh kernel BOARD=orangepi5-plus BRANCH=edge ENABLE_EXTENSIONS=mi50-amdgpu
 #
 # Stock Armbian rockchip64 kernels do not build amdgpu at all, so this is required.
 

@@ -9,14 +9,14 @@ export AMDGPU_TARGETS="gfx906"
 export PYTORCH_ROCM_ARCH="gfx906"
 # Required on the non-coherent RK3588 PCIe host; inherited by every ROCm test/build.
 export HSA_USERPTR_FOR_PAGED_MEM=0
-# PyTorch 2.5.1's supported Python range does not include Python 3.13/3.14.
+# PyTorch 2.5.1 supports Python 3.9-3.12; the pinned bitsandbytes needs >= 3.10.
 PYTHON_BIN=${PYTHON_BIN:-python3}
 VENV=${VENV:-$HOME/venv-rocm}
 "$PYTHON_BIN" - <<'PYVER'
 import sys
-if not ((3, 9) <= sys.version_info[:2] < (3, 13)):
+if not ((3, 10) <= sys.version_info[:2] < (3, 13)):
     raise SystemExit(
-        f"PyTorch 2.5.1 build requires Python 3.9-3.12; got {sys.version.split()[0]}. "
+        f"PyTorch 2.5.1 + bitsandbytes require Python 3.10-3.12; got {sys.version.split()[0]}. "
         "Set PYTHON_BIN to a Python 3.11/3.12 interpreter."
     )
 PYVER
@@ -109,6 +109,7 @@ cmake -S rocBLAS -B build-rocBLAS -G Ninja \
   -DAMDGPU_TARGETS="gfx906" \
   -DGPU_TARGETS="gfx906" \
   -DTensile_ARCHITECTURE="gfx906" \
+  -DBUILD_WITH_HIPBLASLT=OFF \
   -DTensile_LOGIC="asm_full" \
   -DTensile_SEPARATE_ARCHITECTURES=ON \
   -DTensile_LAZY_LIBRARY_LOADING=ON \

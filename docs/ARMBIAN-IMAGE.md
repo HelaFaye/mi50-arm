@@ -68,7 +68,7 @@ Then build (example values only):
 
 ```bash
 cd /path/to/armbian/build
-./compile.sh BOARD=orangepi5plus BRANCH=current RELEASE=noble \
+./compile.sh BOARD=orangepi5-plus BRANCH=current RELEASE=noble \
   ENABLE_EXTENSIONS=mi50-amdgpu FIXED_IMAGE_SIZE=16384
 ```
 

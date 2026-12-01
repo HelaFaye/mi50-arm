@@ -23,7 +23,7 @@ git clone --depth 1 https://github.com/armbian/build && cd build
 mkdir -p userpatches/extensions userpatches/kernel/archive/rockchip64-7.3   # 7.3 = edge; 6.18 = current
 cp ../mi50-arm/armbian/extensions/mi50-amdgpu.sh userpatches/extensions/
 cp ../mi50-arm/patches/0001-*.patch userpatches/kernel/archive/rockchip64-7.3/
-./compile.sh kernel BOARD=orangepi5plus BRANCH=edge ENABLE_EXTENSIONS=mi50-amdgpu
+./compile.sh kernel BOARD=orangepi5-plus BRANCH=edge ENABLE_EXTENSIONS=mi50-amdgpu
 ```
 
 The patch directory is `archive/<family>-<KERNEL_MAJOR_MINOR>`. Check the

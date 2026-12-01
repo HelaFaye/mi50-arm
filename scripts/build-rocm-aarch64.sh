@@ -23,8 +23,8 @@
 # 16+ GB board with swap, or natively on any bigger aarch64 machine, is fine:
 # everything installs into ROCM_PATH and can be copied over as a tarball.
 #
-# No source patches are applied: these projects already build on aarch64. If a
-# stage fails, fix that stage and rerun the script from it.
+# ROCR and CLR need small aarch64 patches (applied automatically; see
+# apply_patch below). If a stage fails, fix it and rerun the script from it.
 set -euo pipefail
 
 ROCM_VER=${ROCM_VER:-6.3.3}
@@ -38,6 +38,22 @@ LLVM=$ROCM_PATH/llvm
 STAGES=(deps rocm_cmake llvm device_libs comgr hipcc rocr rocminfo hip hipblas_common rocblas hipblas)
 
 log() { printf '\n\033[1m>>> %s\033[0m\n' "$*"; }
+
+REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+
+# ROCm 6.3.3 calls x86 intrinsics (_mm_pause/_mm_sfence/_mm_mfence) unguarded in
+# ROCR and CLR, so a native aarch64 build needs these patches (see patches/).
+# 0003 only matters with CMake >= 4 and is a no-op guard otherwise.
+apply_patch() { # apply_patch <dir> <patch-file>; idempotent
+  local dir=$1 patch_file=$REPO_ROOT/patches/$2
+  if git -C "$dir" apply --reverse --check "$patch_file" >/dev/null 2>&1; then
+    echo "patch already applied: $2"
+  else
+    git -C "$dir" apply --check "$patch_file"
+    git -C "$dir" apply "$patch_file"
+    echo "applied patch: $2"
+  fi
+}
 
 fetch() { # fetch <repo> [dir]
   local repo=$1 dir=${2:-$1}
@@ -79,6 +95,7 @@ stage_rocm_cmake() {
 stage_llvm() {
   log "LLVM/Clang/LLD (ROCm fork) - the long one"
   fetch llvm-project
+  apply_patch "$SRC/llvm-project" 0003-device-libs-cmake4-cmp0053.patch
   # AMDGPU is a normal (non-experimental) LLVM target; "host" = AArch64 on ARM64.
   # compiler-rt builtins are required: hip::host links libclang_rt.builtins.
   cm "$SRC/llvm-project/llvm" "$SRC/build/llvm" \
@@ -124,6 +141,7 @@ stage_hipcc() {
 stage_rocr() {
   log "ROCR-Runtime (libhsa-runtime64 + libhsakmt)"
   fetch ROCR-Runtime
+  apply_patch "$SRC/ROCR-Runtime" 0002-rocr-runtime-aarch64-intrinsics.patch
   cm "$SRC/ROCR-Runtime" "$SRC/build/rocr" \
     -DCMAKE_INSTALL_PREFIX="$ROCM_PATH" -DCMAKE_PREFIX_PATH="$LLVM;$ROCM_PATH" \
     -DBUILD_SHARED_LIBS=ON
@@ -140,6 +158,7 @@ stage_hip() {
   log "HIP runtime (clr + HIP)"
   fetch HIP
   fetch clr
+  apply_patch "$SRC/clr" 0007-clr-aarch64-memory-barriers.patch
   PATH="$SRC/venv/bin:$PATH" cm "$SRC/clr" "$SRC/build/clr" \
     -DCMAKE_INSTALL_PREFIX="$ROCM_PATH" -DCMAKE_PREFIX_PATH="$LLVM;$ROCM_PATH" \
     -DCLR_BUILD_HIP=ON -DCLR_BUILD_OCL=OFF -DHIP_PLATFORM=amd \

@@ -78,7 +78,11 @@ cmake --build "$BNB_DIR/build-gfx906" --parallel "$JOBS"
 # stack, allow pip to resolve every non-Torch transitive dependency; the already
 # installed custom torch wheel satisfies the declared torch>= constraints.
 cd "$BNB_DIR"
-pip install --no-build-isolation --no-deps .
+# --no-build-isolation needs the build backend in this venv (scikit-build-core,
+# per pyproject.toml). BNB_SKIP_CMAKE=1 packages the HIP library built above
+# instead of letting pip run a second, default (CPU) CMake build.
+pip install scikit-build-core "trove-classifiers>=2025.8.6.13" "setuptools>=77.0.3"
+BNB_SKIP_CMAKE=1 pip install --no-build-isolation --no-deps .
 pip install --upgrade-strategy only-if-needed -r "$SCRIPT_DIR/../requirements-qlora.txt"
 TORCH_VERSION_AFTER=$(python3 -c 'import torch; print(torch.__version__)')
 if [ "$TORCH_VERSION_AFTER" != "$TORCH_VERSION_BEFORE" ]; then
