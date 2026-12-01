@@ -108,6 +108,8 @@ for token in (
     "arch-test arm64",
     "clang --print-targets",
     "sudo -n losetup",
+    "Refreshing sudo authorization before the native Armbian image stage",
+    "sudo -v",
     "scripts/ci-build-mi50-resolute-image.sh",
     "gh auth status",
     "gh api",
