@@ -56,11 +56,12 @@ with at least 24 GiB RAM and 120 GiB free storage, run the local builder:
 
 ```bash
 MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
-  ./scripts/run-mi50-resolute-image-local.sh all
+  ./scripts/run-mi50-resolute-image-local.sh all --check-only
 ```
 
-Add `--publish` to publish the audited 70/100 alpha pre-release to GitHub
-after authenticating `gh` and pushing the exact source commit. See
+When preflight passes, run the same command without `--check-only` to build
+the image. Add `--publish` to publish the audited 70/100 alpha pre-release
+to GitHub after authenticating `gh` and pushing the exact source commit. See
 [docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md) for prerequisites and details.
 
 ## Quick start
