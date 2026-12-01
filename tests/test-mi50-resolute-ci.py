@@ -6,16 +6,18 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/mi50-resolute-image.yml"
 BUILDER = ROOT / "scripts/ci-build-mi50-resolute-image.sh"
 VERIFIER = ROOT / "scripts/verify-mi50-resolute-image.sh"
+CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 ELF_CHECKER = ROOT / "scripts/check-mi50-image-elf-deps.py"
 DOC = ROOT / "docs/MI50-IMAGE-CI.md"
 
-for path in (WORKFLOW, BUILDER, VERIFIER, ELF_CHECKER, DOC):
+for path in (WORKFLOW, BUILDER, VERIFIER, CI_WORKFLOW, ELF_CHECKER, DOC):
     if not path.is_file():
         raise SystemExit(f"Required MI50 CI file is missing: {path.relative_to(ROOT)}")
 
 workflow = WORKFLOW.read_text()
 builder = BUILDER.read_text()
 verifier = VERIFIER.read_text()
+ci_workflow = CI_WORKFLOW.read_text()
 doc = DOC.read_text()
 
 for token in (
@@ -40,6 +42,15 @@ for token in (
         raise SystemExit(f"Workflow is missing required control: {token}")
 
 for token in (
+    "mi50-kernel-object:",
+    "ubuntu-24.04-arm",
+    "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz",
+    "amdgpu_ttm.o",
+):
+    if token not in ci_workflow:
+        raise SystemExit(f"Hosted CI is missing the native ARM64 kernel-object compile gate: {token}")
+
+for token in (
     "COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file gh)",
     "MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)",
     "MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint split)",
@@ -51,7 +62,7 @@ for token in (
     "./compile.sh mi50-resolute",
     "scripts/verify-mi50-resolute-image.sh",
     "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts",
-    "amdgpu_gtt_mgr.o",
+    "amdgpu_ttm.o",
     "zstd -t",
     "split -b 1800M -d -a 3",
     "2147483648",
@@ -102,6 +113,8 @@ for token in (
     "orangepi5_plus_boot",
     "mi50_pcie_enumeration",
     "mi50_hip_execution",
+    "Standard GitHub-hosted public Linux runners currently provide 16 GiB RAM and",
+    "patched-kernel-object checks",
 ):
     if token not in doc:
         raise SystemExit(f"Documentation is missing the pre-release contract: {token}")
