@@ -98,8 +98,21 @@ update_armbian_checkout() {
     fail "Refusing to use non-Git Armbian path: $path"
   fi
 
-  if ! git -C "$path" diff --quiet || ! git -C "$path" diff --cached --quiet; then
-    fail "Tracked modifications exist in dedicated Armbian checkout: $path"
+  local index_path
+  index_path=$(git -C "$path" rev-parse --git-path index)
+  if [ ! -s "$index_path" ]; then
+    # A previous invocation may have stopped after "git clone --no-checkout".
+    # That state has no index and no populated work tree; ordinary diff checks
+    # misclassify every committed path as a staged deletion. Only hydrate this
+    # exact empty state. Never overwrite files found beside .git.
+    local worktree_entry
+    worktree_entry=$(find "$path" -mindepth 1 -maxdepth 1 ! -name .git -print -quit)
+    [ -z "$worktree_entry" ] || fail "Armbian checkout has no Git index but its work tree is not empty; refusing to overwrite: $path"
+    log "Recognized an interrupted --no-checkout clone; hydrating it now."
+  else
+    if ! git -C "$path" diff --quiet || ! git -C "$path" diff --cached --quiet; then
+      fail "Tracked modifications exist in dedicated Armbian checkout: $path"
+    fi
   fi
   git -C "$path" fetch --depth 1 origin "$ARMBIAN_REF"
   git -C "$path" checkout --detach --force FETCH_HEAD
