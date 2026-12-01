@@ -65,8 +65,10 @@ Other modes are available:
 The local script does not install host dependencies, repartition disks, or
 modify system boot configuration. Prepare the build filesystem and install
 the listed tools first. Ubuntu 24.04 x86-64 is the documented reference
-builder; another Linux distribution is acceptable only when it supplies the
-same tested toolchain and prerequisites.
+builder; another Linux distribution is acceptable when it supplies the
+required equivalent tools. The cross-build accepts either `mmdebstrap` or
+`debootstrap`, and either `qemu-aarch64-static` or `qemu-aarch64`; the
+complete build still must pass its CI and local preflight checks.
 
 ## Optional GitHub self-hosted runner
 
