@@ -43,6 +43,13 @@ toolchain, Docker storage, loop-mount permissions, and gfx906/AArch64 compiler
 targets before starting an expensive build. It refuses a dirty checkout so
 the artifact's source commit is unambiguous.
 
+Docker must be running, and the current user must be able to run `docker info`
+without sudo. The image audit also uses non-interactive sudo for loop-device
+attachment and read-only mount/unmount operations (`losetup`, `mount`, and
+`umount`). Configure narrowly scoped sudoers permissions for those operations;
+do not grant blanket passwordless sudo. The launcher checks these permissions
+before it starts the build.
+
 The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
 the Armbian image. It uses the same underlying build and verification scripts
 as GitHub Actions. The build may take several hours; the LLVM stage is the
