@@ -186,7 +186,7 @@ for script in (local_runner, builder):
 if "Native Armbian image assembly" in local_runner or "NO_HOST_RELEASE_CHECK=yes" in builder or "OFFLINE_WORK=yes" in builder:
     raise SystemExit("The Docker image build must not use the unsupported native-host bypass")
 
-print("PASS: local builder checks host resources, native Armbian prerequisites, and read-only mount permissions")
+print("PASS: local builder checks Docker access/storage, host resources, and read-only image-audit permissions")
 print("PASS: local builder validates the alpha manifest before optional GitHub publication")
 print("PASS: included components and image-integrity checks are explicit alpha gates")
 print("PASS: beta and release-candidate promotions require exact-image hardware evidence")
