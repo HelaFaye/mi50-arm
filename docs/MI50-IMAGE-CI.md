@@ -9,7 +9,68 @@ image-builder runner.
 The expensive build stays off standard GitHub-hosted runners: the generated
 raw image is 15.59 GiB, while standard Linux hosted runners have a 14 GB SSD.
 
-## Runner requirements
+## Preferred build path: run locally
+
+A permanent GitHub self-hosted runner is **not required**. The preferred path
+for the first image is a one-shot build on a maintainer's own x86-64 Linux
+workstation with at least 24 GiB RAM and 120 GiB free persistent storage.
+
+From a clean, committed checkout of this branch, run:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all
+```
+
+The build directory defaults to `$HOME/mi50-builder` when
+`MI50_BUILDER_ROOT` is omitted. Use a filesystem with at least 120 GiB free;
+the script checks RAM, disk space, architecture, toolchain, Docker, loop-mount
+permissions, and gfx906/AArch64 compiler targets before starting an expensive
+build. It refuses a dirty checkout so the artifact's source commit is
+unambiguous.
+
+The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
+the Armbian image. It uses the same underlying build and verification scripts
+as GitHub Actions. The build may take several hours; the LLVM stage is the
+longest part. Build parallelism defaults to four jobs and can be changed with
+`MI50_BUILD_JOBS` and `MI50_LLVM_JOBS`.
+
+After the image passes its audits, the script validates the alpha readiness
+manifest and retains its release assets under the selected builder root. By
+default it does **not** publish to GitHub. To publish the completed artifact
+as an alpha pre-release, authenticate GitHub CLI, push the exact source
+commit, and run:
+
+```bash
+gh auth login
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all --publish
+```
+
+The `--publish` option checks that the build commit is visible in the target
+GitHub repository, then uploads the split image, checksums, manifest, download
+instructions, and Armbian build log as a GitHub prerelease. It does not promote
+the artifact beyond alpha: beta and release-candidate promotion require the
+hardware evidence specified in [RELEASE-READINESS.md](RELEASE-READINESS.md).
+
+Other modes are available:
+
+- `rocm` builds only the ARM64 ROCm/HIP prefix.
+- `image` reuses a previously built prefix only when its provenance manifest
+  matches the current build inputs, then assembles and audits the image.
+- `--no-publish` explicitly keeps the result local.
+
+The local script does not install host dependencies, repartition disks, or
+modify system boot configuration. Prepare the build filesystem and install
+the listed tools first. Ubuntu 24.04 x86-64 is the documented reference
+builder; another Linux distribution is acceptable only when it supplies the
+same tested toolchain and prerequisites.
+
+## Optional GitHub self-hosted runner
+
+A permanent GitHub self-hosted runner is an alternative for maintainers who
+want Actions to execute the image build automatically. It is not needed for
+the one-shot local process above.
 
 Register one dedicated repository-level self-hosted runner with all of these
 labels:
@@ -102,35 +163,31 @@ persistent build directory.
 
 ## Outputs and verification
 
-### Pre-release contract
+### Pre-release maturity contract
 
-A successful image build is published as a **pre-release** as soon as all
-included components compile and the image/filesystem audit passes. Physical
-hardware validation is deliberately not a release prerequisite.
+The canonical, repository-wide policy is
+[Release readiness and maturity](RELEASE-READINESS.md). It defines the
+quantitative gates, required test evidence, and artifact-promotion rules:
 
-The pre-release manifest records these gates independently:
+| Tier | Score | Required evidence |
+| --- | ---: | --- |
+| **Alpha pre-release** | **70/100** | Included source-built components compile (40 points) and every image-integrity audit passes (30 points). Physical board/GPU tests may be untested. |
+| **Beta pre-release** | **85/100** | Alpha plus 3/3 successful cold boots of the exact image SHA-256 on an Orange Pi 5 Plus (15 points). |
+| **Release-candidate pre-release** | **100/100** | Beta plus 5/5 MI50 PCIe/driver/KFD cold-start checks (7 points) and the HIP workload gate (8 points): 10/10 HIP smoke runs, complete GPU parity, and a 30-minute inference soak. |
 
-- `component_compile_validation.arm64_rocm_hip_core = passed`: the ARM64
-  ROCm/HIP core cross-build completed and its target executables were checked
-  as AArch64 ELF files.
-- `component_compile_validation.amdgpu_kernel_module = passed`: Armbian
-  built the MI50-patched kernel, its log records compilation of
-  `amdgpu_ttm.o`, and the resulting image contains `amdgpu.ko`.
-- `image_integrity_validation = passed`: the read-only audit checked the
-  partition/filesystem layout, Resolute identity, ROCm ELF dependencies,
-  symlink containment, and installed MI50 integration.
-- `hardware_validation`: remains `not_tested` for board boot, MI50 PCIe
-  enumeration, and MI50 HIP execution until those tests are actually run.
+Each gate is all-or-nothing. Skipped or missing evidence is `not_tested`;
+failed tests are `failed`; neither earns points. Hardware evidence belongs
+to the exact raw image SHA-256. A rebuild resets hardware qualification.
+Promote by publishing the same image bytes and checksum with new evidence;
+do not silently rebuild during promotion.
 
-The release title and download notes say **PRE-RELEASE** and **HARDWARE
-VALIDATION: NOT TESTED**. These statuses must not be changed based on compile
-success alone. A later hardware-validation run can promote a tested build in a
-separate release; it must not silently rewrite the evidence attached to this
-pre-release.
+The first successful downloadable Resolute build is expected to be
+**ALPHA (70/100)**. Its manifest, release title, and download notes must state
+the tier, score, and hardware limitations. The core-only image includes the
+ARM64 ROCm/HIP core and MI50 kernel integration, but not PyTorch, rocBLAS,
+hipBLAS, or bitsandbytes. Separate compile jobs for those projects do not
+mean that those packages are installed in this image.
 
-The current Resolute image is core-only. PyTorch, rocBLAS/hipBLAS, and
-bitsandbytes are not included, so their separate compile checks do not imply
-that those packages are present in this image.
 
 The raw image remains on the self-hosted builder under:
 
