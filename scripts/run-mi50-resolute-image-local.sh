@@ -73,7 +73,7 @@ if [ "$MEM_KB" -lt $((24 * 1024 * 1024)) ]; then
   fail "Need at least 24 GiB RAM; found $((MEM_KB / 1024 / 1024)) GiB."
 fi
 
-for cmd in git bash python3 awk df findmnt readelf file sha256sum gh; do
+for cmd in git bash python3 awk df findmnt readelf file sha256sum gh tar patch; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Missing host prerequisite: $cmd"
 done
 
