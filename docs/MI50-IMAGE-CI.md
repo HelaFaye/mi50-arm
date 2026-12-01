@@ -6,9 +6,12 @@ the preferred path is the one-shot local script below. The separate
 `MI50 Resolute image rebuild` workflow is manual-only and is available when a
 dedicated self-hosted image-builder runner has been configured.
 
-The raw image is approximately 15.59 GiB, and the build needs at least 24 GiB
-RAM plus 120 GiB free persistent storage. Standard public GitHub-hosted Linux
-runners do not meet those resource requirements.
+The raw image is approximately 15.59 GiB, and a complete build needs at least
+24 GiB RAM plus 120 GiB free persistent storage at startup. An image-only
+rebuild that reuses an existing validated ROCm prefix requires 40 GiB free.
+Standard public GitHub-hosted Linux runners do not meet those resource
+requirements. The Armbian image build runs natively on the host; Docker is not
+required or invoked.
 
 ## Preferred build path: run locally
 
@@ -36,19 +39,21 @@ create the selected builder-root directory if it does not exist, but it does
 not download source trees, prepare Armbian work trees, or start compilation.
 
 The build directory defaults to `$HOME/mi50-builder` when
-`MI50_BUILDER_ROOT` is omitted. Use a filesystem with at least 120 GiB free.
-The Docker data-root filesystem also needs at least 30 GiB free when it is a
-separate filesystem. The script checks RAM, disk space, architecture,
-toolchain, Docker storage, loop-mount permissions, and gfx906/AArch64 compiler
-targets before starting an expensive build. It refuses a dirty checkout so
-the artifact's source commit is unambiguous.
+`MI50_BUILDER_ROOT` is omitted. The `all` and `rocm` modes require 120 GiB
+free at startup; `image` mode requires 40 GiB free when reusing a completed
+ROCm prefix. The script checks RAM, disk space, architecture, toolchain,
+native Armbian prerequisites, ARM64 binfmt/QEMU execution, loop-mount
+permissions, and gfx906/AArch64 compiler targets before starting an expensive
+build. It refuses a dirty checkout so the artifact's source commit is
+unambiguous.
 
-Docker must be running, and the current user must be able to run `docker info`
-without sudo. The image audit also uses non-interactive sudo for loop-device
-attachment and read-only mount/unmount operations (`losetup`, `mount`, and
-`umount`). Configure narrowly scoped sudoers permissions for those operations;
-do not grant blanket passwordless sudo. The launcher checks these permissions
-before it starts the build.
+Armbian is invoked with `PREFER_DOCKER=no` and runs directly on the host. It
+uses sudo for the privileged build and image operations; Docker Engine, a
+Docker daemon, and a separate Docker storage filesystem are not needed. The
+launcher checks non-interactive sudo access for loop-device attachment and
+read-only mount/unmount operations (`losetup`, `mount`, and `umount`). Run
+`sudo -v` before the build to refresh your authentication ticket. Do not
+configure blanket passwordless sudo.
 
 The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
 the Armbian image. It uses the same underlying build and verification scripts
@@ -83,11 +88,21 @@ Other modes are available:
 
 The local script does not install host dependencies, repartition disks, or
 modify system boot configuration. Prepare the build filesystem and install
-the listed tools first. Ubuntu 24.04 x86-64 is the documented reference
-builder; another Linux distribution is acceptable when it supplies the
-required equivalent tools. The cross-build accepts either `mmdebstrap` or
-`debootstrap`, and either `qemu-aarch64-static` or `qemu-aarch64`; the
-complete build still must pass its CI and local preflight checks.
+the listed tools first. Ubuntu 24.04 x86-64 is the documented, supported
+reference builder. Debian-family hosts can let Armbian install its host
+dependencies through apt.
+
+Arch-family hosts use the native path with `NO_HOST_RELEASE_CHECK=yes` and
+`OFFLINE_WORK=yes`. This is an explicit unsupported-host override: Armbian
+will not install host packages, and the operator must install equivalent
+dependencies before building. The preflight checks for `dpkg`,
+`dpkg-query`, `dpkg-architecture`, `arch-test`, and working ARM64
+binfmt/QEMU execution, but those checks do not replace the full Armbian host
+dependency set. Expect to resolve any remaining missing host libraries or
+tools with the host package manager. The cross-build accepts either
+`mmdebstrap` or `debootstrap`, and either `qemu-aarch64-static` or
+`qemu-aarch64`; the complete build still must pass its CI and local preflight
+checks.
 
 ## Optional GitHub self-hosted runner
 
@@ -134,13 +149,14 @@ sudo apt-get install -y --no-install-recommends \
   libdrm-dev libelf-dev libnuma-dev libzstd-dev zlib1g-dev \
   libxml2-dev libedit-dev libncurses-dev libffi-dev libssl-dev \
   libtinfo-dev libpciaccess-dev liblzma-dev \
-  fdisk e2fsprogs util-linux file jq docker.io gh
+  fdisk e2fsprogs util-linux file jq dpkg-dev gh
 ```
 
-Install and enable Docker Engine, then make the runner user a member of the
-`docker` group. Confirm that the host's `clang --print-targets` includes
-`AMDGPU`, and that `qemu-aarch64-static`, `llvm-objcopy`, and `llvm-strip` are
-available. The workflow checks these prerequisites before building.
+Docker is not installed or used. Armbian builds natively and escalates through
+sudo. Confirm that the host's `clang --print-targets` includes `AMDGPU`,
+and that `qemu-aarch64-static`, `llvm-objcopy`, `llvm-strip`, `dpkg`,
+`dpkg-architecture`, and `arch-test` are available. The workflow checks
+these prerequisites before building.
 
 Mount a dedicated persistent filesystem at the builder path; a directory
 on the system root filesystem is not sufficient because the cross-build
@@ -157,9 +173,9 @@ repository Actions variable `MI50_BUILDER_ROOT` with that absolute path. Keep
 this workspace dedicated to this repository and this runner; do not point it
 at a directory containing unrelated Armbian work.
 
-Because this runner can execute the repository's build scripts through Docker
-and privileged loop-mount operations, keep it dedicated to trusted maintainers
-and do not accept untrusted pull-request workloads on it.
+Because this runner executes the repository's build scripts directly on the
+host and uses sudo for Armbian and loop-mount operations, keep it dedicated to
+trusted maintainers and do not accept untrusted pull-request workloads on it.
 
 ## Optional Actions rebuild
 
@@ -268,9 +284,10 @@ candidate under [RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 The builder's `rocm` and `image` modes check separate prerequisite sets.
 The ROCm cross-build mode requires the host LLVM/AMDGPU toolchain, QEMU and
-`mmdebstrap`; it does not require Docker, Zstandard, partition tools, loop
-devices, or mount privileges. Those are image-mode requirements because that
-job runs the Armbian container build and mounts the finished image read-only.
+`mmdebstrap`; it does not require Zstandard, partition tools, loop devices,
+or mount privileges. Image mode requires those tools plus native Armbian host
+support and ARM64 binfmt/QEMU execution. Armbian runs directly on the host
+with `PREFER_DOCKER=no`; the finished image is mounted read-only for audit.
 
 When a `rebuild_rocm=true` job succeeds, it removes the dedicated
 `mi50-resolute-stage` copy. The subsequent image job must therefore stage the
