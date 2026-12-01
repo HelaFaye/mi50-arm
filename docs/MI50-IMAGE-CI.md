@@ -24,11 +24,12 @@ MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
 ```
 
 The build directory defaults to `$HOME/mi50-builder` when
-`MI50_BUILDER_ROOT` is omitted. Use a filesystem with at least 120 GiB free;
-the script checks RAM, disk space, architecture, toolchain, Docker, loop-mount
-permissions, and gfx906/AArch64 compiler targets before starting an expensive
-build. It refuses a dirty checkout so the artifact's source commit is
-unambiguous.
+`MI50_BUILDER_ROOT` is omitted. Use a filesystem with at least 120 GiB free.
+The Docker data-root filesystem also needs at least 30 GiB free when it is a
+separate filesystem. The script checks RAM, disk space, architecture,
+toolchain, Docker storage, loop-mount permissions, and gfx906/AArch64 compiler
+targets before starting an expensive build. It refuses a dirty checkout so
+the artifact's source commit is unambiguous.
 
 The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
 the Armbian image. It uses the same underlying build and verification scripts
