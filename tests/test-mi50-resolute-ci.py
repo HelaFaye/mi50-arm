@@ -79,6 +79,9 @@ for token in (
     "120 * 1024 * 1024",
     ".mi50-ci-prefix-manifest",
     "PREFIX_INPUTS_SHA",
+    "Recognized an interrupted --no-checkout clone",
+    "rev-parse --git-path index",
+    "worktree_entry=$(find",
 ):
     if token not in builder:
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
