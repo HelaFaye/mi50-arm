@@ -32,6 +32,7 @@ for token in (
     "contents: write",
     "gh release create",
     "--prerelease",
+    "PRE-RELEASE (hardware validation not tested)",
     "MI50_IMAGE_REPORT_DIR:",
     "github.run_attempt",
 ):
@@ -56,6 +57,13 @@ for token in (
     "2147483648",
     "REASSEMBLED_SHA",
     "README-download.txt",
+    '"release_channel": "pre-release"',
+    '"arm64_rocm_hip_core": "passed"',
+    '"amdgpu_kernel_module": "passed"',
+    '"orangepi5_plus_boot": "not_tested"',
+    '"mi50_pcie_enumeration": "not_tested"',
+    '"mi50_hip_execution": "not_tested"',
+    "HARDWARE VALIDATION: NOT TESTED",
     "REPORT_FREE_KB",
     "REQUIRED_FREE_KB",
     "120 * 1024 * 1024",
@@ -88,6 +96,15 @@ if "GitHub prerelease" not in doc_flat or "smaller than 2 GiB" not in doc_flat:
     raise SystemExit("Documentation must explain the size-safe GitHub prerelease publishing model")
 if "raw image itself remains" not in doc_flat:
     raise SystemExit("Documentation must explain that the raw image remains on persistent builder storage")
+for token in (
+    "successful image build is published as a **pre-release**",
+    "HARDWARE VALIDATION: NOT TESTED",
+    "orangepi5_plus_boot",
+    "mi50_pcie_enumeration",
+    "mi50_hip_execution",
+):
+    if token not in doc:
+        raise SystemExit(f"Documentation is missing the pre-release contract: {token}")
 if "exactly one online runner" not in doc:
     raise SystemExit("Documentation must explain the single-runner persistent-workspace constraint")
 

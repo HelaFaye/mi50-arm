@@ -250,6 +250,21 @@ manifest = {
     "desktop": "KDE Plasma mid",
     "kernel": image.name.split("_current_", 1)[1].split("_kde-plasma", 1)[0],
     "rocm_source_tag": os.environ["ROCM_VER"],
+    # These statuses are written only after the ARM64 ROCm build, Armbian
+    # kernel build, and read-only image audit have all completed successfully.
+    "release_channel": "pre-release",
+    "component_compile_validation": {
+        "arm64_rocm_hip_core": "passed",
+        "amdgpu_kernel_module": "passed",
+    },
+    "image_integrity_validation": "passed",
+    # Build-time checks do not prove that this image boots or that a physical
+    # MI50 is detected and executes workloads.
+    "hardware_validation": {
+        "orangepi5_plus_boot": "not_tested",
+        "mi50_pcie_enumeration": "not_tested",
+        "mi50_hip_execution": "not_tested",
+    },
     "image_file": image.name,
     "image_bytes": image.stat().st_size,
     "image_sha256": os.environ["IMAGE_SHA"],
@@ -298,8 +313,17 @@ REASSEMBLED_SHA=$(cat "${PART_FILES[@]}" | sha256sum | awk '{print $1}')
 [ "$REASSEMBLED_SHA" = "$COMPRESSED_SHA" ] || fail "Split image does not reassemble to the verified Zstandard SHA-256"
 
 cat > "$REPORT_DIR/README-download.txt" <<DOWNLOAD
-MI50 Orange Pi 5 Plus Resolute image
-====================================
+MI50 Orange Pi 5 Plus Resolute image — PRE-RELEASE
+=================================================
+
+RELEASE CHANNEL: PRE-RELEASE
+HARDWARE VALIDATION: NOT TESTED
+
+The ARM64 ROCm/HIP core and MI50 kernel module compiled, and the image
+integrity/root-filesystem audit passed. This image has not been boot-tested
+on an Orange Pi 5 Plus. MI50 PCIe enumeration and HIP execution have not
+been tested on physical hardware. Do not interpret this pre-release as a
+hardware-validated or production-ready image.
 
 Download all image-part assets into the same directory.
 Reassemble and verify the compressed image:

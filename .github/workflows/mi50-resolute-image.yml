@@ -105,7 +105,7 @@ jobs:
         run: |
           tag="mi50-resolute-${GITHUB_SHA:0:12}-run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" "$MI50_IMAGE_REPORT_DIR"/* \
-            --title "MI50 Resolute Orange Pi 5 Plus CI build ${GITHUB_RUN_NUMBER}" \
+            --title "MI50 Resolute Orange Pi 5 Plus PRE-RELEASE (hardware validation not tested) CI build ${GITHUB_RUN_NUMBER}" \
             --notes-file "$MI50_IMAGE_REPORT_DIR/README-download.txt" \
             --target "$GITHUB_SHA" \
             --prerelease

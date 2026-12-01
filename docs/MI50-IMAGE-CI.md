@@ -94,6 +94,36 @@ persistent build directory.
 
 ## Outputs and verification
 
+### Pre-release contract
+
+A successful image build is published as a **pre-release** as soon as all
+included components compile and the image/filesystem audit passes. Physical
+hardware validation is deliberately not a release prerequisite.
+
+The pre-release manifest records these gates independently:
+
+- `component_compile_validation.arm64_rocm_hip_core = passed`: the ARM64
+  ROCm/HIP core cross-build completed and its target executables were checked
+  as AArch64 ELF files.
+- `component_compile_validation.amdgpu_kernel_module = passed`: Armbian
+  built the MI50-patched kernel, its log records compilation of
+  `amdgpu_gtt_mgr.o`, and the resulting image contains `amdgpu.ko`.
+- `image_integrity_validation = passed`: the read-only audit checked the
+  partition/filesystem layout, Resolute identity, ROCm ELF dependencies,
+  symlink containment, and installed MI50 integration.
+- `hardware_validation`: remains `not_tested` for board boot, MI50 PCIe
+  enumeration, and MI50 HIP execution until those tests are actually run.
+
+The release title and download notes say **PRE-RELEASE** and **HARDWARE
+VALIDATION: NOT TESTED**. These statuses must not be changed based on compile
+success alone. A later hardware-validation run can promote a tested build in a
+separate release; it must not silently rewrite the evidence attached to this
+pre-release.
+
+The current Resolute image is core-only. PyTorch, rocBLAS/hipBLAS, and
+bitsandbytes are not included, so their separate compile checks do not imply
+that those packages are present in this image.
+
 The raw image remains on the self-hosted builder under:
 
 ```text
