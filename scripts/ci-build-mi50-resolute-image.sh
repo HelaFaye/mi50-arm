@@ -202,21 +202,30 @@ MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
 
 log 'Building Orange Pi 5 Plus Resolute KDE image with the native Armbian build path (Docker disabled).'
 ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)
-# Armbian officially supports Debian/Ubuntu build hosts. On Arch-family
-# hosts, use its unsupported-host override and offline dependency mode:
-# all equivalent host tools must already be installed by the operator.
-if [ -r /etc/os-release ]; then
-  # shellcheck source=/etc/os-release
-  . /etc/os-release
+# The official Armbian native-build instructions specify Armbian/Debian 13
+# (Trixie). Do not turn NO_HOST_RELEASE_CHECK into a false support claim for
+# Arch or other distributions; those overrides bypass checks, not port host
+# dependencies or make an unsupported native build supported.
+if [ ! -r /etc/os-release ]; then
+  fail 'Cannot identify host OS for native Armbian image assembly.'
 fi
-case " ${ID:-} ${ID_LIKE:-} " in
-  *" debian "*|*" ubuntu "*) ;;
-  *" arch "*)
-    ARMBIAN_BUILD_ARGS+=(NO_HOST_RELEASE_CHECK=yes OFFLINE_WORK=yes)
-    log 'Arch-family host detected: skipping Armbian apt dependency management; native host dependencies must already be installed.'
+# shellcheck source=/etc/os-release
+. /etc/os-release
+case "${ID:-}" in
+  debian)
+    [ "${VERSION_CODENAME:-}" = trixie ] \
+      || fail "Native Armbian image assembly requires Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
+    ;;
+  armbian)
+    case " ${ID_LIKE:-} " in
+      *" debian "*) ;;
+      *) fail "Native Armbian image assembly requires an Armbian host based on Debian 13 (Trixie)." ;;
+    esac
+    [ "${VERSION_CODENAME:-}" = trixie ] \
+      || fail "Native Armbian image assembly requires Armbian based on Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
     ;;
   *)
-    fail "Unsupported native Armbian build host ID='${ID:-unknown}' ID_LIKE='${ID_LIKE:-}'. Use Debian/Ubuntu or an Arch-family host with the documented overrides."
+    fail "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie), not ${PRETTY_NAME:-${ID:-unknown}}. Use a supported Trixie host for the Docker-free build."
     ;;
 esac
 BUILD_STARTED=$(date +%s)

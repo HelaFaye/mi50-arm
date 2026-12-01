@@ -110,13 +110,27 @@ if [ "$MODE" = all ] || [ "$MODE" = image ]; then
     || fail 'Image build needs qemu-aarch64 or qemu-aarch64-static for the ARM64 rootfs.'
   [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host.'
   arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building.'
-  if [ -r /etc/os-release ]; then
-    # shellcheck source=/etc/os-release
-    . /etc/os-release
+  if [ ! -r /etc/os-release ]; then
+    fail 'Cannot identify host OS for native Armbian image assembly.'
   fi
-  case " ${ID:-} ${ID_LIKE:-} " in
-    *" debian "*|*" ubuntu "*|*" arch "*) ;;
-    *) fail "Unsupported native Armbian build host ID='${ID:-unknown}' ID_LIKE='${ID_LIKE:-}'. Use Debian/Ubuntu or an Arch-family host." ;;
+  # shellcheck source=/etc/os-release
+  . /etc/os-release
+  case "${ID:-}" in
+    debian)
+      [ "${VERSION_CODENAME:-}" = trixie ] \
+        || fail "Native Armbian image assembly requires Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
+      ;;
+    armbian)
+      case " ${ID_LIKE:-} " in
+        *" debian "*) ;;
+        *) fail "Native Armbian image assembly requires an Armbian host based on Debian 13 (Trixie)." ;;
+      esac
+      [ "${VERSION_CODENAME:-}" = trixie ] \
+        || fail "Native Armbian image assembly requires Armbian based on Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
+      ;;
+    *)
+      fail "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie), not ${PRETTY_NAME:-${ID:-unknown}}. Use a supported Trixie host for the Docker-free build."
+      ;;
   esac
   sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed.'
   sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed.'

@@ -63,7 +63,7 @@ for token in (
     "scripts/prepare-mi50-resolute-image.sh",
     "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)",
     './compile.sh "${ARMBIAN_BUILD_ARGS[@]}"',
-    "NO_HOST_RELEASE_CHECK=yes OFFLINE_WORK=yes",
+    "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie)",
     "scripts/verify-mi50-resolute-image.sh",
     "amdgpu_ttm.o",
     "zstd -t",
@@ -81,8 +81,8 @@ for token in (
     "MIN_FREE_GIB=120",
     "MIN_FREE_GIB=40",
     "PREFER_DOCKER=no",
-    "OFFLINE_WORK=yes",
-    "NO_HOST_RELEASE_CHECK=yes",
+    "VERSION_CODENAME",
+    "Armbian/Debian 13 (Trixie)",
     "arch-test arm64",
     "dpkg-architecture",
     ".mi50-ci-prefix-manifest",
@@ -179,6 +179,9 @@ for token in (
         raise SystemExit(f"Release-readiness policy is missing a quantified qualification rule: {token}")
 
 print("PASS: ordinary CI is separate from the manual full-image workflow")
+for forbidden in ("NO_HOST_RELEASE_CHECK=yes", "OFFLINE_WORK=yes"):
+    if forbidden in local_runner or forbidden in builder:
+        raise SystemExit(f"Unsupported native-host bypass must not be used: {forbidden}")
 if "docker " in local_runner or "PREFER_DOCKER=yes" in builder:
     raise SystemExit("The local image build must not require or invoke Docker")
 

@@ -10,8 +10,10 @@ The raw image is approximately 15.59 GiB, and a complete build needs at least
 24 GiB RAM plus 120 GiB free persistent storage at startup. An image-only
 rebuild that reuses an existing validated ROCm prefix requires 40 GiB free.
 Standard public GitHub-hosted Linux runners do not meet those resource
-requirements. The Armbian image build runs natively on the host; Docker is not
-required or invoked.
+requirements. The Docker-free native Armbian image build must run on an
+Armbian/Debian 13 (Trixie) host, as specified by the
+[official Armbian build requirements](https://docs.armbian.com/build-framework/getting-started/).
+Docker is not required when using that supported native host.
 
 ## Preferred build path: run locally
 
@@ -88,21 +90,24 @@ Other modes are available:
 
 The local script does not install host dependencies, repartition disks, or
 modify system boot configuration. Prepare the build filesystem and install
-the listed tools first. Ubuntu 24.04 x86-64 is the documented, supported
-reference builder. Debian-family hosts can let Armbian install its host
-dependencies through apt.
+the listed tools first. The Docker-free native image-build host must be
+**Armbian or Debian 13 (Trixie), x86-64**, matching the
+[official Armbian requirements](https://docs.armbian.com/build-framework/getting-started/).
+On that supported host, Armbian can install its native build dependencies
+through apt.
 
-Arch-family hosts use the native path with `NO_HOST_RELEASE_CHECK=yes` and
-`OFFLINE_WORK=yes`. This is an explicit unsupported-host override: Armbian
-will not install host packages, and the operator must install equivalent
-dependencies before building. The preflight checks for `dpkg`,
-`dpkg-query`, `dpkg-architecture`, `arch-test`, and working ARM64
-binfmt/QEMU execution, but those checks do not replace the full Armbian host
-dependency set. Expect to resolve any remaining missing host libraries or
-tools with the host package manager. The cross-build accepts either
-`mmdebstrap` or `debootstrap`, and either `qemu-aarch64-static` or
-`qemu-aarch64`; the complete build still must pass its CI and local preflight
-checks.
+**Arch Linux is not a supported native Armbian build host.** The upstream
+`NO_HOST_RELEASE_CHECK=yes` switch only bypasses the host-release guard, and
+`OFFLINE_WORK=yes` suppresses dependency installation; neither makes Arch
+a supported host nor supplies the expected Debian host environment. This
+project deliberately rejects those bypasses. Do not install `dpkg` merely
+to get past the preflight: the issue is the unsupported host environment,
+not one missing executable.
+
+The cross-build accepts either `mmdebstrap` or `debootstrap`, and either
+`qemu-aarch64-static` or `qemu-aarch64`. The ROCm-only cross-build mode can
+run independently of the Armbian image stage; native image assembly must be
+run later on the supported Armbian/Debian 13 host.
 
 ## Optional GitHub self-hosted runner
 
@@ -123,7 +128,7 @@ label. The ROCm prefix is kept on persistent local storage between the
 `rebuild_rocm` and `rebuild_image` jobs. Do not register multiple machines with
 this label unless the workspace is moved to a shared, safely locked filesystem.
 
-Use Ubuntu 24.04 x86-64 as the builder host. It needs at least 24 GiB RAM and
+Use Debian 13 (Trixie) x86-64 as the builder host. It needs at least 24 GiB RAM and
 120 GiB free space on the filesystem containing the builder root. Docker is
 not required. The runner must have native sudo access for the Armbian build
 and non-interactive sudo permission for loop-device attachment and
@@ -131,7 +136,9 @@ and non-interactive sudo permission for loop-device attachment and
 
 Standard GitHub-hosted public Linux runners currently provide 16 GiB RAM and
 14 GiB SSD, so they cannot run this full image builder: they fall short of both
-the documented memory and persistent-storage requirements. Ordinary GitHub
+the documented memory and persistent-storage requirements. The dedicated
+native image-builder runner must use Armbian/Debian 13 (Trixie), not Arch or
+another unsupported distribution. Ordinary GitHub
 Actions CI still runs the source, static, native ARM64 customizer, gfx906
 code-generation, and patched-kernel-object checks. The full rootfs/image
 assembly and prerelease publication remain gated on the dedicated persistent
