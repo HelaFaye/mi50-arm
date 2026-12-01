@@ -73,7 +73,7 @@ if [ "$MEM_KB" -lt $((24 * 1024 * 1024)) ]; then
   fail "Need at least 24 GiB RAM; found $((MEM_KB / 1024 / 1024)) GiB."
 fi
 
-for cmd in git bash python3 awk df findmnt readelf file sha256sum gh tar patch; do
+for cmd in git bash python3 awk df findmnt readelf file sha256sum tar patch; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Missing host prerequisite: $cmd"
 done
 
@@ -110,6 +110,7 @@ if [ "$MODE" = all ] || [ "$MODE" = image ]; then
 fi
 
 if [ "$PUBLISH" -eq 1 ]; then
+  command -v gh >/dev/null 2>&1 || fail 'Install GitHub CLI (gh) before using --publish.'
   gh auth status >/dev/null 2>&1 || fail 'Authenticate GitHub CLI first (gh auth login) before using --publish.'
   REPOSITORY=${MI50_GITHUB_REPOSITORY:-HelaFaye/mi50-arm}
   gh api "repos/$REPOSITORY/commits/$GIT_SHA" --jq .sha >/dev/null \\
