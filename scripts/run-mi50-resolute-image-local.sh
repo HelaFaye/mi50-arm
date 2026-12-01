@@ -68,9 +68,13 @@ mkdir -p "$BUILDER_ROOT"
 BUILDER_ROOT=$(cd "$BUILDER_ROOT" && pwd -P)
 FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 [[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on the build filesystem.'
-MIN_FREE_KB=$((120 * 1024 * 1024))
+MIN_FREE_GIB=120
+if [ "$MODE" = image ]; then
+  MIN_FREE_GIB=40
+fi
+MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
-  fail "Need at least 120 GiB free at $BUILDER_ROOT; found $((FREE_KB / 1024 / 1024)) GiB."
+  fail "Need at least $MIN_FREE_GIB GiB free at $BUILDER_ROOT for mode '$MODE'; found $((FREE_KB / 1024 / 1024)) GiB."
 fi
 [ "$(uname -m)" = x86_64 ] || fail "Expected an x86_64 build host; found $(uname -m)."
 MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
@@ -99,20 +103,23 @@ if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
 fi
 
 if [ "$MODE" = all ] || [ "$MODE" = image ]; then
-  for cmd in docker zstd fdisk blkid losetup mount umount mountpoint split sudo; do
-    command -v "$cmd" >/dev/null 2>&1 || fail "Missing image-build prerequisite: $cmd"
+  for cmd in zstd fdisk blkid losetup mount umount mountpoint split sudo dpkg dpkg-query dpkg-architecture arch-test; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "Missing native Armbian image-build prerequisite: $cmd"
   done
-  docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the current user.'
-  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}')
-  [ -d "$DOCKER_ROOT" ] || fail "Docker data root is unavailable: $DOCKER_ROOT"
-  DOCKER_FREE_KB=$(df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
-  [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space for Docker storage.'
-  if [ "$DOCKER_FREE_KB" -lt $((30 * 1024 * 1024)) ]; then
-    fail "Need at least 30 GiB free on the Docker filesystem ($DOCKER_ROOT); found $((DOCKER_FREE_KB / 1024 / 1024)) GiB."
+  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \
+    || fail 'Image build needs qemu-aarch64 or qemu-aarch64-static for the ARM64 rootfs.'
+  [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host.'
+  arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building.'
+  if [ -r /etc/os-release ]; then
+    . /etc/os-release
   fi
-  sudo -n losetup --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for read-only loop-device inspection.'
-  sudo -n mount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for read-only image mounting.'
-  sudo -n umount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for image unmounting.'
+  case " ${ID:-} ${ID_LIKE:-} " in
+    *" debian "*|*" ubuntu "*|*" arch "*) ;;
+    *) fail "Unsupported native Armbian build host ID='${ID:-unknown}' ID_LIKE='${ID_LIKE:-}'. Use Debian/Ubuntu or an Arch-family host." ;;
+  esac
+  sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed.'
+  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed.'
+  sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed.'
 fi
 
 if [ "$PUBLISH" -eq 1 ]; then
