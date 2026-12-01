@@ -69,8 +69,7 @@ for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
 done
 
 if [ "$MODE" = rocm ]; then
-  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \\
-    || fail 'Missing QEMU AArch64 user-mode emulator (qemu-aarch64-static or qemu-aarch64)'
+  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1  || fail 'Missing QEMU AArch64 user-mode emulator (qemu-aarch64-static or qemu-aarch64)'
 
   clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host clang has no AMDGPU backend'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
