@@ -127,7 +127,7 @@ passed.
 ## Evidence and promotion rules
 
 1. **Evidence is bound to the exact artifact.** Every boot or hardware report
-   must include the raw image SHA-256 (and preferably the compressed-image
+   must include the exact raw image SHA-256 (and preferably the compressed-image
    SHA-256), source commit, Armbian commit, kernel version, board and MI50
    identity, test date, commands, results, and log references.
 2. **No evidence carries across a rebuilt image.** Any change to the image,
