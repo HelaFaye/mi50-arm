@@ -30,6 +30,14 @@ must have Docker access and non-interactive sudo permission for `losetup`,
 `mount`, and `umount`, which are used only to inspect the finished image
 read-only.
 
+Standard GitHub-hosted public Linux runners currently provide 16 GiB RAM and
+14 GiB SSD, so they cannot run this full image builder: they fall short of both
+the documented memory and persistent-storage requirements. Ordinary GitHub
+Actions CI still runs the source, static, native ARM64 customizer, gfx906
+code-generation, and patched-kernel-object checks. The full rootfs/image
+assembly and prerelease publication remain gated on the dedicated persistent
+builder. See [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+
 Install the host prerequisites once:
 
 ```bash
@@ -107,7 +115,7 @@ The pre-release manifest records these gates independently:
   as AArch64 ELF files.
 - `component_compile_validation.amdgpu_kernel_module = passed`: Armbian
   built the MI50-patched kernel, its log records compilation of
-  `amdgpu_gtt_mgr.o`, and the resulting image contains `amdgpu.ko`.
+  `amdgpu_ttm.o`, and the resulting image contains `amdgpu.ko`.
 - `image_integrity_validation = passed`: the read-only audit checked the
   partition/filesystem layout, Resolute identity, ROCm ELF dependencies,
   symlink containment, and installed MI50 integration.
@@ -154,7 +162,7 @@ The workflow verifies the raw image checksum, GPT/ext4 layout, Resolute
 release identity, AArch64 ROCm executables, symlink containment, MI50 systemd
 and udev integration, and presence of the built `amdgpu.ko` module. It also
 requires the latest Armbian build log to show both the MI50 GTT patch and
-compilation of `amdgpu_gtt_mgr.o`.
+compilation of `amdgpu_ttm.o`.
 
 For each successful build, the image output directory contains:
 
