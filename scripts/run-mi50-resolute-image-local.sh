@@ -103,13 +103,6 @@ if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
 fi
 
 if [ "$MODE" = all ] || [ "$MODE" = image ]; then
-  for cmd in zstd fdisk blkid losetup mount umount mountpoint split sudo dpkg dpkg-query dpkg-architecture arch-test; do
-    command -v "$cmd" >/dev/null 2>&1 || fail "Missing native Armbian image-build prerequisite: $cmd"
-  done
-  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \
-    || fail 'Image build needs qemu-aarch64 or qemu-aarch64-static for the ARM64 rootfs.'
-  [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host.'
-  arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building.'
   if [ ! -r /etc/os-release ]; then
     fail 'Cannot identify host OS for native Armbian image assembly.'
   fi
@@ -132,6 +125,13 @@ if [ "$MODE" = all ] || [ "$MODE" = image ]; then
       fail "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie), not ${PRETTY_NAME:-${ID:-unknown}}. Use a supported Trixie host for the Docker-free build."
       ;;
   esac
+  for cmd in zstd fdisk blkid losetup mount umount mountpoint split sudo dpkg dpkg-query dpkg-architecture arch-test; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "Missing native Armbian image-build prerequisite: $cmd"
+  done
+  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \
+    || fail 'Image build needs qemu-aarch64 or qemu-aarch64-static for the ARM64 rootfs.'
+  [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host.'
+  arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building.'
   sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed.'
   sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed.'
   sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed.'

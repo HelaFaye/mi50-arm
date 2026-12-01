@@ -21,6 +21,35 @@ prefix_inputs_sha() {
 MODE=${1:-}
 case "$MODE" in rocm|image) ;; *) fail "Usage: $0 rocm|image" ;; esac
 
+require_native_armbian_host() {
+  if [ ! -r /etc/os-release ]; then
+    fail 'Cannot identify host OS for native Armbian image assembly'
+  fi
+  # shellcheck source=/etc/os-release
+  . /etc/os-release
+  case "${ID:-}" in
+    debian)
+      [ "${VERSION_CODENAME:-}" = trixie ] \
+        || fail "Native Armbian image assembly requires Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}"
+      ;;
+    armbian)
+      case " ${ID_LIKE:-} " in
+        *" debian "*) ;;
+        *) fail 'Native Armbian image assembly requires Armbian based on Debian 13 (Trixie)' ;;
+      esac
+      [ "${VERSION_CODENAME:-}" = trixie ] \
+        || fail "Native Armbian image assembly requires Armbian based on Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}"
+      ;;
+    *)
+      fail "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie), not ${PRETTY_NAME:-${ID:-unknown}}. Use a supported Trixie host for the Docker-free build."
+      ;;
+  esac
+}
+
+if [ "$MODE" = image ]; then
+  require_native_armbian_host
+fi
+
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
@@ -202,32 +231,6 @@ MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
 
 log 'Building Orange Pi 5 Plus Resolute KDE image with the native Armbian build path (Docker disabled).'
 ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)
-# The official Armbian native-build instructions specify Armbian/Debian 13
-# (Trixie). Do not turn NO_HOST_RELEASE_CHECK into a false support claim for
-# Arch or other distributions; those overrides bypass checks, not port host
-# dependencies or make an unsupported native build supported.
-if [ ! -r /etc/os-release ]; then
-  fail 'Cannot identify host OS for native Armbian image assembly.'
-fi
-# shellcheck source=/etc/os-release
-. /etc/os-release
-case "${ID:-}" in
-  debian)
-    [ "${VERSION_CODENAME:-}" = trixie ] \
-      || fail "Native Armbian image assembly requires Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
-    ;;
-  armbian)
-    case " ${ID_LIKE:-} " in
-      *" debian "*) ;;
-      *) fail "Native Armbian image assembly requires an Armbian host based on Debian 13 (Trixie)." ;;
-    esac
-    [ "${VERSION_CODENAME:-}" = trixie ] \
-      || fail "Native Armbian image assembly requires Armbian based on Debian 13 (Trixie); found ${PRETTY_NAME:-${ID:-unknown}}."
-    ;;
-  *)
-    fail "Native Armbian image assembly is officially supported on Armbian/Debian 13 (Trixie), not ${PRETTY_NAME:-${ID:-unknown}}. Use a supported Trixie host for the Docker-free build."
-    ;;
-esac
 BUILD_STARTED=$(date +%s)
 (
   cd "$CLEAN"
