@@ -1,13 +1,14 @@
 # MI50 Resolute image CI
 
-The `MI50 Resolute image rebuild` workflow is a two-stage pipeline. It runs
-automatically on relevant changes pushed to the maintained default branch,
-and it remains manually triggerable for explicit rebuilds and Armbian baseline
-updates. Pull requests run validation only; they do not consume the dedicated
-image-builder runner.
+Ordinary GitHub Actions CI runs on pushes and pull requests. The expensive
+full-image build is intentionally **not** triggered automatically by pushes:
+the preferred path is the one-shot local script below. The separate
+`MI50 Resolute image rebuild` workflow is manual-only and is available when a
+dedicated self-hosted image-builder runner has been configured.
 
-The expensive build stays off standard GitHub-hosted runners: the generated
-raw image is 15.59 GiB, while standard Linux hosted runners have a 14 GB SSD.
+The raw image is approximately 15.59 GiB, and the build needs at least 24 GiB
+RAM plus 120 GiB free persistent storage. Standard public GitHub-hosted Linux
+runners do not meet those resource requirements.
 
 ## Preferred build path: run locally
 
@@ -138,14 +139,13 @@ Because this runner can execute the repository's build scripts through Docker
 and privileged loop-mount operations, keep it dedicated to trusted maintainers
 and do not accept untrusted pull-request workloads on it.
 
-## Running a rebuild
+## Optional Actions rebuild
 
-Relevant pushes to the maintained default branch automatically run both
-stages and always rebuild the ROCm prefix. They use the pinned Armbian
-framework commit recorded in the workflow.
-
-For a manually selected build, open **Actions → MI50 Resolute image rebuild →
-Run workflow**.
+The manual Actions workflow requires one dedicated self-hosted runner with
+the `mi50-image-builder` label and the persistent builder filesystem
+described above. It is not a prerequisite for local builds. Open
+**Actions → MI50 Resolute image rebuild → Run workflow** only after that runner
+is online.
 
 - `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 core prefix, then
   builds the Armbian image.
@@ -189,7 +189,7 @@ hipBLAS, or bitsandbytes. Separate compile jobs for those projects do not
 mean that those packages are installed in this image.
 
 
-The raw image remains on the self-hosted builder under:
+The raw image remains on the selected local or self-hosted builder filesystem under:
 
 ```text
 $MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-clean/output/images/
@@ -198,16 +198,17 @@ $MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-clean/output/images/
 The compressed `.img.zst` stream is split into 1800 MiB parts. Each part,
 the compressed-image checksum, raw-image checksum, JSON manifest, download
 instructions, and Armbian build log are staged under a run-specific directory
-on `$MI50_BUILDER_ROOT`. The workflow publishes these files as a GitHub
-prerelease named `mi50-resolute-<commit>-run-<run-id>-attempt-<attempt>`.
+on `$MI50_BUILDER_ROOT`. The local script can publish these assets with
+`--publish`; local release tags identify the alpha tier, source commit, and
+local run. The optional Actions workflow uses a separate run-numbered tag.
 
 GitHub Releases permit up to 1000 assets per release, with each individual
 asset smaller than 2 GiB; there is no aggregate release-asset size or bandwidth
 limit. Splitting the image below 2 GiB per file avoids the much smaller,
 account-wide GitHub Actions artifact-storage quota. The release is a public
 prerelease because this repository is public; release assets remain available
-until the release is deleted. Every successful automatic image build creates
-a distinct prerelease so its source commit and build run remain traceable.
+until the release is deleted. Each published artifact has a distinct tag so
+its source commit and build run remain traceable.
 
 Download every `.part-NNN` asset into one directory, then follow
 `README-download.txt` in the release to reassemble the original Zstandard
@@ -215,11 +216,11 @@ image and verify its SHA-256 before decompression. The raw image itself remains
 on persistent builder storage and is not uploaded. If release publication
 fails, the build job fails rather than reporting a downloadable build.
 
-The workflow verifies the raw image checksum, GPT/ext4 layout, Resolute
-release identity, AArch64 ROCm executables, symlink containment, MI50 systemd
-and udev integration, and presence of the built `amdgpu.ko` module. It also
-requires the latest Armbian build log to show both the MI50 GTT patch and
-compilation of `amdgpu_ttm.o`.
+The shared image builder verifies the raw image checksum, GPT/ext4 layout,
+Resolute release identity, AArch64 ROCm executables, symlink containment,
+MI50 systemd and udev integration, and presence of the built `amdgpu.ko`
+module. It also requires the latest Armbian build log to show both the MI50
+GTT patch and compilation of `amdgpu_ttm.o`.
 
 For each successful build, the image output directory contains:
 
@@ -235,9 +236,10 @@ The builder also requires a provenance marker in the cache before a
 no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
 silently.
 
-This is build-time and filesystem validation only. It does not establish that
-the Orange Pi 5 Plus boots successfully or that the MI50 is detected and
-executes HIP workloads. Those still require hardware tests.
+These are build-time and filesystem checks. They do not establish that the
+Orange Pi 5 Plus boots successfully or that the MI50 is detected and executes
+HIP workloads. Those tests determine promotion from alpha to beta and release
+candidate under [RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 
 ## Cache correctness and target-rootfs dependency audit
