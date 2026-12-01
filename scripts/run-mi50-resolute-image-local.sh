@@ -119,8 +119,7 @@ if [ "$PUBLISH" -eq 1 ]; then
   command -v gh >/dev/null 2>&1 || fail 'Install GitHub CLI (gh) before using --publish.'
   gh auth status >/dev/null 2>&1 || fail 'Authenticate GitHub CLI first (gh auth login) before using --publish.'
   REPOSITORY=${MI50_GITHUB_REPOSITORY:-HelaFaye/mi50-arm}
-  gh api "repos/$REPOSITORY/commits/$GIT_SHA" --jq .sha >/dev/null \\
-    || fail "Commit $GIT_SHA is not visible in $REPOSITORY. Push the clean source commit before building with --publish."
+  gh api "repos/$REPOSITORY/commits/$GIT_SHA" --jq .sha >/dev/null  || fail "Commit $GIT_SHA is not visible in $REPOSITORY. Push the clean source commit before building with --publish."
 fi
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
