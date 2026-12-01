@@ -43,6 +43,10 @@ for arg in "$@"; do
   esac
 done
 
+if [ "$MODE" = rocm ] && [ "$PUBLISH" -eq 1 ]; then
+  fail '--publish applies to image builds; use all or image mode.'
+fi
+
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$REPO_ROOT"
 [ -f .git ] || [ -d .git ] || fail 'Run this script from a normal Git checkout.'
@@ -90,6 +94,13 @@ if [ "$MODE" = all ] || [ "$MODE" = image ]; then
     command -v "$cmd" >/dev/null 2>&1 || fail "Missing image-build prerequisite: $cmd"
   done
   docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the current user.'
+  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}')
+  [ -d "$DOCKER_ROOT" ] || fail "Docker data root is unavailable: $DOCKER_ROOT"
+  DOCKER_FREE_KB=$(df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
+  [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space for Docker storage.'
+  if [ "$DOCKER_FREE_KB" -lt $((30 * 1024 * 1024)) ]; then
+    fail "Need at least 30 GiB free on the Docker filesystem ($DOCKER_ROOT); found $((DOCKER_FREE_KB / 1024 / 1024)) GiB."
+  fi
   sudo -n losetup --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for read-only loop-device inspection.'
   sudo -n mount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for read-only image mounting.'
   sudo -n umount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for image unmounting.'
@@ -97,6 +108,9 @@ fi
 
 if [ "$PUBLISH" -eq 1 ]; then
   gh auth status >/dev/null 2>&1 || fail 'Authenticate GitHub CLI first (gh auth login) before using --publish.'
+  REPOSITORY=${MI50_GITHUB_REPOSITORY:-HelaFaye/mi50-arm}
+  gh api "repos/$REPOSITORY/commits/$GIT_SHA" --jq .sha >/dev/null \\
+    || fail "Commit $GIT_SHA is not visible in $REPOSITORY. Push the clean source commit before building with --publish."
 fi
 
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
@@ -161,7 +175,6 @@ log "Image release assets and manifest: $REPORT_DIR"
 
 if [ "$PUBLISH" -eq 1 ]; then
   REPOSITORY=${MI50_GITHUB_REPOSITORY:-HelaFaye/mi50-arm}
-  gh api "repos/$REPOSITORY/commits/$GIT_SHA" --jq .sha >/dev/null || fail "Commit $GIT_SHA is not visible in $REPOSITORY. Push the clean source commit before publishing."
   TAG="mi50-resolute-alpha-${GIT_SHA:0:12}-$RUN_ID"
   shopt -s nullglob
   ASSETS=("$REPORT_DIR"/*)
