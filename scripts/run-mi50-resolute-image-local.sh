@@ -4,8 +4,8 @@ set -Eeuo pipefail
 # One-shot local MI50 Resolute image build. No persistent GitHub runner is
 # needed; the build products and report remain on MI50_BUILDER_ROOT.
 
-fail() { printf '[mi50-local] ERROR: %s\\n' "$*" >&2; exit 1; }
-log()  { printf '\\n[mi50-local] %s\\n' "$*"; }
+fail() { printf '[mi50-local] ERROR: %s\n' "$*" >&2; exit 1; }
+log()  { printf '\n[mi50-local] %s\n' "$*"; }
 
 usage() {
   cat <<'USAGE'
@@ -81,8 +81,8 @@ if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
     fail 'Install qemu-user (qemu-aarch64 or qemu-aarch64-static) for the ARM64 sysroot smoke checks.'
   fi
   clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host Clang has no AMDGPU backend.'
-  printf '.text\\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null || fail 'Host Clang cannot assemble gfx906 input.'
-  printf 'int f(void) { return 0; }\\n' | clang --target=aarch64-linux-gnu -x c -c - -o /dev/null || fail 'Host Clang cannot compile AArch64 input.'
+  printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null || fail 'Host Clang cannot assemble gfx906 input.'
+  printf 'int f(void) { return 0; }\n' | clang --target=aarch64-linux-gnu -x c -c - -o /dev/null || fail 'Host Clang cannot compile AArch64 input.'
 fi
 
 if [ "$MODE" = all ] || [ "$MODE" = image ]; then
@@ -167,17 +167,17 @@ if [ "$PUBLISH" -eq 1 ]; then
   ASSETS=("$REPORT_DIR"/*)
   [ "${#ASSETS[@]}" -gt 0 ] || fail 'No release assets were staged.'
   log "Publishing GitHub alpha pre-release: $TAG"
-  gh release create "$TAG" "${ASSETS[@]}" \\
-    --repo "$REPOSITORY" \\
-    --title "MI50 Resolute Orange Pi 5 Plus ALPHA PRE-RELEASE 70/100 (hardware untested)" \\
-    --notes-file "$REPORT_DIR/README-download.txt" \\
-    --target "$GIT_SHA" \\
+  gh release create "$TAG" "${ASSETS[@]}" \
+    --repo "$REPOSITORY" \
+    --title "MI50 Resolute Orange Pi 5 Plus ALPHA PRE-RELEASE 70/100 (hardware untested)" \
+    --notes-file "$REPORT_DIR/README-download.txt" \
+    --target "$GIT_SHA" \
     --prerelease
   log "Published: https://github.com/$REPOSITORY/releases/tag/$TAG"
 else
   log 'Local image build complete; no GitHub release was created.'
-  printf 'To publish later: gh release create mi50-resolute-alpha-%s-%s %s/* --repo %s --title %s --notes-file %s/README-download.txt --target %s --prerelease\\n' \\
-    "${GIT_SHA:0:12}" "$RUN_ID" "$REPORT_DIR" "${MI50_GITHUB_REPOSITORY:-HelaFaye/mi50-arm}" \\
+  printf 'To publish later: gh release create mi50-resolute-alpha-%s-%s %s/* --repo %s --title %s --notes-file %s/README-download.txt --target %s --prerelease\n' \
+    "${GIT_SHA:0:12}" "$RUN_ID" "$REPORT_DIR" "${MI50_GITHUB_REPOSITORY:-HelaFaye/mi50-arm}" \
     'MI50 Resolute Orange Pi 5 Plus ALPHA PRE-RELEASE 70/100 (hardware untested)' "$REPORT_DIR" "$GIT_SHA"
 fi
 
