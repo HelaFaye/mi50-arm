@@ -50,6 +50,44 @@ jobs:
             echo "applies to $tag"
           done
 
+  mi50-kernel-object:
+    name: Compile patched AMDGPU TTM object (Linux v6.18, arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential dwarves flex libelf-dev libncurses-dev \
+            libssl-dev xz-utils
+      - name: Download Linux v6.18 source
+        run: |
+          curl --retry 5 --retry-delay 2 --retry-max-time 120 -fsSL \
+            https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz \
+            -o "$RUNNER_TEMP/linux-6.18.tar.xz"
+          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/linux-6.18.tar.xz"
+      - name: Apply the MI50 coherency patch and compile the changed translation unit
+        run: |
+          cd "$RUNNER_TEMP/linux-6.18"
+          patch -p1 < "$GITHUB_WORKSPACE/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+          make ARCH=arm64 defconfig
+          scripts/config --enable DRM --module DRM_AMDGPU
+          make ARCH=arm64 olddefconfig
+          grep -q '^CONFIG_DRM_AMDGPU=m
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run core payload customizer in a native ARM64 Resolute container
+        run: tests/test-mi50-resolute-customizer.sh
+ .config
+          make ARCH=arm64 -j2 modules_prepare
+          make ARCH=arm64 -j2 M=drivers/gpu/drm/amd/amdgpu amdgpu_ttm.o
+          test -s drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.o
+          readelf -h drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.o | grep 'Machine:.*AArch64'
+
   resolute-arm64-customizer:
     name: Execute image customizer on Ubuntu Resolute ARM64
     runs-on: ubuntu-24.04-arm
