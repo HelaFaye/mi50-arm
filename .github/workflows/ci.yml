@@ -75,19 +75,11 @@ jobs:
           make ARCH=arm64 defconfig
           scripts/config --enable DRM --module DRM_AMDGPU
           make ARCH=arm64 olddefconfig
-          grep -q '^CONFIG_DRM_AMDGPU=m
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run core payload customizer in a native ARM64 Resolute container
-        run: tests/test-mi50-resolute-customizer.sh
- .config
+          grep -q 'CONFIG_DRM_AMDGPU=m' .config
           make ARCH=arm64 -j2 modules_prepare
           make ARCH=arm64 -j2 M=drivers/gpu/drm/amd/amdgpu amdgpu_ttm.o
           test -s drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.o
           readelf -h drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.o | grep 'Machine:.*AArch64'
-
   resolute-arm64-customizer:
     name: Execute image customizer on Ubuntu Resolute ARM64
     runs-on: ubuntu-24.04-arm
