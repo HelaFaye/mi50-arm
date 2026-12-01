@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Static policy checks for the local-first Resolute image build and releases."""
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/mi50-resolute-image.yml"
