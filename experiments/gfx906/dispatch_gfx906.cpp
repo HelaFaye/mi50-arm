@@ -378,6 +378,9 @@ int main() {
     auto* ib = static_cast<uint32_t*>(comp_ib.cpu_ptr);
     uint32_t idx = 0;
 
+    // Reset shared compute state another process may have left behind.
+    idx = mi50::gfx906::emit_compute_dispatch_defaults(ib, idx);
+
     // Shader entry point (256-byte aligned -> >> 8)
     ib[idx++] = mi50::gfx906::pm4_type3(mi50::gfx906::PKT3_SET_SH_REG, 3);
     ib[idx++] = mmCOMPUTE_PGM_LO - SH_REG_BASE;

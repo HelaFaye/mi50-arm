@@ -44,7 +44,18 @@ work-group counts `{N / 64, 1, 1}` at bytes 24..35, followed by three
 `blockDim.x` reads `hidden_group_size_x`; leaving the implicit area zero makes
 it evaluate to zero and causes every work-group to write the first output
 range. The dispatcher now checks that `kd->kernarg_size` covers all 42 bytes
-and does not exceed its 256-byte kernarg capacity before writing the fields.
+and does not exceed its 512-byte kernarg allocation before writing the fields.
+(ROCm 6.3.3's real `vec_add` descriptor reports `kernarg_size` 280: the 24
+explicit bytes plus the 256-byte COv5 hidden-argument block. An earlier 256-byte
+allocation made the dispatcher refuse that code object.)
+
+Every dispatch first resets the shared compute state (`COMPUTE_START_X/Y/Z`,
+`COMPUTE_RESOURCE_LIMITS`, `COMPUTE_STATIC_THREAD_MGMT_SE0-3`) to the values
+Linux `gfx_v9_0.c` programs, because the kernel's compute ring is shared with
+every other process (Mesa included) and SH registers persist between
+submissions. The shim's scratch descriptor matches ROCR 6.3.3's GFX9
+`FillBufRsrcWord1/3` (SWIZZLE_ENABLE is WORD1 bit 31, WORD3 `0x00EA4FAC`), and it
+rejects grids that are not a multiple of the work-group size.
 The host-side `gfx906_code_object_v5_implicit_args` CTest verifies the exact
 values, offsets, preserved surrounding bytes, and rejected size boundaries.
 

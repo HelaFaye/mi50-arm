@@ -12,6 +12,10 @@ for rel in (
         raise SystemExit(f"{rel}: missing shared GFX9 PM4 definitions")
     if "mi50::gfx906::ACQUIRE_MEM_CACHE_WRITEBACK_INVALIDATE" not in source:
         raise SystemExit(f"{rel}: missing L2 writeback + L1/L2 invalidate flags")
+    if "emit_compute_dispatch_defaults(" not in source:
+        raise SystemExit(f"{rel}: must reset shared compute SH state before dispatch")
+    if "0x00027000" in source or "(1u << 30), // SWIZZLE_ENABLE" in source:
+        raise SystemExit(f"{rel}: wrong GFX9 scratch descriptor bits")
     if "pm4_pkt3(" in source:
         raise SystemExit(f"{rel}: old ambiguous count-minus-one helper remains")
 

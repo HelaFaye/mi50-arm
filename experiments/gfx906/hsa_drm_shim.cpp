@@ -614,6 +614,9 @@ bool dispatch_kernel_packet(QueueRecord* q, const hsa_kernel_dispatch_packet_t* 
     auto* ib = static_cast<uint32_t*>(q->ib_bo.cpu_ptr);
     uint32_t idx = 0;
 
+    // 0. Reset shared compute state another process may have left behind.
+    idx = mi50::gfx906::emit_compute_dispatch_defaults(ib, idx);
+
     // 1. Shader entry point (>> 8)
     ib[idx++] = mi50::gfx906::pm4_type3(mi50::gfx906::PKT3_SET_SH_REG, 3);
     ib[idx++] = mmCOMPUTE_PGM_LO - SH_REG_BASE;
@@ -644,9 +647,10 @@ bool dispatch_kernel_packet(QueueRecord* q, const hsa_kernel_dispatch_packet_t* 
         uint64_t scratch_va = q->scratch_bo.gpu_va;
         uint32_t desc[4] = {
             static_cast<uint32_t>(scratch_va),
-            static_cast<uint32_t>((scratch_va >> 32) & 0xFFFFu) | (1u << 30), // SWIZZLE_ENABLE
+            static_cast<uint32_t>((scratch_va >> 32) & 0xFFFFu) |
+                mi50::gfx906::SCRATCH_SRD_WORD1_SWIZZLE_ENABLE,
             static_cast<uint32_t>(q->scratch_bo.size),
-            0x00027000u // DST_SEL_XYZW, NUM_FORMAT_FLOAT, DATA_FORMAT_32, ADD_TID_ENABLE
+            mi50::gfx906::SCRATCH_SRD_WORD3
         };
         ib[idx++] = mi50::gfx906::pm4_type3(mi50::gfx906::PKT3_SET_SH_REG, 5);
         ib[idx++] = mmCOMPUTE_USER_DATA_0 - SH_REG_BASE;
@@ -695,7 +699,18 @@ bool dispatch_kernel_packet(QueueRecord* q, const hsa_kernel_dispatch_packet_t* 
         ib[idx++] = static_cast<uint32_t>(k_va >> 32);
     }
 
-    // 6. Dispatch Direct (AQL grid_size is total work-items; divide by workgroup_size)
+    // 6. Dispatch Direct (AQL grid_size is total work-items; divide by workgroup_size).
+    // Partial work-groups would need DISPATCH_INITIATOR.PARTIAL_TG_EN and
+    // NUM_THREAD_*.PARTIAL; reject them rather than silently dropping work.
+    if ((pkt->workgroup_size_x && pkt->grid_size_x % pkt->workgroup_size_x) ||
+        (pkt->workgroup_size_y && pkt->grid_size_y % pkt->workgroup_size_y) ||
+        (pkt->workgroup_size_z && pkt->grid_size_z % pkt->workgroup_size_z)) {
+        fprintf(stderr, "[hsa-shim] grid %ux%ux%u is not a multiple of work-group %ux%ux%u; "
+                "partial work-groups are not supported\n",
+                pkt->grid_size_x, pkt->grid_size_y, pkt->grid_size_z,
+                pkt->workgroup_size_x, pkt->workgroup_size_y, pkt->workgroup_size_z);
+        return false;
+    }
     uint32_t gx = std::max(1u, pkt->grid_size_x / std::max<uint16_t>(1, pkt->workgroup_size_x));
     uint32_t gy = std::max(1u, pkt->grid_size_y / std::max<uint16_t>(1, pkt->workgroup_size_y));
     uint32_t gz = std::max(1u, pkt->grid_size_z / std::max<uint16_t>(1, pkt->workgroup_size_z));

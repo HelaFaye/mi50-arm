@@ -64,7 +64,7 @@ int main() {
             kernarg.data(), kernarg.size(),
             static_cast<uint32_t>(VEC_ADD_KERNARG_CAPACITY + 1u),
             workgroups_x, workgroup_size_x) && kernarg == unchanged,
-        "rejects descriptor kernarg_size above the 256-byte capacity");
+        "rejects descriptor kernarg_size above the allocation capacity");
     ok &= expect(
         !populate_vec_add_code_object_v5_implicit_args(
             kernarg.data(), VEC_ADD_KERNARG_REQUIRED_BYTES - 1u,
@@ -89,6 +89,15 @@ int main() {
             static_cast<uint32_t>(VEC_ADD_KERNARG_REQUIRED_BYTES),
             workgroups_x, 0u),
         "rejects a zero X workgroup size");
+
+    // The descriptor ROCm 6.3.3 actually emits for tests/vec_add.hip has
+    // kernarg_size 280 (24 explicit + 256-byte COv5 hidden block).
+    std::array<uint8_t, VEC_ADD_KERNARG_CAPACITY> real{};
+    ok &= expect(
+        populate_vec_add_code_object_v5_implicit_args(
+            real.data(), real.size(), ROCM633_VEC_ADD_KERNARG_SIZE,
+            workgroups_x, workgroup_size_x),
+        "accepts the real ROCm 6.3.3 vec_add descriptor (kernarg_size 280)");
 
     return ok ? 0 : 1;
 }

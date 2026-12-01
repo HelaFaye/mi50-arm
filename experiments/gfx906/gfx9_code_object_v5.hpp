@@ -9,7 +9,10 @@ namespace mi50::gfx906 {
 // The vec_add kernel has three explicit 64-bit global-buffer arguments.
 // Code Object V5 implicit arguments follow those 24 explicit-argument bytes.
 constexpr size_t VEC_ADD_EXPLICIT_KERNARG_BYTES = 3u * sizeof(uint64_t);
-constexpr size_t VEC_ADD_KERNARG_CAPACITY = 256u;
+// ROCm 6.3.3 emits vec_add with kernarg_size = 280: 24 explicit bytes plus the
+// 256-byte COv5 hidden-argument block. Allocate comfortably more than that.
+constexpr size_t VEC_ADD_KERNARG_CAPACITY = 512u;
+constexpr uint32_t ROCM633_VEC_ADD_KERNARG_SIZE = 280u;
 constexpr size_t CODE_OBJECT_V5_BLOCK_COUNTS_BYTES = 3u * sizeof(uint32_t);
 constexpr size_t CODE_OBJECT_V5_GROUP_SIZES_BYTES = 3u * sizeof(uint16_t);
 constexpr size_t CODE_OBJECT_V5_IMPLICIT_ARGS_BYTES =
@@ -21,6 +24,8 @@ static_assert(VEC_ADD_EXPLICIT_KERNARG_BYTES == 24u);
 static_assert(CODE_OBJECT_V5_BLOCK_COUNTS_BYTES == 12u);
 static_assert(CODE_OBJECT_V5_GROUP_SIZES_BYTES == 6u);
 static_assert(VEC_ADD_KERNARG_REQUIRED_BYTES == 42u);
+static_assert(ROCM633_VEC_ADD_KERNARG_SIZE <= VEC_ADD_KERNARG_CAPACITY,
+              "the real ROCm 6.3.3 vec_add descriptor must fit");
 
 // Populate the Code Object V5 hidden arguments consumed by
 // __ockl_get_local_size() and related work-group queries. The field sequence

@@ -57,10 +57,12 @@ checks = {
         and "CODE_OBJECT_V5_GROUP_SIZES_BYTES == 6u" in implicit_args
         and "VEC_ADD_KERNARG_REQUIRED_BYTES == 42u" in implicit_args
     ),
-    "COv5 implicit args are checked against descriptor and 256-byte capacity": (
+    "COv5 implicit args are checked against descriptor and allocation capacity": (
         "descriptor_kernarg_size > kernarg_capacity" in implicit_args
         and "descriptor_kernarg_size < VEC_ADD_KERNARG_REQUIRED_BYTES" in implicit_args
-        and "VEC_ADD_KERNARG_CAPACITY = 256u" in implicit_args
+        # ROCm 6.3.3's real vec_add descriptor is 280 bytes (24 + 256 hidden).
+        and "ROCM633_VEC_ADD_KERNARG_SIZE = 280u" in implicit_args
+        and "ROCM633_VEC_ADD_KERNARG_SIZE <= VEC_ADD_KERNARG_CAPACITY" in implicit_args
     ),
     "dispatcher populates COv5 workgroup counts and sizes after explicit pointers": (
         '#include "gfx9_code_object_v5.hpp"' in dispatch
