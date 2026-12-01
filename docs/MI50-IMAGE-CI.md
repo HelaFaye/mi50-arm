@@ -16,12 +16,23 @@ A permanent GitHub self-hosted runner is **not required**. The preferred path
 for the first image is a one-shot build on a maintainer's own x86-64 Linux
 workstation with at least 24 GiB RAM and 120 GiB free persistent storage.
 
-From a clean, committed checkout of this branch, run:
+From a clean, committed checkout of this branch, first run the
+non-destructive preflight:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all --check-only
+```
+
+When preflight passes, start the complete build:
 
 ```bash
 MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
   ./scripts/run-mi50-resolute-image-local.sh all
 ```
+
+The `--check-only` mode verifies the host and both build stages but does not
+download source trees, create build directories, or start compilation.
 
 The build directory defaults to `$HOME/mi50-builder` when
 `MI50_BUILDER_ROOT` is omitted. Use a filesystem with at least 120 GiB free.
