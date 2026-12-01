@@ -28,9 +28,9 @@ readiness = READINESS.read_text()
 
 # The image build workflow must not queue a large build on every push when no
 # dedicated self-hosted runner is configured. Ordinary hosted CI remains active.
-if "on:\\n  workflow_dispatch:" not in workflow:
+if not re.search(r"(?m)^on:\s*workflow_dispatch:", workflow):
     raise SystemExit("The expensive image workflow must remain manually dispatched")
-if "\\n  push:" in workflow:
+if re.search(r"(?m)^  push:", workflow):
     raise SystemExit("The full image build must not run automatically on source pushes")
 
 for token in (
