@@ -1,22 +1,6 @@
 name: MI50 Resolute image rebuild
 
 on:
-  # Expensive image builds run automatically only for relevant changes merged
-  # or pushed to the maintained default branch. PRs remain validation-only.
-  push:
-    branches:
-      - claude/wonderful-mendel-d4h4r7
-    paths:
-      - ".github/workflows/mi50-resolute-image.yml"
-      - "armbian/**"
-      - "patches/**"
-      - "scripts/build-rocm-arm64-cross.sh"
-      - "scripts/ci-build-mi50-resolute-image.sh"
-      - "scripts/prepare-mi50-resolute-image.sh"
-      - "scripts/verify-mi50-resolute-image.sh"
-      - "scripts/check-mi50-image-elf-deps.py"
-      - "tests/test-mi50-resolute-*"
-      - "tests/test-rocm-arm64-cross*.py"
   workflow_dispatch:
     inputs:
       rebuild_rocm:
@@ -62,9 +46,8 @@ jobs:
 
   rebuild_rocm:
     name: Rebuild ARM64 ROCm/HIP prefix
-    # A path-filtered push always rebuilds the cross-compiled prefix. Manual
-    # image-only runs may explicitly reuse the checksum-validated prefix.
-    if: ${{ github.event_name == 'push' || inputs.rebuild_rocm }}
+    # Manual image-only runs may explicitly reuse the checksum-validated prefix.
+    if: ${{ inputs.rebuild_rocm }}
     needs: validate_source
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 360
