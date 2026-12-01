@@ -61,7 +61,9 @@ for token in (
 for token in (
     "scripts/build-rocm-arm64-cross.sh",
     "scripts/prepare-mi50-resolute-image.sh",
-    "./compile.sh mi50-resolute",
+    "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=no)",
+    './compile.sh "${ARMBIAN_BUILD_ARGS[@]}"',
+    "NO_HOST_RELEASE_CHECK=yes OFFLINE_WORK=yes",
     "scripts/verify-mi50-resolute-image.sh",
     "amdgpu_ttm.o",
     "zstd -t",
