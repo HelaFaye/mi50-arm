@@ -58,7 +58,7 @@ fi
 COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file gh)
 case "$MODE" in
   rocm)
-    MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)
+    MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config mmdebstrap)
     ;;
   image)
     MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint split)
@@ -69,6 +69,9 @@ for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
 done
 
 if [ "$MODE" = rocm ]; then
+  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 \\
+    || fail 'Missing QEMU AArch64 user-mode emulator (qemu-aarch64-static or qemu-aarch64)'
+
   clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host clang has no AMDGPU backend'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || fail 'Host clang cannot assemble gfx906 AMDGPU input'
