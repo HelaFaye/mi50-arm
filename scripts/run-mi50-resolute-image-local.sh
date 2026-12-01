@@ -111,6 +111,7 @@ if [ "$MODE" = all ] || [ "$MODE" = image ]; then
   [ "$(dpkg --print-architecture)" = amd64 ] || fail 'Armbian native image build expects dpkg architecture amd64 on this x86_64 host.'
   arch-test arm64 >/dev/null 2>&1 || fail 'ARM64 binfmt/QEMU execution is not ready; make arch-test arm64 pass before building.'
   if [ -r /etc/os-release ]; then
+    # shellcheck source=/etc/os-release
     . /etc/os-release
   fi
   case " ${ID:-} ${ID_LIKE:-} " in
