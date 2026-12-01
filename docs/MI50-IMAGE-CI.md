@@ -296,10 +296,12 @@ candidate under [RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 The builder's `rocm` and `image` modes check separate prerequisite sets.
 The ROCm cross-build mode requires the host LLVM/AMDGPU toolchain, QEMU and
-`mmdebstrap`; it does not require Zstandard, partition tools, loop devices,
-or mount privileges. Image mode requires those tools plus native Armbian host
-support and ARM64 binfmt/QEMU execution. Armbian runs directly on the host
-with `PREFER_DOCKER=no`; the finished image is mounted read-only for audit.
+`mmdebstrap`; it does not require Zstandard, partition tools, Docker, loop
+devices, or mount privileges. Image mode requires Docker Engine access plus
+Zstandard, partition tools, loop devices, and host mount privileges for the
+read-only image audit. The Armbian image build runs in its Debian Trixie
+container with `PREFER_DOCKER=yes`; Debian-specific host dependencies and
+ARM64 binfmt/QEMU checks are handled inside that container.
 
 When a `rebuild_rocm=true` job succeeds, it removes the dedicated
 `mi50-resolute-stage` copy. The subsequent image job must therefore stage the
