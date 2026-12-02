@@ -28,3 +28,13 @@ This repository targets AMD Instinct MI50/gfx906 acceleration from ARM64 hosts, 
 - Use CI to compile the supported gfx906/ARM64 combinations, validate patch application, run static checks and host tests, and retain build artifacts/logs. Do not claim GPU runtime support from a successful cross-build.
 - Preserve patch provenance, hashes, license notices, and reproducible overlay application/check scripts. Do not replace a validated overlay with a stale or unverified archive.
 - For kernel/cache-coherency, DMA, VRAM BAR, PCIe, and GPU memory behavior, state the precise target hardware assumptions and keep the result marked unverified until exercised on the actual RK3588/MI50 system.
+
+## Regular upstream and dependency review
+
+This repository integrates upstream ROCm, LLVM, Mesa/Vulkan, llama.cpp and kernel components through patches and overlays.
+- At the start of work touching an integration, check the authoritative upstream repository, supported development branch, recent commits, tags/releases, changelog, and relevant security advisories.
+- While the integration remains active, repeat this review at least monthly and before releases or major integration milestones. Record the review date, exact upstream refs/versions, relevant changes, and whether each was adopted, deferred, or rejected with a reason.
+- Check for upstream fixes to known local issues, API/ABI changes, compatibility breaks, and security fixes. Do not assume a locally pinned version is current merely because it builds.
+- Compare changes before adopting them. Prefer narrow, reproducible updates or backports over blind merges. Preserve local modifications, patch provenance, hashes, attribution, and license notices.
+- Run the upstream component's applicable tests and this repository's integration tests after updates. Keep version pins when a newer revision is not yet validated, and explain why.
+- Contribute generally useful fixes to the project that owns the defect when appropriate; link the upstream issue, PR, or commit in the local progress/handoff record.
