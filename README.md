@@ -43,8 +43,9 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
    If Vulkan works, the kernel side is healthy.
 5. **Build ROCm only if you want it.** AMD ships no aarch64 ROCm packages, so
    `scripts/build-rocm-aarch64.sh` builds a minimal ROCm 6.3.3 for gfx906 from
-   source: compiler, runtime, HIP, rocBLAS and hipBLAS. The sources need no
-   patches for aarch64. See [docs/ROCM.md](docs/ROCM.md).
+   source: compiler, runtime and HIP components for gfx906. The ARM64 cross-build
+   applies the required ROCR/CLR intrinsic and CMake compatibility patches;
+   see [docs/ROCM.md](docs/ROCM.md) for the exact patch provenance.
 
 ## Quick start
 
@@ -95,6 +96,8 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/cpu-threads-bench.sh` | Times llama.cpp with the fast cores, every core, and a longer thread spin, so the thread setup is measured rather than assumed |
 | `scripts/gpu-parity.sh` | Compares every operation on the GPU with the CPU (llama.cpp's `test-backend-ops`): catches stale reads from non-coherent PCIe |
 | `scripts/build-rocm-aarch64.sh` | Builds a minimal ROCm 6.3.3 for gfx906 from source; can resume from any stage |
+| `scripts/build-rocm-arm64-cross.sh` | Experimental x86-64-to-AArch64 cross-build of the core ROCm/HIP runtime for the Resolute image path; not physical GPU qualification |
+| `scripts/run-mi50-resolute-image-local.sh` | Local-first Resolute Orange Pi 5 Plus core-image builder with resource preflight, rootfs audit, hashes and alpha manifest |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
 | `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
@@ -110,3 +113,34 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `docs/KERNEL.md` | Kernel config, firmware, boot parameters, coherency |
 | `docs/ROCM.md` | Building ROCm on aarch64 and troubleshooting it |
 | `docs/PROXMOX.md` | Proxmox: official arm64 vs community port, patched kernel, LXC GPU sharing |
+
+
+## Build the Resolute Orange Pi 5 Plus base image
+
+The maintained local-first build path is documented in
+[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md). It builds the ARM64 ROCm/HIP
+core prefix, assembles the Resolute KDE image through Armbian's supported
+Docker build path, audits the target root filesystem, and stages checksums
+and a release manifest.
+
+On an x86-64 Linux build host, run the preflight before starting work:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all --check-only
+```
+
+When it passes, run the build:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all
+```
+
+The full build needs at least 24 GiB RAM and 120 GiB free persistent storage;
+Docker's data root also needs 50 GiB free when it is on a separate filesystem.
+This produces a **core platform image**, not yet a complete Carbide release:
+it includes the MI50 platform integration and core ROCm/HIP runtime, but not
+the Carbide inference engine or OmniCortex Studio. The first audited image is
+an alpha pre-release (70/100) with physical board and GPU gates explicitly
+marked untested. See [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md).
