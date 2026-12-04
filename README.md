@@ -43,8 +43,9 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
    If Vulkan works, the kernel side is healthy.
 5. **Build ROCm only if you want it.** AMD ships no aarch64 ROCm packages, so
    `scripts/build-rocm-aarch64.sh` builds a minimal ROCm 6.3.3 for gfx906 from
-   source: compiler, runtime, HIP, rocBLAS and hipBLAS. The sources need no
-   patches for aarch64. See [docs/ROCM.md](docs/ROCM.md).
+   source: compiler, runtime and HIP components for gfx906. The ARM64 cross-build
+   applies the required ROCR/CLR intrinsic and CMake compatibility patches;
+   see [docs/ROCM.md](docs/ROCM.md) for the exact patch provenance.
 
 ## Quick start
 
@@ -95,6 +96,8 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/cpu-threads-bench.sh` | Times llama.cpp with the fast cores, every core, and a longer thread spin, so the thread setup is measured rather than assumed |
 | `scripts/gpu-parity.sh` | Compares every operation on the GPU with the CPU (llama.cpp's `test-backend-ops`): catches stale reads from non-coherent PCIe |
 | `scripts/build-rocm-aarch64.sh` | Builds a minimal ROCm 6.3.3 for gfx906 from source; can resume from any stage |
+| `scripts/build-rocm-arm64-cross.sh` | Experimental x86-64-to-AArch64 cross-build of the core ROCm/HIP runtime for the Resolute image path; not physical GPU qualification |
+| `scripts/run-mi50-resolute-image-local.sh` | Local-first Resolute Orange Pi 5 Plus core-image builder with resource preflight, rootfs audit, hashes and alpha manifest |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
 | `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
