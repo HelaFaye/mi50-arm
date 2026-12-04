@@ -23,8 +23,9 @@ for the first image is a one-shot build on a maintainer's own x86-64 Linux
 workstation with at least 24 GiB RAM, Docker Engine, and 120 GiB free
 persistent storage for the builder workspace.
 
-From a clean, committed checkout of this branch, first run the
-non-destructive preflight:
+From a clean, committed checkout at the intended source revision, first run
+the non-destructive preflight. A named branch and a detached Carbide
+submodule checkout are both supported; the exact source commit SHA is recorded:
 
 ```bash
 MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
