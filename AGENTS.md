@@ -77,3 +77,23 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
 - Remove or revise obsolete, contradicted, overly broad, or disproven instructions when new evidence supersedes them. Check the rest of the file and relevant nested guidance for conflicts before editing.
 - Do not add one-off task notes, guesses, personal commentary, or temporary debugging steps. Record transient findings in progress/handoff docs instead.
 - Verify referenced files, commands, workflow names, branch names, and dependency versions against the current tree before recording them. At the end of substantial work, include any AGENTS.md maintenance in the diff review and handoff/progress note.
+
+
+## Resolute image build procedure
+
+- The preferred full Orange Pi 5 Plus Resolute base-image entry point is
+  `scripts/run-mi50-resolute-image-local.sh`; its host requirements, storage
+  layout, output locations, and release evidence are documented in
+  `docs/MI50-IMAGE-CI.md`.
+- Run `all --check-only` before starting the ROCm/Armbian build. Use
+  `all` for a complete rebuild, `rocm` for the ARM64 ROCm/HIP core prefix,
+  or `image` only when reusing a prefix with a matching provenance manifest.
+- Armbian image assembly must use its supported `PREFER_DOCKER=yes` path.
+  Do not bypass Docker host checks with native-host release-check overrides.
+- The first core-only Resolute image may be labeled alpha only after the
+  included components compile and the complete rootfs/image audit passes.
+  It does not include PyTorch, rocBLAS, hipBLAS, or bitsandbytes, and it is
+  not physical Orange Pi/MI50 qualification.
+- Keep publication opt-in. A local build must retain its manifest, source
+  revisions, patch/payload hashes, raw and compressed SHA-256 files, split
+  reassembly evidence, and Armbian log.
