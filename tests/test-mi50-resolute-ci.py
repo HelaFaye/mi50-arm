@@ -98,6 +98,9 @@ if 'GIT_BRANCH="detached-${GIT_SHA:0:12}"' not in local_runner:
 if "Detached HEAD is not accepted" in local_runner:
     raise SystemExit("Local image runner must not require a branch inside a pinned submodule.")
 
+if LOCAL_RUNNER.stat().st_mode & 0o111 == 0:
+    raise SystemExit("Local image builder must be executable because the workflow and README invoke it directly.")
+
 for token in (
     "[all|rocm|image]",
     "--check-only",
