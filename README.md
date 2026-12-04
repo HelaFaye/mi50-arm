@@ -110,3 +110,34 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `docs/KERNEL.md` | Kernel config, firmware, boot parameters, coherency |
 | `docs/ROCM.md` | Building ROCm on aarch64 and troubleshooting it |
 | `docs/PROXMOX.md` | Proxmox: official arm64 vs community port, patched kernel, LXC GPU sharing |
+
+
+## Build the Resolute Orange Pi 5 Plus base image
+
+The maintained local-first build path is documented in
+[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md). It builds the ARM64 ROCm/HIP
+core prefix, assembles the Resolute KDE image through Armbian's supported
+Docker build path, audits the target root filesystem, and stages checksums
+and a release manifest.
+
+On an x86-64 Linux build host, run the preflight before starting work:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all --check-only
+```
+
+When it passes, run the build:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all
+```
+
+The full build needs at least 24 GiB RAM and 120 GiB free persistent storage;
+Docker's data root also needs 50 GiB free when it is on a separate filesystem.
+This produces a **core platform image**, not yet a complete Carbide release:
+it includes the MI50 platform integration and core ROCm/HIP runtime, but not
+the Carbide inference engine or OmniCortex Studio. The first audited image is
+an alpha pre-release (70/100) with physical board and GPU gates explicitly
+marked untested. See [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md).
