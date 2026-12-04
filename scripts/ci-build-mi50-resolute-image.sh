@@ -45,9 +45,15 @@ done
 # to standard GitHub-hosted runners: the finished raw image alone is 15.59 GiB.
 FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 [ -n "$FREE_KB" ] || fail "Could not determine free space for $BUILDER_ROOT"
-MIN_FREE_KB=$((120 * 1024 * 1024))
+MIN_FREE_GIB=120
+if [ "$MODE" = image ]; then
+  # The ROCm prefix already occupies this workspace. Keep the upstream
+  # Armbian container-build baseline available for image assembly.
+  MIN_FREE_GIB=50
+fi
+MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
-  fail "Need at least 120 GiB free on $BUILDER_ROOT; found $((FREE_KB / 1024 / 1024)) GiB"
+  fail "Need at least $MIN_FREE_GIB GiB free on $BUILDER_ROOT for mode '$MODE'; found $((FREE_KB / 1024 / 1024)) GiB"
 fi
 
 [ "$(uname -m)" = x86_64 ] || fail "The ROCm cross-build requires an x86_64 host; found $(uname -m)"
@@ -55,13 +61,13 @@ MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 if ! [[ "$MEM_KB" =~ ^[0-9]+$ ]] || (( MEM_KB < 24 * 1024 * 1024 )); then
   fail 'Need at least 24 GiB RAM for ROCm/LLVM and Armbian builds'
 fi
-COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)
+COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file stat)
 case "$MODE" in
   rocm)
-    MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)
+    MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config)
     ;;
   image)
-    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint)
+    MODE_TOOLS=(zstd fdisk blkid losetup mount umount mountpoint split)
     ;;
 esac
 for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
@@ -69,15 +75,34 @@ for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
 done
 
 if [ "$MODE" = rocm ]; then
+  command -v mmdebstrap >/dev/null 2>&1 || command -v debootstrap >/dev/null 2>&1 || fail 'Missing ARM64 sysroot bootstrap tool (mmdebstrap or debootstrap)'
+  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 || fail 'Missing QEMU AArch64 user-mode emulator (qemu-aarch64-static or qemu-aarch64)'
+
   clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host clang has no AMDGPU backend'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || fail 'Host clang cannot assemble gfx906 AMDGPU input'
 else
-  docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
-  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for read-only image inspection'
-  sudo -n losetup --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for losetup'
-  sudo -n mount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for mount'
-  sudo -n umount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for umount'
+  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for Armbian image build and read-only image inspection'
+  command -v docker >/dev/null 2>&1 || fail 'Docker Engine is required for the supported containerized Armbian build'
+  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) \
+    || fail 'Docker daemon is unavailable to this user; verify docker info works without sudo'
+  [ -d "$DOCKER_ROOT" ] || fail "Docker reported a missing data root: $DOCKER_ROOT"
+  BUILDER_FS_ID=$(stat -f -c '%d' "$BUILDER_ROOT") || fail 'Could not identify the builder filesystem'
+  DOCKER_FS_ID=$(sudo -n stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem; refresh sudo with sudo -v'
+  if [ "$BUILDER_FS_ID" = "$DOCKER_FS_ID" ]; then
+    DOCKER_FREE_KB=$FREE_KB
+  else
+    DOCKER_FREE_KB=$(sudo -n df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
+    [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage'
+    MIN_DOCKER_FREE_GIB=50
+    MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
+    if [ "$DOCKER_FREE_KB" -lt "$MIN_DOCKER_FREE_KB" ]; then
+      fail "Need at least $MIN_DOCKER_FREE_GIB GiB free on Docker storage at $DOCKER_ROOT; found $((DOCKER_FREE_KB / 1024 / 1024)) GiB"
+    fi
+  fi
+  sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed'
+  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed'
+  sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed'
 fi
 
 AREA="$BUILDER_ROOT/ArmbianOPi5P"
@@ -95,8 +120,21 @@ update_armbian_checkout() {
     fail "Refusing to use non-Git Armbian path: $path"
   fi
 
-  if ! git -C "$path" diff --quiet || ! git -C "$path" diff --cached --quiet; then
-    fail "Tracked modifications exist in dedicated Armbian checkout: $path"
+  local index_path
+  index_path=$(git -C "$path" rev-parse --git-path index)
+  if [ ! -s "$index_path" ]; then
+    # A previous invocation may have stopped after "git clone --no-checkout".
+    # That state has no index and no populated work tree; ordinary diff checks
+    # misclassify every committed path as a staged deletion. Only hydrate this
+    # exact empty state. Never overwrite files found beside .git.
+    local worktree_entry
+    worktree_entry=$(find "$path" -mindepth 1 -maxdepth 1 ! -name .git -print -quit)
+    [ -z "$worktree_entry" ] || fail "Armbian checkout has no Git index but its work tree is not empty; refusing to overwrite: $path"
+    log "Recognized an interrupted --no-checkout clone; hydrating it now."
+  else
+    if ! git -C "$path" diff --quiet || ! git -C "$path" diff --cached --quiet; then
+      fail "Tracked modifications exist in dedicated Armbian checkout: $path"
+    fi
   fi
   git -C "$path" fetch --depth 1 origin "$ARMBIAN_REF"
   git -C "$path" checkout --detach --force FETCH_HEAD
@@ -174,11 +212,12 @@ MI50_CLEAN_BUILD="$CLEAN" \
 MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
   bash "$REPO_ROOT/scripts/prepare-mi50-resolute-image.sh"
 
-log 'Building Orange Pi 5 Plus Resolute KDE image through Armbian.'
+log "Building Orange Pi 5 Plus Resolute KDE image inside Armbian's Docker build environment."
+ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)
 BUILD_STARTED=$(date +%s)
 (
   cd "$CLEAN"
-  PREFER_DOCKER=yes ./compile.sh mi50-resolute
+  ./compile.sh "${ARMBIAN_BUILD_ARGS[@]}"
 )
 
 IMAGE=$(find "$CLEAN/output/images" -maxdepth 1 -type f \
@@ -199,8 +238,8 @@ if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
 fi
 grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show the MI50 GTT patch'
-grep -Fq 'amdgpu_gtt_mgr.o' "$BUILD_LOG" \
-  || fail 'Latest Armbian build log does not show amdgpu_gtt_mgr.o compilation'
+grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
+  || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
 
 log "Running read-only image audit: $IMAGE"
 bash "$REPO_ROOT/scripts/verify-mi50-resolute-image.sh" "$IMAGE"
@@ -250,6 +289,75 @@ manifest = {
     "desktop": "KDE Plasma mid",
     "kernel": image.name.split("_current_", 1)[1].split("_kde-plasma", 1)[0],
     "rocm_source_tag": os.environ["ROCM_VER"],
+    # Alpha is awarded only after the two included source-build gates and the
+    # full image-integrity audit pass. Hardware gates remain independently
+    # recorded and earn no points until evidence is attached to this image SHA.
+    "release_channel": "pre-release",
+    "readiness": {
+        "tier": "alpha",
+        "score": 70,
+        "max_score": 100,
+        "gates": {
+            "included_source_component_compile": {
+                "weight": 40,
+                "status": "passed",
+                "components": [
+                    "arm64_rocm_hip_core_prefix",
+                    "mi50_amdgpu_kernel_module",
+                ],
+            },
+            "image_integrity": {
+                "weight": 30,
+                "status": "passed",
+                "checks": [
+                    "fresh_image_identity",
+                    "gpt_partition_table",
+                    "ext4_root_partition",
+                    "resolute_release_identity",
+                    "aarch64_rocm_elf",
+                    "target_rootfs_elf_dependency_closure",
+                    "contained_rocm_symlinks",
+                    "mi50_systemd_udev_integration",
+                    "amdgpu_kernel_module_present",
+                    "zstd_integrity",
+                    "sha256_and_split_reassembly",
+                ],
+            },
+            "orangepi5_plus_boot": {
+                "weight": 15,
+                "status": "not_tested",
+                "successful_cold_boots": 0,
+                "required_cold_boots": 3,
+            },
+            "mi50_pcie_driver_kfd": {
+                "weight": 7,
+                "status": "not_tested",
+                "successful_cold_starts": 0,
+                "required_cold_starts": 5,
+            },
+            "mi50_hip_workload": {
+                "weight": 8,
+                "status": "not_tested",
+                "hip_smoke_passes": 0,
+                "required_hip_smoke_passes": 10,
+                "gpu_parity_passed": False,
+                "inference_soak_minutes": 0,
+                "required_inference_soak_minutes": 30,
+            },
+        },
+    },
+    "component_compile_validation": {
+        "arm64_rocm_hip_core": "passed",
+        "amdgpu_kernel_module": "passed",
+    },
+    "image_integrity_validation": "passed",
+    # Build-time checks do not prove that this image boots or that a physical
+    # MI50 is detected and executes workloads.
+    "hardware_validation": {
+        "orangepi5_plus_boot": "not_tested",
+        "mi50_pcie_enumeration": "not_tested",
+        "mi50_hip_execution": "not_tested",
+    },
     "image_file": image.name,
     "image_bytes": image.stat().st_size,
     "image_sha256": os.environ["IMAGE_SHA"],
@@ -264,8 +372,79 @@ manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"Wrote build manifest: {manifest_path}")
 PY
 
-REPORT_DIR="${RUNNER_TEMP:-$BUILDER_ROOT}/mi50-image-report"
+REPORT_DIR="${MI50_IMAGE_REPORT_DIR:-$BUILDER_ROOT/mi50-image-report-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}}"
+REPORT_PARENT=$(dirname "$REPORT_DIR")
+mkdir -p "$REPORT_PARENT"
+[ ! -L "$REPORT_DIR" ] || fail "Refusing to use a symlink as the image report directory: $REPORT_DIR"
 mkdir -p "$REPORT_DIR"
+[ -z "$(find "$REPORT_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ] \
+  || fail "Image release staging directory is not empty: $REPORT_DIR"
+
+# GitHub Releases allow assets smaller than 2 GiB each, while Actions artifact
+# storage is too small for this multi-GiB disk image on common plans. Split
+# the Zstandard stream into 1800 MiB parts and verify reassembly before upload.
+REPORT_FREE_KB=$(df -Pk "$REPORT_DIR" | awk 'NR == 2 {print $4}')
+COMPRESSED_BYTES=$(stat -c %s "$COMPRESSED")
+[[ "$REPORT_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space for release staging directory: $REPORT_DIR"
+REQUIRED_FREE_KB=$(((COMPRESSED_BYTES + 1023) / 1024 + 512 * 1024))
+if [ "$REPORT_FREE_KB" -lt "$REQUIRED_FREE_KB" ]; then
+  fail "Need $((REQUIRED_FREE_KB / 1024)) MiB free to stage the split image and report at $REPORT_DIR; found $((REPORT_FREE_KB / 1024)) MiB"
+fi
+
+COMPRESSED_BASENAME=$(basename "$COMPRESSED")
+IMAGE_BASENAME=$(basename "$IMAGE")
+PART_PREFIX="$REPORT_DIR/$COMPRESSED_BASENAME.part-"
+split -b 1800M -d -a 3 -- "$COMPRESSED" "$PART_PREFIX"
+shopt -s nullglob
+PART_FILES=("$PART_PREFIX"*)
+[ "${#PART_FILES[@]}" -gt 0 ] || fail "Image splitting produced no release assets"
+for part in "${PART_FILES[@]}"; do
+  part_bytes=$(stat -c %s "$part")
+  [ "$part_bytes" -lt 2147483648 ] || fail "Release asset exceeds GitHub's 2 GiB per-file limit: $part"
+done
+REASSEMBLED_SHA=$(cat "${PART_FILES[@]}" | sha256sum | awk '{print $1}')
+[ "$REASSEMBLED_SHA" = "$COMPRESSED_SHA" ] || fail "Split image does not reassemble to the verified Zstandard SHA-256"
+
+cat > "$REPORT_DIR/README-download.txt" <<DOWNLOAD
+MI50 Orange Pi 5 Plus Resolute image — ALPHA PRE-RELEASE
+=======================================================
+
+RELEASE CHANNEL: PRE-RELEASE
+MATURITY TIER: ALPHA
+READINESS SCORE: 70/100
+HARDWARE VALIDATION: NOT TESTED
+
+The included source-build gates passed (40/40 points): the ARM64 ROCm/HIP
+core prefix and MI50 AMDGPU kernel module. All required image-integrity
+checks passed (30/30 points). This qualifies the artifact as ALPHA (70/100).
+
+BETA requires 3/3 successful cold boots of this exact image SHA-256.
+RELEASE CANDIDATE requires BETA plus 5/5 MI50 PCIe/driver/KFD cold-start
+checks, 10/10 HIP smoke passes, a complete GPU parity pass, and a 30-minute
+inference soak on this exact image.
+
+This image has not been boot-tested on an Orange Pi 5 Plus. MI50 PCIe
+enumeration and HIP execution have not been tested on physical hardware.
+Do not interpret this pre-release as hardware-validated or production-ready.
+
+Download all image-part assets into the same directory.
+Reassemble and verify the compressed image:
+
+  cat $COMPRESSED_BASENAME.part-* > $COMPRESSED_BASENAME
+  sha256sum -c $COMPRESSED_BASENAME.sha256
+  zstd -t $COMPRESSED_BASENAME
+  zstd -d -f $COMPRESSED_BASENAME -o $IMAGE_BASENAME
+  sha256sum -c $IMAGE_BASENAME.sha256
+
+The Zstandard image is split into 1800 MiB parts so every release asset stays
+below GitHub's 2 GiB per-file limit. The full-image checksum is recorded in
+the sidecar and build manifest.
+
+This is a core-only ROCm/HIP image. It does not include PyTorch, rocBLAS,
+hipBLAS, or bitsandbytes. First-boot MI50/PCIe/coherency validation is still
+required; a successful build does not establish hardware functionality.
+DOWNLOAD
+
 cp -f "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
 cp -f "$BUILD_LOG" "$REPORT_DIR/armbian-build.log.ans"
 
@@ -276,6 +455,7 @@ printf 'Zstandard image:  %s\n' "$COMPRESSED"
 printf 'Zstandard SHA256: %s\n' "$COMPRESSED_SHA"
 printf 'Manifest:         %s\n' "$MANIFEST"
 printf 'Armbian log:      %s\n' "$BUILD_LOG"
+printf 'Release assets:   %s\n' "$REPORT_DIR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
@@ -289,6 +469,6 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '%s\n' "| Armbian commit | \`$(git -C "$CLEAN" rev-parse HEAD)\` |"
     printf '| MI50 GTT patch | applied and compiled |\n'
     printf '| Rootfs / ROCm audit | passed |\n'
-    printf '\nImages remain on the self-hosted builder at the paths above; the 16 GiB disk image is not uploaded to Actions artifact storage.\n'
+    printf '\nSplit image assets and verification reports are staged for a GitHub prerelease; the raw image remains on the self-hosted builder.\n'
   } >> "$GITHUB_STEP_SUMMARY"
 fi
