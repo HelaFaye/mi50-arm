@@ -58,7 +58,11 @@ cd "$REPO_ROOT"
 [ -f .git ] || [ -d .git ] || fail 'Run this script from a normal Git checkout.'
 GIT_SHA=$(git rev-parse HEAD)
 GIT_BRANCH=$(git branch --show-current)
-[ -n "$GIT_BRANCH" ] || fail 'Detached HEAD is not accepted; use a named, committed branch.'
+# Submodules are checked out at detached pins by design. The immutable source
+# SHA and clean-tree check provide reproducibility without creating a branch.
+if [ -z "$GIT_BRANCH" ]; then
+  GIT_BRANCH="detached-${GIT_SHA:0:12}"
+fi
 if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
   fail 'The checkout is dirty. Commit or stash all changes before building so the image manifest identifies its exact source.'
 fi
