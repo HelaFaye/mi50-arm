@@ -93,6 +93,11 @@ for token in (
     if token not in builder:
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
 
+if 'GIT_BRANCH="detached-${GIT_SHA:0:12}"' not in local_runner:
+    raise SystemExit("Local image runner must support a clean detached submodule pin.")
+if "Detached HEAD is not accepted" in local_runner:
+    raise SystemExit("Local image runner must not require a branch inside a pinned submodule.")
+
 for token in (
     "[all|rocm|image]",
     "--check-only",
