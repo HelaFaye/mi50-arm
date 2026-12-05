@@ -1,6 +1,10 @@
 name: MI50 Resolute image rebuild
 
 on:
+  push:
+    branches: [ci/one-shot-mi50-resolute-2026-12-05]
+    paths:
+      - .github/workflows/mi50-resolute-image.yml
   workflow_dispatch:
     inputs:
       rebuild_rocm:
@@ -46,8 +50,8 @@ jobs:
 
   rebuild_rocm:
     name: Rebuild ARM64 ROCm/HIP prefix
-    # Manual image-only runs may explicitly reuse the checksum-validated prefix.
-    if: ${{ inputs.rebuild_rocm }}
+    # Pushes to the one-shot CI branch rebuild ROCm; manual image-only runs may reuse the validated prefix.
+    if: ${{ inputs.rebuild_rocm || github.event_name == 'push' }}
     needs: validate_source
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 360
