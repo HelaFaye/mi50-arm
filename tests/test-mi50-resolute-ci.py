@@ -66,98 +66,68 @@ if new_mount in armbian_source:
         "The pinned Armbian source already contains the MI50-specific .tmp bind assignment"
     )
 
+patch_lines = ARMBIAN_TMP_PATCH.read_text().splitlines(keepends=True)
+removed_lines = [
+    line[1:]
+    for line in patch_lines
+    if line.startswith("-") and not line.startswith("---")
+]
+added_lines = [
+    line[1:]
+    for line in patch_lines
+    if line.startswith("+") and not line.startswith("+++")
+]
+if len(removed_lines) != 1 or len(added_lines) != 1:
+    raise SystemExit("Armbian .tmp patch must contain exactly one removed and one added source line")
+old_line, new_line = removed_lines[0], added_lines[0]
+if armbian_source.count(old_line) != 1:
+    raise SystemExit(
+        "The exact pinned Armbian source does not contain the patch's removed line exactly once: "
+        f"{armbian_url}"
+    )
+if new_line in armbian_source:
+    raise SystemExit("The exact pinned Armbian source already contains the replacement line")
+if old_mount not in old_line or new_mount not in new_line:
+    raise SystemExit("Armbian .tmp patch lines do not implement the required anonymous-to-bind change")
+
 with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
     fixture = Path(tmp) / "lib/functions/host/mountpoints.sh"
     fixture.parent.mkdir(parents=True)
     fixture.write_text(armbian_source)
     subprocess.run(["git", "-C", tmp, "init", "-q"], check=True)
     checked = subprocess.run(
-        ["git", "-C", tmp, "apply", "--check", str(ARMBIAN_TMP_PATCH)],
+        ["git", "-C", tmp, "apply", "--unidiff-zero", "--check", str(ARMBIAN_TMP_PATCH)],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
     if checked.returncode:
-        patch_lines = ARMBIAN_TMP_PATCH.read_text().splitlines()
-        context_lines = [line[1:] for line in patch_lines if line.startswith(" ")]
-        removed_lines = [line[1:] for line in patch_lines if line.startswith("-")]
-        relevant_lines = [
-            f"{number}: {line!r}"
-            for number, line in enumerate(armbian_source.splitlines(keepends=True), start=1)
-            if "ARMBIAN_MOUNTPOINTS_DESC_DICT" in line or '[".tmp"]' in line
-        ]
-        raw_patch = ARMBIAN_TMP_PATCH.read_bytes()
-        normalized_patch = Path(tmp) / "normalized.patch"
-        normalized_patch.write_text(ARMBIAN_TMP_PATCH.read_text())
-        normalized_check = subprocess.run(
-            ["git", "-C", tmp, "apply", "--check", str(normalized_patch)],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        added_lines = [
-            line[1:]
-            for line in ARMBIAN_TMP_PATCH.read_text().splitlines(keepends=True)
-            if line.startswith("+") and not line.startswith("+++")
-        ]
-        assignment_lines = [
-            line
-            for line in armbian_source.splitlines(keepends=True)
-            if old_mount in line
-        ]
-        zero_context_check = None
-        if len(added_lines) == 1 and len(assignment_lines) == 1:
-            zero_patch = Path(tmp) / "zero-context.patch"
-            zero_patch.write_text(
-                "diff --git a/lib/functions/host/mountpoints.sh b/lib/functions/host/mountpoints.sh\n"
-                "--- a/lib/functions/host/mountpoints.sh\n"
-                "+++ b/lib/functions/host/mountpoints.sh\n"
-                "@@ -31 +31 @@\n"
-                + "-" + assignment_lines[0]
-                + "+" + added_lines[0]
-            )
-            zero_context_check = subprocess.run(
-                ["git", "-C", tmp, "apply", "--unidiff-zero", "--check", str(zero_patch)],
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-            )
         raise SystemExit(
-            "Armbian .tmp compatibility patch failed git apply --check against "
-            f"the exact pinned upstream source ({armbian_ref}): {checked.stdout}"
-            + "\\nRelevant upstream lines (repr):\\n"
-            + "\\n".join(relevant_lines)
-            + f"\\nPatch context lines (repr): {context_lines!r}"
-            + f"\\nPatch removed lines (repr): {removed_lines!r}"
-            + f"\\nRaw patch CR bytes: {raw_patch.count(bytes([13]))}; LF bytes: {raw_patch.count(bytes([10]))}"
-            + f"\\nNormalized patch check rc={normalized_check.returncode}: {normalized_check.stdout}"
-            + f"\\nAssignment lines matched={len(assignment_lines)}; added patch lines={len(added_lines)}"
-            + (
-                f"\\nZero-context check rc={zero_context_check.returncode}: {zero_context_check.stdout}"
-                if zero_context_check is not None
-                else "\\nZero-context check was not generated because the match was not unique"
-            )
+            "Armbian .tmp compatibility patch failed git apply --unidiff-zero --check "
+            f"against pinned upstream source {armbian_ref}: {checked.stdout}"
         )
     applied = subprocess.run(
-        ["git", "-C", tmp, "apply", str(ARMBIAN_TMP_PATCH)],
+        ["git", "-C", tmp, "apply", "--unidiff-zero", str(ARMBIAN_TMP_PATCH)],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
     if applied.returncode:
         raise SystemExit(
-            "Armbian .tmp compatibility patch failed git apply against the "
-            f"exact pinned upstream source ({armbian_ref}): {applied.stdout}"
+            "Armbian .tmp compatibility patch failed to apply against pinned "
+            f"upstream source {armbian_ref}: {applied.stdout}"
         )
-    patched_source = fixture.read_text()
-    expected_source = armbian_source.replace(old_mount, new_mount, 1)
-    if patched_source != expected_source:
+    expected_source = armbian_source.replace(old_line, new_line, 1)
+    if fixture.read_text() != expected_source:
         raise SystemExit(
             "Armbian .tmp compatibility patch changed content outside the "
-            "single intended mount assignment"
+            "single exact mount assignment"
         )
     reversed_check = subprocess.run(
-        ["git", "-C", tmp, "apply", "--reverse", "--check", str(ARMBIAN_TMP_PATCH)],
+        [
+            "git", "-C", tmp, "apply", "--unidiff-zero",
+            "--reverse", "--check", str(ARMBIAN_TMP_PATCH),
+        ],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -165,10 +135,10 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
     if reversed_check.returncode:
         raise SystemExit(
             "Armbian .tmp compatibility patch did not reverse cleanly against "
-            f"the pinned upstream source: {reversed_check.stdout}"
+            f"pinned upstream source {armbian_ref}: {reversed_check.stdout}"
         )
     reversed_apply = subprocess.run(
-        ["git", "-C", tmp, "apply", "--reverse", str(ARMBIAN_TMP_PATCH)],
+        ["git", "-C", tmp, "apply", "--unidiff-zero", "--reverse", str(ARMBIAN_TMP_PATCH)],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -176,11 +146,11 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
     if reversed_apply.returncode or fixture.read_text() != armbian_source:
         raise SystemExit(
             "Armbian .tmp compatibility patch did not restore the exact pinned "
-            f"upstream source: {reversed_apply.stdout}"
+            f"upstream source {armbian_ref}: {reversed_apply.stdout}"
         )
 
 print(
-    "PASS: Armbian .tmp patch applies, changes only the intended assignment, "
+    "PASS: Armbian .tmp patch applies, changes only the exact mount assignment, "
     f"and reverses against pinned framework source {armbian_ref}"
 )
 
@@ -248,7 +218,10 @@ for token in (
     "rev-parse --path-format=absolute --git-path index",
     "worktree_entry=$(find",
     'IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"',
-    'git -C "$CLEAN" apply --check "$IMAGE_TMP_PATCH"',
+    'git -C "$CLEAN" apply --unidiff-zero --check "$IMAGE_TMP_PATCH"',
+    'git -C "$CLEAN" apply --unidiff-zero "$IMAGE_TMP_PATCH"',
+    'git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH"',
+    'git -C "$CLEAN" apply --unidiff-zero --reverse "$IMAGE_TMP_PATCH"',
     'MI50_ARMBIAN_TMPFS_SIZE:-4G',
     'mode=1777,dev,exec,nosuid',
     'findmnt -T "$IMAGE_TMP_PATH"',
