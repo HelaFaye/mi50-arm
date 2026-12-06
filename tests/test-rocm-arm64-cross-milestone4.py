@@ -145,7 +145,7 @@ class Milestone4Tests(unittest.TestCase):
         self.assertIn("noble-main-arm64-Packages.xz", TEXT)
         self.assertIn("PPA_BASE = \"https://ppa.launchpadcontent.net/ernstp/mesarc/ubuntu/\"", TEXT)
         self.assertIn("UBUNTU_BASE = \"https://ports.ubuntu.com/ubuntu-ports/\"", TEXT)
-        self.assertIn("1b09bc3142ca54f8e888f6f499c4df58a3ab327345b806d872d029d887602362", TEXT)
+        self.assertIn("c467a5948e4fdc5cac38d4ef08b389ab25add38e57518d1394d23178635027df", TEXT)
         self.assertIn("c67aedaed249c629628c24e717c5b550a066e246c678aa98098002ed0a8017e9", TEXT)
         self.assertIn(".mi50-gl-dev-overlay.json", TEXT)
         self.assertIn("libegl-dev", TEXT)
