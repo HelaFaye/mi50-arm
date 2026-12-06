@@ -607,12 +607,10 @@ deb_cache.mkdir(parents=True, exist_ok=True)
 
 PPA_INDEX = sysroot / "var/lib/apt/lists/ppa.launchpadcontent.net_ernstp_mesarc_ubuntu_dists_noble_main_binary-arm64_Packages"
 NOBLE_INDEX = deb_cache / "noble-main-arm64-Packages.xz"
-NOBLE_UPDATES_INDEX = deb_cache / "noble-updates-main-arm64-Packages.xz"
 PPA_BASE = "https://ppa.launchpadcontent.net/ernstp/mesarc/ubuntu/"
 UBUNTU_BASE = "https://ports.ubuntu.com/ubuntu-ports/"
 PPA_VERSION = "1.7.0+git2611101655.8731041~n~mesarc0"
 X11_BASE_VERSION = "2:1.8.7-1build1"
-X11_UPDATES_VERSION = "2:1.8.7-1ubuntu0.1"
 
 # Package, origin, pinned version, pinned SHA256, permitted architectures.
 PACKAGES = [
@@ -620,7 +618,7 @@ PACKAGES = [
     ("libglx-dev", "ppa", PPA_VERSION, "3a05d92aefc99a010b476b5d0f25077c396c3dda6e2164221ea955621a9a8db4", {"arm64"}),
     ("libopengl-dev", "ppa", PPA_VERSION, "e789a1fa89ed16f08d3f5a8f06c5285bf36e838c20902edd254c26dd992a1190", {"arm64"}),
     ("libegl-dev", "ppa", PPA_VERSION, "446545352bf2c50d3a7a9a6ad01cec000514afc0b4fcaa555156dbf10d510d5a", {"arm64"}),
-    ("libx11-dev", "noble-updates", X11_UPDATES_VERSION, "c67aedaed249c629628c24e717c5b550a066e246c678aa98098002ed0a8017e9", {"arm64"}),
+    ("libx11-dev", "noble", X11_BASE_VERSION, "69b028d3917aae9fb44b2c56aa94739c7a1711afd3c86ccc7117dbf63a91c3c3", {"arm64"}),
     ("libxau-dev", "noble", "1:1.0.9-1build6", "246ffb5b49c3d26b243fe4ce18777815484112c64f167ef37cf48b805a6a4ca2", {"arm64"}),
     ("libxdmcp-dev", "noble", "1:1.1.3-0ubuntu6", "dcbc325116fd8c91188a7dc7118dbfe8948ef349f337fbcc1a57e97d42139ac5", {"arm64"}),
     ("libxcb1-dev", "noble", "1.15-1ubuntu2", "10f2f12652c1825df1158c80ce3715c2cf48eddb0d3a102191b0c5974a15bc1d", {"arm64"}),
@@ -639,7 +637,7 @@ RUNTIME_VERSIONS = {
     "libopengl0": PPA_VERSION,
     "libglvnd0": PPA_VERSION,
     "libegl1": PPA_VERSION,
-    "libx11-6": X11_UPDATES_VERSION,
+    "libx11-6": X11_BASE_VERSION,
     "libxau6": "1:1.0.9-1build6",
     "libxdmcp6": "1:1.1.3-0ubuntu6",
     "libxcb1": "1.15-1ubuntu2",
@@ -746,489 +744,14 @@ def parse_status(path: Path) -> dict[str, dict[str, str]]:
 
 
 
-def reconcile_libx11_runtime_metadata(updates_records, current_status):
-    """
-    Verify the exact Noble Updates libx11-6 package against the existing
-    sysroot, then reconcile only its verified dpkg metadata.
-
-    No runtime data payload is installed or replaced here.
-    """
-    package = "libx11-6"
-    expected_archive_sha256 = (
-        "57f0bee78ea23caa31520a565fb12fcbea1ee5ecfd4f2055f12dd0ac3698f439"
-    )
-    expected_old_md5sums_sha256 = (
-        "91829f6a89670eaee581a594f0f796c4c87f24ccb58c43f842b1462545cfa9cc"
-    )
-    expected_new_md5sums_sha256 = (
-        "e733ad656f12dbe25ee0f399b1e9489d8da004f253bd25a6aac34189023366bf"
-    )
-    old_version = X11_BASE_VERSION
-    new_version = X11_UPDATES_VERSION
-    old_installed_size = "1453"
-    new_installed_size = "1454"
-
-    def fail(message):
-        raise SystemExit(f"X11 runtime metadata reconciliation: {message}")
-
-    def digest(data):
-        return hashlib.sha256(data).hexdigest()
-
-    def parse_fields(text):
-        fields = {}
-        current = None
-        for line in text.splitlines():
-            if line.startswith((" ", "\t")) and current:
-                fields[current] += " " + line.strip()
-            elif ": " in line:
-                key, value = line.split(": ", 1)
-                fields[key] = value
-                current = key
-        return fields
-
-    def safe_archive_name(raw):
-        path = PurePosixPath(raw)
-        if path.is_absolute() or ".." in path.parts:
-            fail(f"unsafe path in package archive: {raw!r}")
-        parts = tuple(
-            part for part in path.parts if part not in ("", ".", "/")
-        )
-        return "/".join(parts) if parts else None
-
-    def read_tar_entries(blob, label):
-        entries = {}
-        try:
-            with tarfile.open(fileobj=io.BytesIO(blob), mode="r:*") as archive:
-                for member in archive.getmembers():
-                    name = safe_archive_name(member.name)
-                    if name is None:
-                        continue
-                    if name in entries:
-                        fail(f"duplicate path in {label}: {name}")
-
-                    if member.isfile():
-                        entries[name] = (
-                            "file",
-                            archive.extractfile(member).read(),
-                        )
-                    elif member.isdir():
-                        entries[name] = ("directory", None)
-                    elif member.issym():
-                        entries[name] = ("symlink", member.linkname)
-                    else:
-                        fail(
-                            f"unsupported special entry in {label}: "
-                            f"{name} ({member.type!r})"
-                        )
-        except (tarfile.TarError, OSError) as exc:
-            fail(f"cannot read {label}: {exc}")
-        return entries
-
-    def atomic_write(path, data):
-        temporary = path.with_name(
-            path.name + f".mi50-x11-{os.getpid()}.tmp"
-        )
-        if os.path.lexists(temporary):
-            fail(f"temporary path already exists: {temporary}")
-        if path.is_symlink() or not path.is_file():
-            fail(f"refusing to replace non-regular metadata file: {path}")
-
-        with temporary.open("xb") as stream:
-            stream.write(data)
-        os.chmod(temporary, path.stat().st_mode & 0o7777)
-        os.replace(temporary, path)
-
-    def preserve_backup(original, backup, expected_hash=None):
-        if os.path.lexists(backup):
-            if backup.is_symlink() or not backup.is_file():
-                fail(f"backup is not a regular file: {backup}")
-        else:
-            temporary = backup.with_name(
-                backup.name + f".mi50-x11-{os.getpid()}.tmp"
-            )
-            if os.path.lexists(temporary):
-                fail(f"backup temporary path already exists: {temporary}")
-            shutil.copy2(original, temporary)
-            if digest(temporary.read_bytes()) != digest(original.read_bytes()):
-                fail(f"backup copy verification failed: {backup}")
-            os.replace(temporary, backup)
-
-        actual = digest(backup.read_bytes())
-        if expected_hash is not None and actual != expected_hash:
-            fail(
-                f"backup hash mismatch for {backup}: "
-                f"expected {expected_hash}, got {actual}"
-            )
-        return actual
-
-    # The index record pins both package identity and archive provenance.
-    runtime_record = updates_records.get(package)
-    if not runtime_record:
-        fail("Noble Updates index has no libx11-6 record")
-    if runtime_record.get("Version") != new_version:
-        fail(
-            f"Updates index version mismatch: "
-            f"{runtime_record.get('Version')!r}"
-        )
-    if runtime_record.get("Architecture") != "arm64":
-        fail(
-            f"unexpected Updates runtime architecture: "
-            f"{runtime_record.get('Architecture')!r}"
-        )
-    if runtime_record.get("SHA256") != expected_archive_sha256:
-        fail("Noble Updates runtime index SHA256 does not match the pin")
-
-    filename = runtime_record.get("Filename", "")
-    archive_rel = PurePosixPath(filename)
-    if (
-        not filename
-        or archive_rel.is_absolute()
-        or ".." in archive_rel.parts
-    ):
-        fail(f"unsafe runtime package filename: {filename!r}")
-
-    runtime_deb = deb_cache / archive_rel.name
-    if (
-        not runtime_deb.is_file()
-        or digest(runtime_deb.read_bytes()) != expected_archive_sha256
-    ):
-        temporary = runtime_deb.with_suffix(
-            runtime_deb.suffix + ".runtime-part"
-        )
-        if os.path.lexists(temporary):
-            fail(f"runtime download temporary file already exists: {temporary}")
-
-        url = UBUNTU_BASE + filename
-        request = urllib.request.Request(
-            url,
-            headers={"User-Agent": "mi50-arm64-cross/1"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                with temporary.open("xb") as output:
-                    shutil.copyfileobj(response, output)
-
-            actual = digest(temporary.read_bytes())
-            if actual != expected_archive_sha256:
-                fail(
-                    f"downloaded runtime package SHA256 mismatch: "
-                    f"expected {expected_archive_sha256}, got {actual}"
-                )
-            os.replace(temporary, runtime_deb)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
-
-    if digest(runtime_deb.read_bytes()) != expected_archive_sha256:
-        fail("cached runtime package failed SHA256 verification")
-
-    ar_members = subprocess.check_output(
-        ["ar", "t", str(runtime_deb)], text=True
-    ).splitlines()
-    control_members = [
-        name for name in ar_members if name.startswith("control.tar")
-    ]
-    data_members = [
-        name for name in ar_members if name.startswith("data.tar")
-    ]
-    if len(control_members) != 1 or len(data_members) != 1:
-        fail(f"unexpected Debian archive members: {ar_members}")
-
-    control_blob = subprocess.check_output(
-        ["ar", "p", str(runtime_deb), control_members[0]]
-    )
-    data_blob = subprocess.check_output(
-        ["ar", "p", str(runtime_deb), data_members[0]]
-    )
-
-    control_entries = read_tar_entries(control_blob, "runtime control archive")
-    data_entries = read_tar_entries(data_blob, "runtime data archive")
-
-    if "control" not in control_entries:
-        fail("runtime package has no control file")
-    if control_entries["control"][0] != "file":
-        fail("runtime package control entry is not a regular file")
-
-    package_fields = parse_fields(control_entries["control"][1].decode())
-    if package_fields.get("Package") != package:
-        fail("runtime package control name mismatch")
-    if package_fields.get("Version") != new_version:
-        fail("runtime package control version mismatch")
-    if package_fields.get("Architecture") != "arm64":
-        fail("runtime package control architecture mismatch")
-    if package_fields.get("Installed-Size") != new_installed_size:
-        fail("runtime package Installed-Size differs from audited value")
-
-    # Verify that the package's complete data payload is already present.
-    # This is a comparison only; no runtime payload file is changed.
-    sysroot_real = sysroot.resolve()
-    for name, (kind, value) in data_entries.items():
-        target = sysroot.joinpath(*PurePosixPath(name).parts)
-        try:
-            parent_real = target.parent.resolve()
-        except OSError as exc:
-            fail(f"cannot resolve existing payload parent {name}: {exc}")
-
-        if not parent_real.is_relative_to(sysroot_real):
-            fail(f"runtime payload path escapes sysroot: {name}")
-
-        if kind == "directory":
-            if target.is_symlink() or not target.is_dir():
-                fail(f"runtime package directory differs from sysroot: {name}")
-        elif kind == "symlink":
-            if not target.is_symlink() or os.readlink(target) != value:
-                fail(f"runtime package symlink differs from sysroot: {name}")
-        elif kind == "file":
-            if target.is_symlink() or not target.is_file():
-                fail(f"runtime package file is missing or not regular: {name}")
-            if target.read_bytes() != value:
-                fail(f"runtime package file differs from sysroot: {name}")
-        else:
-            fail(f"unsupported runtime payload type for {name}")
-
-    # Cross-check the package file list, excluding dpkg's root entry ".".
-    info = sysroot / "var/lib/dpkg/info"
-    list_path = info / "libx11-6:arm64.list"
-    if list_path.is_symlink() or not list_path.is_file():
-        fail(f"installed package file list is missing or non-regular: {list_path}")
-
-    listed_paths = set()
-    for raw in list_path.read_text(errors="replace").splitlines():
-        raw = raw.strip()
-        if not raw:
-            continue
-        if raw.startswith("/"):
-            raw = raw[1:]
-        name = safe_archive_name(raw)
-        if name is not None:
-            listed_paths.add(name)
-
-    if listed_paths != set(data_entries):
-        fail(
-            "runtime package file list differs from package payload: "
-            f"only-in-list={sorted(listed_paths - set(data_entries))}, "
-            f"only-in-package={sorted(set(data_entries) - listed_paths)}"
-        )
-
-    # Verify the Updates md5sums file against the actual installed files.
-    if "md5sums" not in control_entries:
-        fail("Updates runtime package has no md5sums control file")
-    md5sums = control_entries["md5sums"][1]
-    if digest(md5sums) != expected_new_md5sums_sha256:
-        fail("Updates md5sums manifest SHA256 does not match the audited pin")
-
-    md5_count = 0
-    for line in md5sums.decode(errors="replace").splitlines():
-        parts = line.split(None, 1)
-        if len(parts) != 2:
-            fail(f"malformed md5sums entry: {line!r}")
-        expected_md5, raw_name = parts
-        name = safe_archive_name(raw_name)
-        if name is None:
-            fail("empty path in md5sums manifest")
-        target = sysroot.joinpath(*PurePosixPath(name).parts)
-        if target.is_symlink() or not target.is_file():
-            fail(f"md5sums target is missing or non-regular: {name}")
-        actual_md5 = hashlib.md5(target.read_bytes()).hexdigest()
-        if actual_md5 != expected_md5:
-            fail(f"Updates md5sums verification failed for {name}")
-        md5_count += 1
-
-    if md5_count != 4:
-        fail(f"unexpected Updates md5sums entry count: {md5_count}")
-
-    # These package metadata files were already byte-identical in the audit.
-    for name in ("shlibs", "symbols", "triggers"):
-        if name not in control_entries:
-            fail(f"Updates runtime package is missing {name}")
-        metadata_path = info / f"libx11-6:arm64.{name}"
-        if metadata_path.is_symlink() or not metadata_path.is_file():
-            fail(f"installed dpkg metadata file is missing: {metadata_path}")
-        if metadata_path.read_bytes() != control_entries[name][1]:
-            fail(f"installed dpkg {name} differs from Updates package")
-
-    status_path = sysroot / "var/lib/dpkg/status"
-    if status_path.is_symlink() or not status_path.is_file():
-        fail(f"dpkg status is missing or non-regular: {status_path}")
-
-    current_record = current_status.get(package)
-    if not current_record:
-        fail("libx11-6 is absent from dpkg status")
-    if current_record.get("Status") != "install ok installed":
-        fail("libx11-6 is not marked install ok installed")
-    if current_record.get("Architecture") != "arm64":
-        fail("libx11-6 dpkg architecture is not arm64")
-
-    # The full control comparison previously found only Version and
-    # Installed-Size differences. Enforce that finding before editing.
-    for key, value in package_fields.items():
-        if key in ("Version", "Installed-Size"):
-            continue
-        if current_record.get(key) != value:
-            fail(
-                f"unexpected dpkg control-field mismatch for {key}: "
-                f"{current_record.get(key)!r} != {value!r}"
-            )
-
-    current_version = current_record.get("Version")
-    current_size = current_record.get("Installed-Size")
-    valid_states = {
-        old_version: old_installed_size,
-        new_version: new_installed_size,
-    }
-    if current_version not in valid_states:
-        fail(f"unexpected installed runtime version: {current_version!r}")
-    if current_size != valid_states[current_version]:
-        fail(
-            f"Installed-Size does not match {current_version}: "
-            f"{current_size!r}"
-        )
-
-    md5_path = info / "libx11-6:arm64.md5sums"
-    if md5_path.is_symlink() or not md5_path.is_file():
-        fail(f"installed md5sums file is missing or non-regular: {md5_path}")
-
-    current_md5_hash = digest(md5_path.read_bytes())
-    if current_md5_hash not in (
-        expected_old_md5sums_sha256,
-        expected_new_md5sums_sha256,
-    ):
-        fail(f"unexpected existing md5sums hash: {current_md5_hash}")
-
-    # Preserve the full original dpkg status and old md5sums before changing
-    # either. The copies are resumable and are checked on every invocation.
-    backup_dir = deb_cache / "pre-overlay-preserved" / "dpkg" / "libx11-6"
-    if os.path.lexists(backup_dir) and backup_dir.is_symlink():
-        fail(f"dpkg backup directory must not be a symlink: {backup_dir}")
-    backup_dir.mkdir(parents=True, exist_ok=True)
-
-    status_backup = backup_dir / "status.before-noble-updates"
-    md5_backup = backup_dir / "md5sums.before-noble-updates"
-
-    def backup_verified(original, backup, required_hash=None):
-        if os.path.lexists(backup):
-            if backup.is_symlink() or not backup.is_file():
-                fail(f"preserved dpkg backup is not a regular file: {backup}")
-        else:
-            if required_hash is not None:
-                actual_original = digest(original.read_bytes())
-                if actual_original != required_hash:
-                    fail(
-                        f"cannot preserve original {original.name}: "
-                        f"expected {required_hash}, got {actual_original}"
-                    )
-            preserve_backup(original, backup, required_hash)
-
-        return digest(backup.read_bytes())
-
-    status_backup_hash = backup_verified(status_path, status_backup)
-    md5_backup_hash = backup_verified(
-        md5_path, md5_backup, expected_old_md5sums_sha256
-    )
-
-    original_status = parse_status(status_backup)
-    original_record = original_status.get(package)
-    if not original_record:
-        fail("preserved status backup has no libx11-6 stanza")
-    if original_record.get("Version") != old_version:
-        fail("preserved status backup has unexpected original version")
-    if original_record.get("Installed-Size") != old_installed_size:
-        fail("preserved status backup has unexpected original Installed-Size")
-
-    if md5_backup_hash != expected_old_md5sums_sha256:
-        fail("preserved original md5sums backup hash is unexpected")
-
-    # If the status file is already updated, the verified backups must exist.
-    # If the md5sums update was interrupted, the same backups permit recovery.
-    if current_version == old_version:
-        text = status_path.read_text(errors="strict")
-        chunks = re.split(r"(\n\n+)", text)
-        matches = 0
-
-        for index in range(0, len(chunks), 2):
-            block = chunks[index]
-            fields = parse_fields(block)
-            if fields.get("Package") != package:
-                continue
-
-            matches += 1
-            block, version_count = re.subn(
-                r"(?m)^Version:[^\r\n]*",
-                f"Version: {new_version}",
-                block,
-            )
-            block, size_count = re.subn(
-                r"(?m)^Installed-Size:[^\r\n]*",
-                f"Installed-Size: {new_installed_size}",
-                block,
-            )
-            if version_count != 1 or size_count != 1:
-                fail("cannot uniquely update Version and Installed-Size")
-            chunks[index] = block
-
-        if matches != 1:
-            fail(f"expected one dpkg status stanza; found {matches}")
-
-        atomic_write(status_path, "".join(chunks).encode())
-
-    if current_md5_hash == expected_old_md5sums_sha256:
-        atomic_write(md5_path, md5sums)
-
-    # Verify the resulting dpkg state before allowing the overlay to continue.
-    updated_status = parse_status(status_path)
-    updated_record = updated_status.get(package)
-    if not updated_record:
-        fail("updated dpkg status stanza disappeared")
-    if updated_record.get("Version") != new_version:
-        fail("updated dpkg Version did not persist")
-    if updated_record.get("Installed-Size") != new_installed_size:
-        fail("updated dpkg Installed-Size did not persist")
-    if digest(md5_path.read_bytes()) != expected_new_md5sums_sha256:
-        fail("updated dpkg md5sums file did not persist")
-
-    print(
-        "[mi50-cross] Verified existing libx11-6 payload and reconciled "
-        f"dpkg metadata to {new_version}; runtime binaries unchanged"
-    )
-
-    return {
-        "package": package,
-        "origin": "noble-updates",
-        "version": new_version,
-        "package_archive_sha256": expected_archive_sha256,
-        "verified_payload_paths": len(data_entries),
-        "verified_md5_entries": md5_count,
-        "md5sums_sha256": expected_new_md5sums_sha256,
-        "previous_status_version": old_version,
-        "installed_status_version": new_version,
-        "previous_installed_size": old_installed_size,
-        "installed_size": new_installed_size,
-        "preserved_status_backup": str(status_backup),
-        "preserved_status_sha256": status_backup_hash,
-        "preserved_md5sums_backup": str(md5_backup),
-        "preserved_md5sums_sha256": md5_backup_hash,
-    }
-
-
 ensure_cached_index(
     NOBLE_INDEX,
     UBUNTU_BASE + "dists/noble/main/binary-arm64/Packages.xz",
 )
-ensure_cached_index(
-    NOBLE_UPDATES_INDEX,
-    UBUNTU_BASE + "dists/noble-updates/main/binary-arm64/Packages.xz",
-)
-
 
 ppa_records = parse_index(PPA_INDEX, False)
 noble_records = parse_index(NOBLE_INDEX, True)
-noble_updates_records = parse_index(NOBLE_UPDATES_INDEX, True)
 status_path = sysroot / "var/lib/dpkg/status"
-status = parse_status(status_path)
-
-reconciled_runtime_packages = [
-    reconcile_libx11_runtime_metadata(noble_updates_records, status)
-]
 status = parse_status(status_path)
 
 for package, version in RUNTIME_VERSIONS.items():
@@ -1246,7 +769,6 @@ for package, origin, version, expected_sha, architectures in PACKAGES:
     index_by_origin = {
         "ppa": ppa_records,
         "noble": noble_records,
-        "noble-updates": noble_updates_records,
     }
     index = index_by_origin.get(origin)
     if index is None:
@@ -1660,7 +1182,6 @@ for package, origin, record, expected_sha in resolved:
         base_by_origin = {
             "ppa": PPA_BASE,
             "noble": UBUNTU_BASE,
-            "noble-updates": UBUNTU_BASE,
         }
         base = base_by_origin.get(origin)
         if base is None:
@@ -1717,7 +1238,7 @@ for relative in REQUIRED:
 marker_data = {
     "schema": 1,
     "overlay": "mi50-gl-dev",
-    "runtime_provenance": "ernstp/mesarc noble + Ubuntu Noble Updates X11",
+    "runtime_provenance": "ernstp/mesarc noble + Ubuntu Noble base X11",
     "packages": [
         {"name": name, "origin": origin, "version": record["Version"], "sha256": digest}
         for name, origin, record, digest in resolved
@@ -1726,7 +1247,6 @@ marker_data = {
     "preserved_documentation_conflicts": preserved_documentation_conflicts,
     "replaced_metadata_headers": replaced_metadata_headers,
     "replaced_api_headers": replaced_api_headers,
-    "reconciled_runtime_packages": reconciled_runtime_packages,
 }
 temporary_marker = MARKER.with_suffix(".tmp")
 temporary_marker.write_text(json.dumps(marker_data, indent=2) + "\n")
