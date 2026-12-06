@@ -90,16 +90,16 @@ run_chroot() {
   local root=$1
   shift
   local recovery
-  recovery=$(mktemp -d /mnt/mi50-arm64-chroot.XXXXXX) || die "Could not create temporary chroot mountpoint under /mnt"
+  recovery=$(sudo mktemp -d /mnt/mi50-arm64-chroot.XXXXXX) || die "Could not create temporary chroot mountpoint under /mnt"
 
   (
     cleanup_chroot() {
       local rc=$?
       trap - EXIT
       if mountpoint -q "$recovery"; then
-        sudo umount "$recovery" || rc=$?
+        sudo umount --recursive "$recovery" || rc=$?
       fi
-      rmdir "$recovery" 2>/dev/null || true
+      sudo rmdir "$recovery" 2>/dev/null || true
       exit "$rc"
     }
     trap cleanup_chroot EXIT
@@ -113,16 +113,16 @@ run_chroot() {
 run_noble_debootstrap() {
   local root=$1
   local recovery
-  recovery=$(mktemp -d /mnt/mi50-arm64-debootstrap.XXXXXX) || die "Could not create temporary debootstrap mountpoint under /mnt"
+  recovery=$(sudo mktemp -d /mnt/mi50-arm64-debootstrap.XXXXXX) || die "Could not create temporary debootstrap mountpoint under /mnt"
 
   (
     cleanup_debootstrap() {
       local rc=$?
       trap - EXIT
       if mountpoint -q "$recovery"; then
-        sudo umount "$recovery" || rc=$?
+        sudo umount --recursive "$recovery" || rc=$?
       fi
-      rmdir "$recovery" 2>/dev/null || true
+      sudo rmdir "$recovery" 2>/dev/null || true
       exit "$rc"
     }
     trap cleanup_debootstrap EXIT
@@ -294,8 +294,8 @@ PY_STATUS
     fi
 
     mkdir -p "$sysroot/var/cache/apt/archives"
-    for package in "\${runtime_packages[@]}"; do
-      archive="$deb_cache/\${package}_\${MESA_PPA_VERSION}_arm64.deb"
+    for package in "${runtime_packages[@]}"; do
+      archive="$deb_cache/${package}_${MESA_PPA_VERSION}_arm64.deb"
       [ -s "$archive" ] || die "Verified PPA runtime archive is missing: $archive"
       install -m 0644 "$archive" "$sysroot/var/cache/apt/archives/"
     done
@@ -305,11 +305,11 @@ PY_STATUS
     run_chroot "$sysroot" env DEBIAN_FRONTEND=noninteractive \
       apt-get install -y --no-install-recommends libegl-mesa0 libglx-mesa0
     run_chroot "$sysroot" dpkg -i \
-      /var/cache/apt/archives/libgl1_\${MESA_PPA_VERSION}_arm64.deb \
-      /var/cache/apt/archives/libglx0_\${MESA_PPA_VERSION}_arm64.deb \
-      /var/cache/apt/archives/libopengl0_\${MESA_PPA_VERSION}_arm64.deb \
-      /var/cache/apt/archives/libglvnd0_\${MESA_PPA_VERSION}_arm64.deb \
-      /var/cache/apt/archives/libegl1_\${MESA_PPA_VERSION}_arm64.deb
+      /var/cache/apt/archives/libgl1_${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libglx0_${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libopengl0_${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libglvnd0_${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libegl1_${MESA_PPA_VERSION}_arm64.deb
     run_chroot "$sysroot" apt-get clean
 
     sudo chown -R "$(id -u):$(id -g)" "$sysroot"
@@ -368,7 +368,6 @@ PY_VERIFY
 }
 
 stage_preflight() {
-  [ "$(uname -m)" = x86_64 ] || die "Expected x86_64 host; found $(uname -m)"
   [ "$(uname -m)" = x86_64 ] || die "Expected x86_64 host; found $(uname -m)"
   local cmd
   for cmd in cmake ninja git python3 pkg-config readelf findmnt tar patch sudo mount umount mountpoint; do

@@ -59,6 +59,17 @@ checks = {
             "f4b0c14d107e9aae44330e7960a94bba29148885a5494be477904aebf492b307",
         )
     ),
+    "Mesa runtime archive paths expand shell variables": (
+        'for package in "${runtime_packages[@]}"; do' in SCRIPT
+        and 'archive="$deb_cache/${package}_${MESA_PPA_VERSION}_arm64.deb"' in SCRIPT
+        and '/var/cache/apt/archives/libgl1_${MESA_PPA_VERSION}_arm64.deb' in SCRIPT
+    ),
+    "temporary chroot views work under root-owned /mnt and clean nested mounts": (
+        "sudo mktemp -d /mnt/mi50-arm64-chroot." in SCRIPT
+        and "sudo mktemp -d /mnt/mi50-arm64-debootstrap." in SCRIPT
+        and 'sudo umount --recursive "$recovery"' in SCRIPT
+        and 'sudo rmdir "$recovery"' in SCRIPT
+    ),
     "sysroot includes GCC 13 C++ runtime and ROCR dependencies": (
         "libstdc++-13-dev" in SCRIPT and "libgcc-13-dev" in SCRIPT and "libdrm-dev" in SCRIPT
     ),
