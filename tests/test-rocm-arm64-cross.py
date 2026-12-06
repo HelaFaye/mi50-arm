@@ -66,8 +66,8 @@ checks = {
     ),
     "GL dev overlay fetches missing Noble indexes atomically and validates XZ streams": (
         "def ensure_cached_index(path: Path, url: str)" in SCRIPT
-        and "ensure_cached_index(\\n    NOBLE_INDEX" in SCRIPT
-        and "ensure_cached_index(\\n    NOBLE_UPDATES_INDEX" in SCRIPT
+        and "ensure_cached_index(\n    NOBLE_INDEX" in SCRIPT
+        and "ensure_cached_index(\n    NOBLE_UPDATES_INDEX" in SCRIPT
         and "lzma.open(temporary, \"rt\", errors=\"replace\")" in SCRIPT
         and "os.replace(temporary, path)" in SCRIPT
     ),
