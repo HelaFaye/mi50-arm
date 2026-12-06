@@ -97,7 +97,7 @@ run_chroot() {
     cleanup_chroot() {
       local rc=$?
       trap - EXIT
-      if mountpoint -q "$recovery"; then
+      if sudo mountpoint -q "$recovery"; then
         sudo umount --recursive "$recovery" || rc=$?
       fi
       sudo rmdir "$recovery" 2>/dev/null || true
@@ -121,7 +121,7 @@ run_noble_debootstrap() {
     cleanup_debootstrap() {
       local rc=$?
       trap - EXIT
-      if mountpoint -q "$recovery"; then
+      if sudo mountpoint -q "$recovery"; then
         sudo umount --recursive "$recovery" || rc=$?
       fi
       sudo rmdir "$recovery" 2>/dev/null || true

@@ -73,6 +73,7 @@ checks = {
     "temporary chroot views work under root-owned /mnt and clean nested mounts": (
         "sudo mktemp -d /mnt/mi50-arm64-chroot." in SCRIPT
         and "sudo mktemp -d /mnt/mi50-arm64-debootstrap." in SCRIPT
+        and 'sudo mountpoint -q "$recovery"' in SCRIPT
         and 'sudo umount --recursive "$recovery"' in SCRIPT
         and 'sudo rmdir "$recovery"' in SCRIPT
         and "shellcheck disable=SC2317,SC2329" in SCRIPT
