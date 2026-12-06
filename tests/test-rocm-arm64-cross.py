@@ -167,12 +167,23 @@ checks = {
     "target and host HIPCC frontends are built separately": (
         '"$BLD/hipcc"' in SCRIPT
         and 'CMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake"' in SCRIPT
-        and '"$BLD/host-hipcc"' in SCRIPT
-        and 'CMAKE_C_COMPILER="$HOST_LLVM/bin/clang"' in SCRIPT
-        and 'CMAKE_CXX_COMPILER="$HOST_LLVM/bin/clang++"' in SCRIPT
+        and 'host_hipcc_build="$BLD/host-hipcc-system-clang"' in SCRIPT
+        and 'host_clang=$(command -v clang)' in SCRIPT
+        and 'host_clangxx=$(command -v clang++)' in SCRIPT
+        and 'CMAKE_C_COMPILER="$host_clang"' in SCRIPT
+        and 'CMAKE_CXX_COMPILER="$host_clangxx"' in SCRIPT
         and 'CMAKE_INSTALL_PREFIX="$HOST_ROCM"' in SCRIPT
+        and 'HIP_CLANG_PATH="$HOST_LLVM/bin"' in SCRIPT
         and '[ -x "$HOST_ROCM/bin/hipcc" ]' in SCRIPT
         and "Machine:.*X86-64" in SCRIPT
+    ),
+    "host-native HIPCC probes system Clang against the host regex headers": (
+        "host-hipcc-libstdcxx-probe.cpp" in SCRIPT
+        and "#include <regex>" in SCRIPT
+        and "std::regex_match(value, std::regex" in SCRIPT
+        and '"$host_clangxx" -std=c++17 -fsyntax-only' in SCRIPT
+        and "cannot parse the host libstdc++ regex headers" in SCRIPT
+        and "host-hipcc-system-clang" in SCRIPT
     ),
     "HIP smoke uses host HIPCC with target runtime paths and AArch64 compiler flags": (
         '"$HOST_ROCM/bin/hipcc" --offload-arch=gfx906' in SCRIPT
