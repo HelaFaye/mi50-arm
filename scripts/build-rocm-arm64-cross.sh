@@ -93,6 +93,7 @@ run_chroot() {
   recovery=$(sudo mktemp -d /mnt/mi50-arm64-chroot.XXXXXX) || die "Could not create temporary chroot mountpoint under /mnt"
 
   (
+    # shellcheck disable=SC2317,SC2329 # Invoked indirectly by the EXIT trap below.
     cleanup_chroot() {
       local rc=$?
       trap - EXIT
@@ -116,6 +117,7 @@ run_noble_debootstrap() {
   recovery=$(sudo mktemp -d /mnt/mi50-arm64-debootstrap.XXXXXX) || die "Could not create temporary debootstrap mountpoint under /mnt"
 
   (
+    # shellcheck disable=SC2317,SC2329 # Invoked indirectly by the EXIT trap below.
     cleanup_debootstrap() {
       local rc=$?
       trap - EXIT

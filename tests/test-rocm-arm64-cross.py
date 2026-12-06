@@ -75,6 +75,7 @@ checks = {
         and "sudo mktemp -d /mnt/mi50-arm64-debootstrap." in SCRIPT
         and 'sudo umount --recursive "$recovery"' in SCRIPT
         and 'sudo rmdir "$recovery"' in SCRIPT
+        and "shellcheck disable=SC2317,SC2329" in SCRIPT
     ),
     "sysroot includes GCC 13 C++ runtime and ROCR dependencies": (
         "libstdc++-13-dev" in SCRIPT and "libgcc-13-dev" in SCRIPT and "libdrm-dev" in SCRIPT
