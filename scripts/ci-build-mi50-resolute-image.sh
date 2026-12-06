@@ -121,7 +121,7 @@ update_armbian_checkout() {
   fi
 
   local index_path
-  index_path=$(git -C "$path" rev-parse --git-path index)
+  index_path=$(git -C "$path" rev-parse --path-format=absolute --git-path index)
   if [ ! -s "$index_path" ]; then
     # A previous invocation may have stopped after "git clone --no-checkout".
     # That state has no index and no populated work tree; ordinary diff checks

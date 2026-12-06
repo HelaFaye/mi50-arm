@@ -87,11 +87,16 @@ for token in (
     ".mi50-ci-prefix-manifest",
     "PREFIX_INPUTS_SHA",
     "Recognized an interrupted --no-checkout clone",
-    "rev-parse --git-path index",
+    "Armbian checkout index path is absolute for both main and clean checkouts",
+    "rev-parse --path-format=absolute --git-path index",
     "worktree_entry=$(find",
 ):
     if token not in builder:
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
+
+
+if 'index_path=$(git -C "$path" rev-parse --path-format=absolute --git-path index)' not in builder:
+    raise SystemExit("Armbian checkout helper must resolve each Git index to an absolute path")
 
 if 'GIT_BRANCH="detached-${GIT_SHA:0:12}"' not in local_runner:
     raise SystemExit("Local image runner must support a clean detached submodule pin.")
