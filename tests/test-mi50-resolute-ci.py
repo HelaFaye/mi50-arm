@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
     fixture.parent.mkdir(parents=True)
     fixture_lines = ["# fixture"] * 29 + [
         '\tdeclare -A -g ARMBIAN_MOUNTPOINTS_DESC_DICT=(',
-        '\t\t[".tmp"]="docker_kind_linux=anonymous docker_kind_darwin=anonymous" # tmpfs, discard, anonymous; whatever you wanna call  it. It just needs to be 100% local to the container, and there's very little value in being able to look at it from the host.',
+        "\t\t[\".tmp\"]=\"docker_kind_linux=anonymous docker_kind_darwin=anonymous\" # tmpfs, discard, anonymous; whatever you wanna call  it. It just needs to be 100% local to the container, and there's very little value in being able to look at it from the host.",
     ]
     fixture.write_text("\n".join(fixture_lines) + "\n")
     subprocess.run(["git", "-C", tmp, "init", "-q"], check=True)
