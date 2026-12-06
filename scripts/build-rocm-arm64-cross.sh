@@ -1675,17 +1675,33 @@ stage_hipcc() {
   # Build a second, host-native HIPCC frontend. It uses host Clang to drive
   # AArch64 compilation later; never try to execute TARGET_ROCM/bin/hipcc on
   # this x86_64 builder.
+  local host_clang host_clangxx host_hipcc_build
+  host_clang=$(command -v clang) || die "Missing host Clang for native HIPCC frontend"
+  host_clangxx=$(command -v clang++) || die "Missing host Clang++ for native HIPCC frontend"
+  host_hipcc_build="$BLD/host-hipcc-system-clang"
+
+  log "Checking host Clang/libstdc++ compatibility for native HIPCC frontend"
+  printf '%s\\n' '#include <cstdint>' '#include <regex>' '#include <string>' \
+    'int main() { std::string value = "gfx906"; return std::regex_match(value, std::regex("[a-z0-9]+")) ? 0 : 1; }' \
+    | "$host_clangxx" -std=c++17 -x c++ -fsyntax-only - \
+    || die "System host Clang cannot parse the host libstdc++ regex headers"
+
+  # The host-native driver is a small executable; compile it with the system
+  # host Clang instead of ROCm 6.3.3's bundled LLVM 18 Clang. On hosts with
+  # GCC 16 libstdc++ headers, LLVM 18 hits an upstream __normal_iterator /
+  # <regex> parsing failure. The resulting driver still invokes the separately
+  # built HOST_LLVM Clang for actual AArch64 HIP compilation at runtime.
   log "Building host-runnable HIPCC frontend into $HOST_ROCM"
-  cmake -S "$SRC/llvm-project/amd/hipcc" -B "$BLD/host-hipcc" -G Ninja \
+  cmake -S "$SRC/llvm-project/amd/hipcc" -B "$host_hipcc_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_C_COMPILER="$HOST_LLVM/bin/clang" \
-    -DCMAKE_CXX_COMPILER="$HOST_LLVM/bin/clang++" \
+    -DCMAKE_C_COMPILER="$host_clang" \
+    -DCMAKE_CXX_COMPILER="$host_clangxx" \
     -DCMAKE_CXX_FLAGS="-include cstdint" \
     -DCMAKE_INSTALL_PREFIX="$HOST_ROCM" \
     -DCMAKE_INSTALL_RPATH="$HOST_ROCM/lib" \
     -DROCM_DIR="$HOST_ROCM/share/rocm/cmake"
-  cmake --build "$BLD/host-hipcc" --parallel "$JOBS"
-  cmake --install "$BLD/host-hipcc"
+  cmake --build "$host_hipcc_build" --parallel "$JOBS"
+  cmake --install "$host_hipcc_build"
   [ -x "$HOST_ROCM/bin/hipcc" ] || die "Host-native HIPCC driver was not installed"
   readelf -h "$HOST_ROCM/bin/hipcc" | grep -q 'Machine:.*X86-64' \
     || die "Host HIPCC driver is not an x86_64 executable: $HOST_ROCM/bin/hipcc"
