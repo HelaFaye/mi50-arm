@@ -185,6 +185,16 @@ checks = {
         and "cannot parse the host libstdc++ regex headers" in SCRIPT
         and "host-hipcc-system-clang" in SCRIPT
     ),
+    "HIP device compilation suppresses glibc SVE-only declarations through a build overlay": (
+        "def prepare_hip_glibc_compat_overlay()" in SCRIPT
+        and 'usr/include/aarch64-linux-gnu/bits/math-vector.h' in SCRIPT
+        and '&& !defined(__HIP_DEVICE_COMPILE__)' in SCRIPT
+        and 'source_header = Path(sys.argv[1])' in SCRIPT
+        and 'overlay_header.write_text(updated)' in SCRIPT
+        and 'source_header.write_text' not in SCRIPT
+        and 'prepare_hip_glibc_compat_overlay "$hip_glibc_include_overlay"' in SCRIPT
+        and '-I$hip_glibc_include_overlay' in SCRIPT
+    ),
     "HIP smoke uses host HIPCC with target runtime paths and AArch64 compiler flags": (
         '"$HOST_ROCM/bin/hipcc" --offload-arch=gfx906' in SCRIPT
         and '"$TARGET_ROCM/bin/hipcc"' not in SCRIPT
