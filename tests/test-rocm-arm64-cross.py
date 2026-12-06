@@ -47,7 +47,7 @@ checks = {
     "Mesa PPA runtime bootstrap uses the immutable reviewed revision": (
         'MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"' in SCRIPT
         and 'install_pinned_ppa_runtime "$SYSROOT" "$DOWNLOADS/noble-arm64-debs"' in SCRIPT
-        and "Packages.gz" in SCRIPT
+        and "PPA-Packages" in SCRIPT
         and "ppa.launchpadcontent.net_ernstp_mesarc_ubuntu_dists_noble_main_binary-arm64_Packages" in SCRIPT
     ),
     "all five Mesa GLVND runtime archives have committed SHA256 pins": all(
