@@ -95,6 +95,33 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
+        added_lines = [
+            line[1:]
+            for line in patch_lines
+            if line.startswith("+") and not line.startswith("+++")
+        ]
+        assignment_lines = [
+            line
+            for line in armbian_source.splitlines(keepends=True)
+            if old_mount in line
+        ]
+        zero_context_check = None
+        if len(added_lines) == 1 and len(assignment_lines) == 1:
+            zero_patch = Path(tmp) / "zero-context.patch"
+            zero_patch.write_text(
+                "diff --git a/lib/functions/host/mountpoints.sh b/lib/functions/host/mountpoints.sh\\n"
+                "--- a/lib/functions/host/mountpoints.sh\\n"
+                "+++ b/lib/functions/host/mountpoints.sh\\n"
+                "@@ -31 +31 @@\\n"
+                + "-" + assignment_lines[0]
+                + "+" + added_lines[0]
+            )
+            zero_context_check = subprocess.run(
+                ["git", "-C", tmp, "apply", "--unidiff-zero", "--check", str(zero_patch)],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
         raise SystemExit(
             "Armbian .tmp compatibility patch failed git apply --check against "
             f"the exact pinned upstream source ({armbian_ref}): {checked.stdout}"
@@ -104,6 +131,12 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
             + f"\\nPatch removed lines (repr): {removed_lines!r}"
             + f"\\nRaw patch CR bytes: {raw_patch.count(bytes([13]))}; LF bytes: {raw_patch.count(bytes([10]))}"
             + f"\\nNormalized patch check rc={normalized_check.returncode}: {normalized_check.stdout}"
+            + f"\\nAssignment lines matched={len(assignment_lines)}; added patch lines={len(added_lines)}"
+            + (
+                f"\\nZero-context check rc={zero_context_check.returncode}: {zero_context_check.stdout}"
+                if zero_context_check is not None
+                else "\\nZero-context check was not generated because the match was not unique"
+            )
         )
     applied = subprocess.run(
         ["git", "-C", tmp, "apply", str(ARMBIAN_TMP_PATCH)],
