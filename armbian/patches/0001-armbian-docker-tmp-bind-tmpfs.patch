@@ -1,7 +1,7 @@
 diff --git a/lib/functions/host/mountpoints.sh b/lib/functions/host/mountpoints.sh
 --- a/lib/functions/host/mountpoints.sh
 +++ b/lib/functions/host/mountpoints.sh
-@@ -30,2 +30,2 @@ function prepare_armbian_mountpoints_description_dict() {
+@@ -30 +30 @@ function prepare_armbian_mountpoints_description_dict() {
  	declare -A -g ARMBIAN_MOUNTPOINTS_DESC_DICT=(
 -		[".tmp"]="docker_kind_linux=anonymous docker_kind_darwin=anonymous" # tmpfs, discard, anonymous; whatever you wanna call  it. It just needs to be 100% local to the container, and there's very little value in being able to look at it from the host.
 +		[".tmp"]="docker_kind_linux=bind docker_kind_darwin=anonymous" # temporary build workspace; Linux binds a host-managed tmpfs, Darwin uses an anonymous volume.
