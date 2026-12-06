@@ -158,7 +158,7 @@ cleanup_image_tmp_mount() {
       if sudo -n umount "$IMAGE_TMP_PATH"; then
         IMAGE_TMPFS_MOUNTED=0
       else
-        printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\\n' "$IMAGE_TMP_PATH" >&2
+        printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\n' "$IMAGE_TMP_PATH" >&2
         cleanup_status=1
       fi
     else
@@ -170,11 +170,11 @@ cleanup_image_tmp_mount() {
       if git -C "$CLEAN" apply --reverse "$IMAGE_TMP_PATCH"; then
         IMAGE_TMP_PATCH_APPLIED=0
       else
-        printf '[mi50-ci] WARNING: Could not reverse the isolated Armbian .tmp mount patch.\\n' >&2
+        printf '[mi50-ci] WARNING: Could not reverse the isolated Armbian .tmp mount patch.\n' >&2
         cleanup_status=1
       fi
     else
-      printf '[mi50-ci] WARNING: Armbian mountpoint source no longer matches the applied compatibility patch; leaving it for inspection.\\n' >&2
+      printf '[mi50-ci] WARNING: Armbian mountpoint source no longer matches the applied compatibility patch; leaving it for inspection.\n' >&2
       cleanup_status=1
     fi
   fi
@@ -189,7 +189,7 @@ if [ "$MODE" = image ]; then
   git -C "$CLEAN" apply --check "$IMAGE_TMP_PATCH" || fail "Armbian .tmp patch does not apply cleanly to selected ref $ARMBIAN_REF."
   git -C "$CLEAN" apply "$IMAGE_TMP_PATCH"
   IMAGE_TMP_PATCH_APPLIED=1
-  trap 'cleanup_image_tmp_mount || printf "[mi50-ci] WARNING: image workspace cleanup was incomplete.\\n" >&2' EXIT
+  trap 'cleanup_image_tmp_mount || printf "[mi50-ci] WARNING: image workspace cleanup was incomplete.\n" >&2' EXIT
 fi
 
 if [ "$MODE" = rocm ]; then
@@ -306,6 +306,9 @@ grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$BUILD_
   || fail 'Latest Armbian build log does not show the MI50 GTT patch'
 grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
+grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \
+  | grep -Fq "/armbian/.tmp ('main temporary dir')" \
+  || fail 'Armbian build log does not show the .tmp mount-option check passing inside Docker'
 
 log "Running read-only image audit: $IMAGE"
 bash "$REPO_ROOT/scripts/verify-mi50-resolute-image.sh" "$IMAGE"

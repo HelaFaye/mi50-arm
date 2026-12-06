@@ -42,13 +42,28 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
         '\t\t[".tmp"]="docker_kind_linux=anonymous docker_kind_darwin=anonymous" # tmpfs, discard, anonymous; whatever you wanna call  it. It just needs to be 100% local to the container, and there's very little value in being able to look at it from the host.',
     ]
     fixture.write_text("\n".join(fixture_lines) + "\n")
+    subprocess.run(["git", "-C", tmp, "init", "-q"], check=True)
+    checked = subprocess.run(
+        ["git", "-C", tmp, "apply", "--check", "-"],
+        input=armbian_tmp_patch, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    if checked.returncode:
+        raise SystemExit("Armbian .tmp compatibility patch failed git apply --check: " + checked.stdout)
     applied = subprocess.run(
-        ["patch", "-p1", "-d", tmp],
+        ["git", "-C", tmp, "apply", "-"],
         input=armbian_tmp_patch, text=True,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
     if applied.returncode:
-        raise SystemExit("Armbian .tmp compatibility patch failed its fixture: " + applied.stdout)
+        raise SystemExit("Armbian .tmp compatibility patch failed git apply: " + applied.stdout)
+    reversed_check = subprocess.run(
+        ["git", "-C", tmp, "apply", "--reverse", "--check", "-"],
+        input=armbian_tmp_patch, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    if reversed_check.returncode:
+        raise SystemExit("Armbian .tmp compatibility patch did not reverse cleanly: " + reversed_check.stdout)
     if new_mount not in fixture.read_text():
         raise SystemExit("Armbian .tmp compatibility patch did not install the bind mount")
 
@@ -124,6 +139,8 @@ for token in (
     'cleanup_image_tmp_mount',
     'sudo -n umount "$IMAGE_TMP_PATH"',
     'armbian_tmp_mount_patch_sha256',
+    'Checked directory OK for mount options',
+    "/armbian/.tmp ('main temporary dir')",
 ):
     if token not in builder:
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
