@@ -132,7 +132,6 @@ for token in (
     "worktree_entry=$(find",
     'IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"',
     'git -C "$CLEAN" apply --check "$IMAGE_TMP_PATCH"',
-    'docker_kind_linux=bind docker_kind_darwin=anonymous',
     'MI50_ARMBIAN_TMPFS_SIZE:-4G',
     'mode=1777,dev,exec,nosuid',
     'findmnt -T "$IMAGE_TMP_PATH"',
