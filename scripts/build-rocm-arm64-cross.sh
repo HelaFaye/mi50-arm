@@ -1976,6 +1976,41 @@ print(f'ELF verification passed: {len(candidates)} installed ELF object(s); {len
 PY
 }
 
+prepare_hip_glibc_compat_overlay() {
+  local overlay_root=$1
+  local source_header="$SYSROOT/usr/include/aarch64-linux-gnu/bits/math-vector.h"
+  [ -f "$source_header" ] || die "Missing Noble AArch64 glibc math-vector header: $source_header"
+
+  python3 - "$source_header" "$overlay_root/bits/math-vector.h" <<'PY_HIP_GLIBC'
+from pathlib import Path
+import re
+import sys
+
+source_header = Path(sys.argv[1])
+overlay_header = Path(sys.argv[2])
+content = source_header.read_text()
+pattern = re.compile(
+    r"(?m)^(?P<indent>[ \t]*)#if __GNUC_PREREQ\(10, 0\) \|\| __glibc_clang_prereq\(11, 0\)$"
+)
+replacement = (
+    r"\g<indent>#if (__GNUC_PREREQ(10, 0) || __glibc_clang_prereq(11, 0))"
+    + " \\" + "\n"
+    + r"\g<indent>  && !defined(__HIP_DEVICE_COMPILE__)"
+)
+updated, count = pattern.subn(replacement, content)
+if count != 1:
+    raise SystemExit(
+        "Expected exactly one AArch64 glibc SVE declaration guard; "
+        f"found {count} in {source_header}"
+    )
+if "__HIP_DEVICE_COMPILE__" not in updated:
+    raise SystemExit("HIP device guard was not added to the overlay header")
+overlay_header.parent.mkdir(parents=True, exist_ok=True)
+overlay_header.write_text(updated)
+print(f"Prepared HIP-only glibc math-vector overlay: {overlay_header}")
+PY_HIP_GLIBC
+}
+
 stage_verify() {
   log "Verifying ARM64 ELF, dependency closure, Noble ABI ceilings and QEMU startup"
   [ -x "$TARGET_ROCM/bin/rocminfo" ] || die "Missing $TARGET_ROCM/bin/rocminfo"
@@ -1986,6 +2021,7 @@ stage_verify() {
   # selects the target headers/runtime while HIP_CLANG_PATH selects the
   # host-runnable Clang binaries; the resulting program is AArch64.
   local smoke_dir="$BLD/verify-hip-smoke" smoke_bin gcc_dir rpath_link
+  local hip_glibc_include_overlay="$BLD/verify-hip-glibc-include"
   smoke_bin="$smoke_dir/hip-smoke"
   gcc_dir="$SYSROOT/usr/lib/gcc/aarch64-linux-gnu/13"
   rpath_link="$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
@@ -1994,6 +2030,7 @@ stage_verify() {
   [ -f "$TARGET_ROCM/include/hip/hip_runtime.h" ] || die "Missing target HIP headers"
   [ -e "$TARGET_ROCM/lib/libamdhip64.so" ] || die "Missing target HIP runtime library"
   [ -d "$gcc_dir" ] || die "Missing target GCC runtime directory: $gcc_dir"
+  prepare_hip_glibc_compat_overlay "$hip_glibc_include_overlay"
   mkdir -p "$smoke_dir"
   log "Cross-compiling and linking HIP smoke source with host HIPCC (execution remains hardware-only)"
   HIP_PLATFORM=amd \
@@ -2003,7 +2040,7 @@ stage_verify() {
   HIP_CLANG_PATH="$HOST_LLVM/bin" \
   HIP_LIB_PATH="$TARGET_ROCM/lib" \
   DEVICE_LIB_PATH="$TARGET_ROCM/amdgcn/bitcode" \
-  HIPCC_COMPILE_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -I$TARGET_ROCM/include" \
+  HIPCC_COMPILE_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -I$hip_glibc_include_overlay -I$TARGET_ROCM/include" \
   HIPCC_LINK_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -fuse-ld=lld -Wl,-rpath,/opt/rocm/lib -Wl,-rpath-link,$rpath_link" \
     "$HOST_ROCM/bin/hipcc" --offload-arch=gfx906 \
       "$REPO_ROOT/tests/hip-smoke.hip" -o "$smoke_bin"
