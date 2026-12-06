@@ -186,7 +186,7 @@ checks = {
         and "host-hipcc-system-clang" in SCRIPT
     ),
     "HIP device compilation suppresses glibc SVE-only declarations through a build overlay": (
-        "def prepare_hip_glibc_compat_overlay()" in SCRIPT
+        "prepare_hip_glibc_compat_overlay() {" in SCRIPT
         and 'usr/include/aarch64-linux-gnu/bits/math-vector.h' in SCRIPT
         and '&& !defined(__HIP_DEVICE_COMPILE__)' in SCRIPT
         and 'source_header = Path(sys.argv[1])' in SCRIPT
