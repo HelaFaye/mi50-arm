@@ -125,7 +125,7 @@ Its final verification builds a separate host-native HIPCC frontend under
 host-runnable Clang, while `HIP_PATH`, `HIP_ROCCLR_HOME`, `HIP_LIB_PATH`,
 and `DEVICE_LIB_PATH` point at the AArch64 target ROCm prefix. Explicit
 AArch64 target, sysroot, GCC runtime, ROCm/HIP installation paths, target HIP headers, linker, rpath, and rpath-link flags are
-passed to compile and link `tests/hip-smoke.hip` for gfx906. The resulting
+passed to compile and link `tests/hip-smoke.hip` for gfx906. A build-only include overlay guards glibc's AArch64 SVE vector declarations with `!defined(__HIP_DEVICE_COMPILE__)`, avoiding host SVE type declarations during the AMDGPU device pass while leaving the sysroot and final image headers untouched. The resulting
 binary is checked as AArch64 and its dependencies are validated against the
 Noble sysroot/target prefix. The AArch64 target `hipcc` is never executed on
 the x86_64 builder. The smoke executable is not run by the cross-build;
