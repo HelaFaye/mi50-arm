@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
         )
         added_lines = [
             line[1:]
-            for line in patch_lines
+            for line in ARMBIAN_TMP_PATCH.read_text().splitlines(keepends=True)
             if line.startswith("+") and not line.startswith("+++")
         ]
         assignment_lines = [
