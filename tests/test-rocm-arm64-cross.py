@@ -37,6 +37,28 @@ checks = {
     "sysroot permissions normalized before absolute symlinks": (
         'chmod -R u+rwX "$staging"' in SCRIPT and "normalize_sysroot_symlinks \"$staging\"" in SCRIPT
     ),
+    "debootstrap and ARM64 chroots use temporary dev+exec bind views": (
+        "run_chroot()" in SCRIPT
+        and "run_noble_debootstrap()" in SCRIPT
+        and "mount -o remount,bind,dev,exec" in SCRIPT
+        and 'run_noble_debootstrap "$staging"' in SCRIPT
+        and 'sudo chroot "$staging"' not in SCRIPT
+    ),
+    "Mesa PPA runtime bootstrap uses the immutable reviewed revision": (
+        'MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"' in SCRIPT
+        and 'install_pinned_ppa_runtime "$SYSROOT" "$DOWNLOADS/noble-arm64-debs"' in SCRIPT
+        and "Packages.gz" in SCRIPT
+        and "ppa.launchpadcontent.net_ernstp_mesarc_ubuntu_dists_noble_main_binary-arm64_Packages" in SCRIPT
+    ),
+    "all five Mesa GLVND runtime archives have committed SHA256 pins": all(
+        digest in SCRIPT for digest in (
+            "4e03d08e2c07ad3677928d44cc0a5c2c61f142d9287078186e3309fd4ce1a2de",
+            "61bc2239f49ac722bd515dc5a78681bc15370e8d438eef0bbf93e362a3bc7d96",
+            "80dee6c8fc15e6ee335521f14c60129dd8b0a5b218f7518b9ec5d0a8aa5a263f",
+            "ed71f15f18535aaf4c21cee61496145924230c5488237d295ee4f8a769f94516",
+            "f4b0c14d107e9aae44330e7960a94bba29148885a5494be477904aebf492b307",
+        )
+    ),
     "sysroot includes GCC 13 C++ runtime and ROCR dependencies": (
         "libstdc++-13-dev" in SCRIPT and "libgcc-13-dev" in SCRIPT and "libdrm-dev" in SCRIPT
     ),

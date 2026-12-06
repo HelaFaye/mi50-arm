@@ -8,6 +8,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 ROCM_VER=${ROCM_VER:-6.3.3}
 TAG="rocm-$ROCM_VER"
+MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"
 WORK_ROOT=${WORK_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/mi50-arm64-cross}
 CROSS_COMPILER=${CROSS_COMPILER:-clang} # clang | gcc
 JOBS=${JOBS:-$(nproc)}
@@ -85,10 +86,292 @@ find_qemu() {
   command -v qemu-aarch64-static 2>/dev/null || command -v qemu-aarch64 2>/dev/null || return 1
 }
 
+run_chroot() {
+  local root=$1
+  shift
+  local recovery
+  recovery=$(mktemp -d /mnt/mi50-arm64-chroot.XXXXXX) || die "Could not create temporary chroot mountpoint under /mnt"
+
+  (
+    cleanup_chroot() {
+      local rc=$?
+      trap - EXIT
+      if mountpoint -q "$recovery"; then
+        sudo umount "$recovery" || rc=$?
+      fi
+      rmdir "$recovery" 2>/dev/null || true
+      exit "$rc"
+    }
+    trap cleanup_chroot EXIT
+
+    sudo mount --bind "$root" "$recovery"
+    sudo mount -o remount,bind,dev,exec "$recovery"
+    sudo chroot "$recovery" "$@"
+  )
+}
+
+run_noble_debootstrap() {
+  local root=$1
+  local recovery
+  recovery=$(mktemp -d /mnt/mi50-arm64-debootstrap.XXXXXX) || die "Could not create temporary debootstrap mountpoint under /mnt"
+
+  (
+    cleanup_debootstrap() {
+      local rc=$?
+      trap - EXIT
+      if mountpoint -q "$recovery"; then
+        sudo umount "$recovery" || rc=$?
+      fi
+      rmdir "$recovery" 2>/dev/null || true
+      exit "$rc"
+    }
+    trap cleanup_debootstrap EXIT
+
+    sudo mount --bind "$root" "$recovery"
+    sudo mount -o remount,bind,dev,exec "$recovery"
+    sudo debootstrap --arch=arm64 --foreign --variant=minbase --components=main,universe \
+      noble "$recovery" http://ports.ubuntu.com/ubuntu-ports
+  )
+}
+
+install_pinned_ppa_runtime() {
+  local sysroot=$1
+  local deb_cache=$2
+  local runtime_packages=(libgl1 libglx0 libopengl0 libglvnd0 libegl1)
+  local package archive
+  mkdir -p "$deb_cache"
+
+  python3 - "$sysroot" "$deb_cache" "$MESA_PPA_VERSION" <<'PY_MESA'
+import gzip
+import hashlib
+import os
+from pathlib import Path, PurePosixPath
+import urllib.request
+import sys
+
+cache = Path(sys.argv[2]).absolute()
+version = sys.argv[3]
+base = "https://ppa.launchpadcontent.net/ernstp/mesarc/ubuntu/"
+index_url = base + "dists/noble/main/binary-arm64/Packages.gz"
+expected_sha256 = {
+    "libgl1": "4e03d08e2c07ad3677928d44cc0a5c2c61f142d9287078186e3309fd4ce1a2de",
+    "libglx0": "61bc2239f49ac722bd515dc5a78681bc15370e8d438eef0bbf93e362a3bc7d96",
+    "libopengl0": "80dee6c8fc15e6ee335521f14c60129dd8b0a5b218f7518b9ec5d0a8aa5a263f",
+    "libglvnd0": "ed71f15f18535aaf4c21cee61496145924230c5488237d295ee4f8a769f94516",
+    "libegl1": "f4b0c14d107e9aae44330e7960a94bba29148885a5494be477904aebf492b307",
+}
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def parse_fields(paragraph):
+    fields = {}
+    current = None
+    for line in paragraph.splitlines():
+        if line.startswith((" ", "\t")) and current:
+            fields[current] += " " + line.strip()
+        elif ": " in line:
+            current, value = line.split(": ", 1)
+            fields[current] = value
+    return fields
+
+request = urllib.request.Request(
+    index_url, headers={"User-Agent": "mi50-arm64-cross/1"}
+)
+with urllib.request.urlopen(request, timeout=60) as response:
+    raw = gzip.decompress(response.read()).decode("utf-8", "replace")
+
+records = {}
+for paragraph in raw.split("\n\n"):
+    record = parse_fields(paragraph)
+    package = record.get("Package")
+    if package in expected_sha256:
+        records[package] = record
+
+missing = sorted(set(expected_sha256) - set(records))
+if missing:
+    raise SystemExit(f"Mesa PPA index is missing runtime packages: {missing}")
+
+for package, expected_sha in expected_sha256.items():
+    record = records[package]
+    if record.get("Version") != version:
+        raise SystemExit(
+            f"PPA version mismatch for {package}: expected {version}, "
+            f"found {record.get('Version')}"
+        )
+    if record.get("Architecture") != "arm64":
+        raise SystemExit(
+            f"PPA architecture mismatch for {package}: "
+            f"{record.get('Architecture')}"
+        )
+    if record.get("SHA256") != expected_sha:
+        raise SystemExit(f"PPA index SHA256 mismatch for {package}")
+
+    relative = PurePosixPath(record.get("Filename", ""))
+    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+        raise SystemExit(f"Unsafe PPA package path for {package}: {relative}")
+    filename = relative.name
+    expected_filename = f"{package}_{version}_arm64.deb"
+    if filename != expected_filename:
+        raise SystemExit(
+            f"Unexpected PPA filename for {package}: {filename}"
+        )
+
+    deb = cache / filename
+    if not deb.is_file() or sha256(deb) != expected_sha:
+        temporary = deb.with_name(deb.name + f".{os.getpid()}.part")
+        if temporary.exists():
+            temporary.unlink()
+        request = urllib.request.Request(
+            base + relative.as_posix(),
+            headers={"User-Agent": "mi50-arm64-cross/1"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                with temporary.open("xb") as output:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+            actual = sha256(temporary)
+            if actual != expected_sha:
+                raise SystemExit(
+                    f"PPA archive SHA256 mismatch for {package}: "
+                    f"expected {expected_sha}, got {actual}"
+                )
+            os.replace(temporary, deb)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+
+    if sha256(deb) != expected_sha:
+        raise SystemExit(f"Cached PPA archive SHA256 mismatch for {package}")
+    print(f"[mi50-cross] Verified pinned Mesa runtime {package} {version} ({expected_sha})")
+
+(cache / "PPA-Packages").write_text(raw)
+PY_MESA
+
+  local need_install
+  need_install=$(python3 - "$sysroot" "$MESA_PPA_VERSION" <<'PY_STATUS'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+version = sys.argv[2]
+wanted = {"libgl1", "libglx0", "libopengl0", "libglvnd0", "libegl1"}
+status_path = root / "var/lib/dpkg/status"
+installed = {}
+
+if status_path.is_file():
+    for paragraph in status_path.read_text(errors="replace").split("\n\n"):
+        fields = {}
+        for line in paragraph.splitlines():
+            if ": " in line and not line.startswith((" ", "\t")):
+                key, value = line.split(": ", 1)
+                fields[key] = value
+        package = fields.get("Package")
+        if package in wanted:
+            installed[package] = fields
+
+complete = all(
+    installed.get(package, {}).get("Version") == version
+    and installed.get(package, {}).get("Status") == "install ok installed"
+    for package in wanted
+)
+print("0" if complete else "1")
+PY_STATUS
+  )
+
+  if [ "$need_install" = 1 ]; then
+    if [ ! -x "$sysroot/usr/bin/qemu-aarch64-static" ] && command -v qemu-aarch64-static >/dev/null 2>&1; then
+      install -D -m 0755 "$(command -v qemu-aarch64-static)" \
+        "$sysroot/usr/bin/qemu-aarch64-static"
+    fi
+
+    mkdir -p "$sysroot/var/cache/apt/archives"
+    for package in "\${runtime_packages[@]}"; do
+      archive="$deb_cache/\${package}_\${MESA_PPA_VERSION}_arm64.deb"
+      [ -s "$archive" ] || die "Verified PPA runtime archive is missing: $archive"
+      install -m 0644 "$archive" "$sysroot/var/cache/apt/archives/"
+    done
+
+    log "Installing Ubuntu Mesa runtime dependencies and pinned GLVND PPA packages"
+    run_chroot "$sysroot" env DEBIAN_FRONTEND=noninteractive apt-get update
+    run_chroot "$sysroot" env DEBIAN_FRONTEND=noninteractive \
+      apt-get install -y --no-install-recommends libegl-mesa0 libglx-mesa0
+    run_chroot "$sysroot" dpkg -i \
+      /var/cache/apt/archives/libgl1_\${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libglx0_\${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libopengl0_\${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libglvnd0_\${MESA_PPA_VERSION}_arm64.deb \
+      /var/cache/apt/archives/libegl1_\${MESA_PPA_VERSION}_arm64.deb
+    run_chroot "$sysroot" apt-get clean
+
+    sudo chown -R "$(id -u):$(id -g)" "$sysroot"
+    chmod -R u+rwX "$sysroot"
+  fi
+
+  python3 - "$sysroot" "$deb_cache/PPA-Packages" <<'PY_INDEX'
+import os
+from pathlib import Path
+import shutil
+import sys
+
+sysroot = Path(sys.argv[1])
+source = Path(sys.argv[2])
+target = (
+    sysroot / "var/lib/apt/lists/"
+    "ppa.launchpadcontent.net_ernstp_mesarc_ubuntu_dists_noble_main_binary-arm64_Packages"
+)
+if target.is_symlink():
+    raise SystemExit(f"Refusing PPA package index symlink: {target}")
+target.parent.mkdir(parents=True, exist_ok=True)
+temporary = target.with_name(target.name + f".{os.getpid()}.tmp")
+shutil.copyfile(source, temporary)
+os.replace(temporary, target)
+PY_INDEX
+
+  python3 - "$sysroot" "$MESA_PPA_VERSION" <<'PY_VERIFY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+version = sys.argv[2]
+wanted = {"libgl1", "libglx0", "libopengl0", "libglvnd0", "libegl1"}
+status_path = root / "var/lib/dpkg/status"
+installed = {}
+
+for paragraph in status_path.read_text(errors="replace").split("\n\n"):
+    fields = {}
+    for line in paragraph.splitlines():
+        if ": " in line and not line.startswith((" ", "\t")):
+            key, value = line.split(": ", 1)
+            fields[key] = value
+    package = fields.get("Package")
+    if package in wanted:
+        installed[package] = fields
+
+for package in sorted(wanted):
+    record = installed.get(package, {})
+    if record.get("Version") != version or record.get("Status") != "install ok installed":
+        raise SystemExit(
+            f"Pinned Mesa runtime package is not installed correctly: "
+            f"{package}: {record}"
+        )
+    print(f"[mi50-cross] Runtime status verified: {package} {version}")
+PY_VERIFY
+}
+
 stage_preflight() {
   [ "$(uname -m)" = x86_64 ] || die "Expected x86_64 host; found $(uname -m)"
+  [ "$(uname -m)" = x86_64 ] || die "Expected x86_64 host; found $(uname -m)"
   local cmd
-  for cmd in cmake ninja git python3 pkg-config readelf findmnt tar patch; do
+  for cmd in cmake ninja git python3 pkg-config readelf findmnt tar patch sudo mount umount mountpoint; do
     command -v "$cmd" >/dev/null 2>&1 || die "Missing host tool: $cmd"
   done
   command -v clang >/dev/null 2>&1 || die "Host clang is required for AMDGPU shader assembly"
@@ -298,12 +581,11 @@ stage_sysroot() {
       || die "debootstrap fallback requires a registered aarch64 binfmt_misc handler (or use SYSROOT_SOURCE_IMG)"
     command -v qemu-aarch64-static >/dev/null 2>&1 || die "debootstrap fallback requires qemu-aarch64-static"
     command -v sudo >/dev/null 2>&1 || die "debootstrap fallback requires sudo"
-    sudo debootstrap --arch=arm64 --foreign --variant=minbase --components=main,universe \
-      noble "$staging" http://ports.ubuntu.com/ubuntu-ports
+    run_noble_debootstrap "$staging"
     sudo install -m 0755 "$(command -v qemu-aarch64-static)" "$staging/usr/bin/qemu-aarch64-static"
-    sudo chroot "$staging" /debootstrap/debootstrap --second-stage
-    sudo chroot "$staging" env DEBIAN_FRONTEND=noninteractive apt-get update
-    sudo chroot "$staging" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    run_chroot "$staging" /debootstrap/debootstrap --second-stage
+    run_chroot "$staging" env DEBIAN_FRONTEND=noninteractive apt-get update
+    run_chroot "$staging" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       libc6-dev libstdc++-13-dev libgcc-13-dev libdrm-dev libelf-dev libnuma-dev zlib1g-dev libzstd-dev pkg-config
     sudo chown -R "$(id -u):$(id -g)" "$staging"
   fi
@@ -321,6 +603,7 @@ stage_gl_dev_overlay() {
   log "Installing version-matched OpenGL development files into Noble sysroot"
   ensure_work_root_safe
   verify_sysroot_contents "$SYSROOT"
+  install_pinned_ppa_runtime "$SYSROOT" "$DOWNLOADS/noble-arm64-debs"
 
   python3 - "$SYSROOT" "$DOWNLOADS/noble-arm64-debs" <<'PY_GL'
 from __future__ import annotations
@@ -349,16 +632,16 @@ NOBLE_INDEX = deb_cache / "noble-main-arm64-Packages.xz"
 NOBLE_UPDATES_INDEX = deb_cache / "noble-updates-main-arm64-Packages.xz"
 PPA_BASE = "https://ppa.launchpadcontent.net/ernstp/mesarc/ubuntu/"
 UBUNTU_BASE = "https://ports.ubuntu.com/ubuntu-ports/"
-PPA_VERSION = "1.7.0+git2603191621.c046a76~n~mesarc0"
+PPA_VERSION = "1.7.0+git2611101655.8731041~n~mesarc0"
 X11_BASE_VERSION = "2:1.8.7-1build1"
 X11_UPDATES_VERSION = "2:1.8.7-1ubuntu0.1"
 
 # Package, origin, pinned version, pinned SHA256, permitted architectures.
 PACKAGES = [
-    ("libgl-dev", "ppa", PPA_VERSION, "1b09bc3142ca54f8e888f6f499c4df58a3ab327345b806d872d029d887602362", {"arm64"}),
-    ("libglx-dev", "ppa", PPA_VERSION, "46ef0b1352c922dd9e4e9aea5e023c2cf0d44233b796c5d3e3e045d19634dadc", {"arm64"}),
-    ("libopengl-dev", "ppa", PPA_VERSION, "286857fb15fda78f1917271f416013b500cbac18cc65770bfe40c2db07b4d66d", {"arm64"}),
-    ("libegl-dev", "ppa", PPA_VERSION, "f0b89ca01bdf15090fc2ae6d90998e181b0e469e47454b16dcd7f183b544be04", {"arm64"}),
+    ("libgl-dev", "ppa", PPA_VERSION, "c467a5948e4fdc5cac38d4ef08b389ab25add38e57518d1394d23178635027df", {"arm64"}),
+    ("libglx-dev", "ppa", PPA_VERSION, "3a05d92aefc99a010b476b5d0f25077c396c3dda6e2164221ea955621a9a8db4", {"arm64"}),
+    ("libopengl-dev", "ppa", PPA_VERSION, "e789a1fa89ed16f08d3f5a8f06c5285bf36e838c20902edd254c26dd992a1190", {"arm64"}),
+    ("libegl-dev", "ppa", PPA_VERSION, "446545352bf2c50d3a7a9a6ad01cec000514afc0b4fcaa555156dbf10d510d5a", {"arm64"}),
     ("libx11-dev", "noble-updates", X11_UPDATES_VERSION, "c67aedaed249c629628c24e717c5b550a066e246c678aa98098002ed0a8017e9", {"arm64"}),
     ("libxau-dev", "noble", "1:1.0.9-1build6", "246ffb5b49c3d26b243fe4ce18777815484112c64f167ef37cf48b805a6a4ca2", {"arm64"}),
     ("libxdmcp-dev", "noble", "1:1.1.3-0ubuntu6", "dcbc325116fd8c91188a7dc7118dbfe8948ef349f337fbcc1a57e97d42139ac5", {"arm64"}),
@@ -1221,7 +1504,7 @@ def adopt_pinned_egl_api_header(
     replaced_api_headers.append({
         "package": package,
         "package_archive_sha256": (
-            "f0b89ca01bdf15090fc2ae6d90998e181b0e469e47454b16dcd7f183b544be04"
+            "446545352bf2c50d3a7a9a6ad01cec000514afc0b4fcaa555156dbf10d510d5a"
         ),
         "path": relative.as_posix(),
         "reason": expected["reason"],
