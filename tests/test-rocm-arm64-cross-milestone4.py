@@ -103,42 +103,29 @@ class Milestone4Tests(unittest.TestCase):
         self.assertLess(names.index("sysroot"), names.index("gl_dev_overlay"))
         self.assertIn("gl_dev_overlay) stage_gl_dev_overlay ;;", TEXT)
 
-    def test_gl_overlay_uses_noble_updates_for_x11_dev_and_runtime(self):
+    def test_gl_overlay_uses_noble_base_for_x11_dev_and_runtime(self):
         self.assertIn(
-            'NOBLE_UPDATES_INDEX = deb_cache / "noble-updates-main-arm64-Packages.xz"',
+            '("libx11-dev", "noble", X11_BASE_VERSION, '
+            '"69b028d3917aae9fb44b2c56aa94739c7a1711afd3c86ccc7117dbf63a91c3c3", {"arm64"})',
             TEXT,
         )
-        self.assertIn(
-            '("libx11-dev", "noble-updates", X11_UPDATES_VERSION, '
-            '"c67aedaed249c629628c24e717c5b550a066e246c678aa98098002ed0a8017e9", {"arm64"})',
-            TEXT,
-        )
-        self.assertIn('"libx11-6": X11_UPDATES_VERSION', TEXT)
-        self.assertIn('"noble-updates": noble_updates_records', TEXT)
-        self.assertIn('"noble-updates": UBUNTU_BASE', TEXT)
+        self.assertIn('"libx11-6": X11_BASE_VERSION', TEXT)
+        self.assertNotIn("X11_UPDATES_VERSION", TEXT)
+        self.assertNotIn("NOBLE_UPDATES_INDEX", TEXT)
+        gl_stage = TEXT.split("stage_gl_dev_overlay() {", 1)[1].split(
+            "stage_toolchain() {", 1
+        )[0]
+        self.assertIn('"noble": noble_records', gl_stage)
+        self.assertIn('"noble": UBUNTU_BASE', gl_stage)
+        self.assertNotIn('"noble-updates":', gl_stage)
 
-    def test_gl_overlay_reconciles_only_verified_x11_runtime_metadata(self):
-        self.assertIn("def reconcile_libx11_runtime_metadata(", TEXT)
-        self.assertIn(
-            "reconcile_libx11_runtime_metadata(noble_updates_records, status)",
-            TEXT,
-        )
-        self.assertIn(
-            "57f0bee78ea23caa31520a565fb12fcbea1ee5ecfd4f2055f12dd0ac3698f439",
-            TEXT,
-        )
-        self.assertIn(
-            "91829f6a89670eaee581a594f0f796c4c87f24ccb58c43f842b1462545cfa9cc",
-            TEXT,
-        )
-        self.assertIn(
-            "e733ad656f12dbe25ee0f399b1e9489d8da004f253bd25a6aac34189023366bf",
-            TEXT,
-        )
-        self.assertIn("preserved_status_backup", TEXT)
-        self.assertIn("preserved_md5sums_backup", TEXT)
-        self.assertIn('"reconciled_runtime_packages": reconciled_runtime_packages', TEXT)
-        self.assertIn("runtime binaries unchanged", TEXT)
+    def test_gl_overlay_never_mutates_x11_runtime_dpkg_metadata(self):
+        self.assertNotIn("reconcile_libx11_runtime_metadata", TEXT)
+        self.assertNotIn("reconciled_runtime_packages", TEXT)
+        self.assertNotIn("status.before-noble-updates", TEXT)
+        self.assertNotIn("md5sums.before-noble-updates", TEXT)
+        self.assertNotIn("atomic_write(status_path", TEXT)
+        self.assertNotIn("atomic_write(md5_path", TEXT)
 
     def test_gl_overlay_uses_split_pinned_origins(self):
         self.assertIn("ppa.launchpadcontent.net_ernstp_mesarc_ubuntu_dists_noble_main_binary-arm64_Packages", TEXT)
@@ -146,7 +133,7 @@ class Milestone4Tests(unittest.TestCase):
         self.assertIn("PPA_BASE = \"https://ppa.launchpadcontent.net/ernstp/mesarc/ubuntu/\"", TEXT)
         self.assertIn("UBUNTU_BASE = \"https://ports.ubuntu.com/ubuntu-ports/\"", TEXT)
         self.assertIn("c467a5948e4fdc5cac38d4ef08b389ab25add38e57518d1394d23178635027df", TEXT)
-        self.assertIn("c67aedaed249c629628c24e717c5b550a066e246c678aa98098002ed0a8017e9", TEXT)
+        self.assertIn("69b028d3917aae9fb44b2c56aa94739c7a1711afd3c86ccc7117dbf63a91c3c3", TEXT)
         self.assertIn(".mi50-gl-dev-overlay.json", TEXT)
         self.assertIn("libegl-dev", TEXT)
         self.assertIn("446545352bf2c50d3a7a9a6ad01cec000514afc0b4fcaa555156dbf10d510d5a", TEXT)
