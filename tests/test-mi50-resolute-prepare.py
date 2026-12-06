@@ -129,9 +129,11 @@ def main():
         ])
         run(["git", "-C", str(mi50_source), "config", "user.name", "CI test"])
         run(["git", "-C", str(mi50_source), "config", "user.email", "ci@example.invalid"])
+        # The preparation script stages both the image overlay's etc/usr
+        # trees and the individual MI50 extension/customizer/kernel patch files.
+        shutil.copytree(REPO / "armbian/image/overlay", mi50_source / "armbian/image/overlay")
         source_files = (
             (EXTENSION, "armbian/extensions/mi50-amdgpu.sh"),
-            (CUSTOMIZER_SOURCE, "armbian/image/overlay/mi50-customize-image-resolute.sh"),
             (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
         )
         for source, relative in source_files:
