@@ -141,25 +141,30 @@ install_pinned_ppa_runtime() {
   local package archive
   mkdir -p "$deb_cache"
 
-  python3 - "$sysroot" "$deb_cache" "$MESA_PPA_VERSION" <<'PY_MESA'
-import gzip
+  python3 - "$deb_cache" "$MESA_PPA_VERSION" <<'PY_MESA'
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import urllib.request
 import sys
 
-cache = Path(sys.argv[2]).absolute()
-version = sys.argv[3]
+cache = Path(sys.argv[1]).absolute()
+version = sys.argv[2]
 base = "https://ppa.launchpadcontent.net/ernstp/mesarc/ubuntu/"
-index_url = base + "dists/noble/main/binary-arm64/Packages.gz"
-expected_sha256 = {
+runtime_sha256 = {
     "libgl1": "4e03d08e2c07ad3677928d44cc0a5c2c61f142d9287078186e3309fd4ce1a2de",
     "libglx0": "61bc2239f49ac722bd515dc5a78681bc15370e8d438eef0bbf93e362a3bc7d96",
     "libopengl0": "80dee6c8fc15e6ee335521f14c60129dd8b0a5b218f7518b9ec5d0a8aa5a263f",
     "libglvnd0": "ed71f15f18535aaf4c21cee61496145924230c5488237d295ee4f8a769f94516",
     "libegl1": "f4b0c14d107e9aae44330e7960a94bba29148885a5494be477904aebf492b307",
 }
+development_sha256 = {
+    "libgl-dev": "c467a5948e4fdc5cac38d4ef08b389ab25add38e57518d1394d23178635027df",
+    "libglx-dev": "3a05d92aefc99a010b476b5d0f25077c396c3dda6e2164221ea955621a9a8db4",
+    "libopengl-dev": "e789a1fa89ed16f08d3f5a8f06c5285bf36e838c20902edd254c26dd992a1190",
+    "libegl-dev": "446545352bf2c50d3a7a9a6ad01cec000514afc0b4fcaa555156dbf10d510d5a",
+}
+all_pins = {**runtime_sha256, **development_sha256}
 
 def sha256(path):
     digest = hashlib.sha256()
@@ -168,66 +173,27 @@ def sha256(path):
             digest.update(chunk)
     return digest.hexdigest()
 
-def parse_fields(paragraph):
-    fields = {}
-    current = None
-    for line in paragraph.splitlines():
-        if line.startswith((" ", "\t")) and current:
-            fields[current] += " " + line.strip()
-        elif ": " in line:
-            current, value = line.split(": ", 1)
-            fields[current] = value
-    return fields
+records = []
+for package, expected_sha in all_pins.items():
+    filename = f"pool/main/libg/libglvnd/{package}_{version}_arm64.deb"
+    records.extend([
+        f"Package: {package}",
+        f"Version: {version}",
+        "Architecture: arm64",
+        f"Filename: {filename}",
+        f"SHA256: {expected_sha}",
+        "",
+    ])
 
-request = urllib.request.Request(
-    index_url, headers={"User-Agent": "mi50-arm64-cross/1"}
-)
-with urllib.request.urlopen(request, timeout=60) as response:
-    raw = gzip.decompress(response.read()).decode("utf-8", "replace")
-
-records = {}
-for paragraph in raw.split("\n\n"):
-    record = parse_fields(paragraph)
-    package = record.get("Package")
-    if package in expected_sha256:
-        records[package] = record
-
-missing = sorted(set(expected_sha256) - set(records))
-if missing:
-    raise SystemExit(f"Mesa PPA index is missing runtime packages: {missing}")
-
-for package, expected_sha in expected_sha256.items():
-    record = records[package]
-    if record.get("Version") != version:
-        raise SystemExit(
-            f"PPA version mismatch for {package}: expected {version}, "
-            f"found {record.get('Version')}"
-        )
-    if record.get("Architecture") != "arm64":
-        raise SystemExit(
-            f"PPA architecture mismatch for {package}: "
-            f"{record.get('Architecture')}"
-        )
-    if record.get("SHA256") != expected_sha:
-        raise SystemExit(f"PPA index SHA256 mismatch for {package}")
-
-    relative = PurePosixPath(record.get("Filename", ""))
-    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-        raise SystemExit(f"Unsafe PPA package path for {package}: {relative}")
-    filename = relative.name
-    expected_filename = f"{package}_{version}_arm64.deb"
-    if filename != expected_filename:
-        raise SystemExit(
-            f"Unexpected PPA filename for {package}: {filename}"
-        )
-
-    deb = cache / filename
-    if not deb.is_file() or sha256(deb) != expected_sha:
-        temporary = deb.with_name(deb.name + f".{os.getpid()}.part")
+for package, expected_sha in runtime_sha256.items():
+    filename = f"{package}_{version}_arm64.deb"
+    archive = cache / filename
+    if not archive.is_file() or sha256(archive) != expected_sha:
+        temporary = archive.with_name(archive.name + f".{os.getpid()}.part")
         if temporary.exists():
             temporary.unlink()
         request = urllib.request.Request(
-            base + relative.as_posix(),
+            base + f"pool/main/libg/libglvnd/{filename}",
             headers={"User-Agent": "mi50-arm64-cross/1"},
         )
         try:
@@ -244,16 +210,24 @@ for package, expected_sha in expected_sha256.items():
                     f"PPA archive SHA256 mismatch for {package}: "
                     f"expected {expected_sha}, got {actual}"
                 )
-            os.replace(temporary, deb)
+            os.replace(temporary, archive)
         finally:
             if temporary.exists():
                 temporary.unlink()
 
-    if sha256(deb) != expected_sha:
+    actual = sha256(archive)
+    if actual != expected_sha:
         raise SystemExit(f"Cached PPA archive SHA256 mismatch for {package}")
-    print(f"[mi50-cross] Verified pinned Mesa runtime {package} {version} ({expected_sha})")
+    print(
+        f"[mi50-cross] Verified pinned Mesa runtime {package} "
+        f"{version} ({actual})"
+    )
 
-(cache / "PPA-Packages").write_text(raw)
+# The overlay consumes these immutable records. It does not depend on the
+# mutable live PPA Packages index; every archive remains pinned by SHA-256.
+index_path = cache / "PPA-Packages"
+index_path.write_text("\n".join(records).rstrip() + "\n")
+print(f"[mi50-cross] Wrote immutable PPA package metadata: {index_path}")
 PY_MESA
 
   local need_install

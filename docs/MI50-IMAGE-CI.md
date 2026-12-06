@@ -110,6 +110,19 @@ separate ROCm ARM64 sysroot build on the host. The Armbian Docker container
 provides its own host build dependencies and checks ARM64 binfmt/QEMU from
 inside the container.
 
+The experimental x86-64-to-AArch64 cross-build also bootstraps the Noble
+Mesa/GLVND runtime from the Ernst PPA at the explicitly pinned
+`1.7.0+git2611101655.8731041~n~mesarc0` revision. Runtime and GL/EGL
+development archives are verified against committed SHA-256 pins, and the
+minimal PPA package index is generated from those pins rather than fetched
+from the mutable live index. Refreshing this dependency requires reviewing
+and updating the complete runtime/development version and hash set together.
+
+ARM64 debootstrap and chroot operations use temporary bind-mounted views
+with device-node and execution support when the persistent builder filesystem
+is mounted `nodev` or `noexec`. The build script recursively cleans these
+temporary views without changing the original builder-volume mount options.
+
 ## Optional GitHub self-hosted runner
 
 A permanent GitHub self-hosted runner is an alternative for maintainers who

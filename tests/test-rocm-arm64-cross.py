@@ -59,6 +59,12 @@ checks = {
             "f4b0c14d107e9aae44330e7960a94bba29148885a5494be477904aebf492b307",
         )
     ),
+    "Mesa PPA metadata is generated from immutable archive pins, not a live index": (
+        "Packages.gz" not in SCRIPT
+        and "development_sha256" in SCRIPT
+        and "pool/main/libg/libglvnd/" in SCRIPT
+        and "PPA-Packages" in SCRIPT
+    ),
     "Mesa runtime archive paths expand shell variables": (
         'for package in "${runtime_packages[@]}"; do' in SCRIPT
         and 'archive="$deb_cache/${package}_${MESA_PPA_VERSION}_arm64.deb"' in SCRIPT

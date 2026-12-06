@@ -94,6 +94,12 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   included components compile and the complete rootfs/image audit passes.
   It does not include PyTorch, rocBLAS, hipBLAS, or bitsandbytes, and it is
   not physical Orange Pi/MI50 qualification.
+- The experimental ARM64 cross-build's Mesa/GLVND PPA runtime and GL/EGL
+  development archives are pinned by version and SHA-256 in the build script.
+  The package index is generated from those immutable records, not a live PPA
+  index. Refresh all package pins together; do not follow a floating PPA
+  revision. Run ARM64 chroots through the temporary device-enabled bind view
+  rather than remounting the persistent builder volume globally.
 - Keep publication opt-in. A local build must retain its manifest, source
   revisions, patch/payload hashes, raw and compressed SHA-256 files, split
   reassembly evidence, and Armbian log.
