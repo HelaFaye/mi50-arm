@@ -145,9 +145,51 @@ update_armbian_checkout() {
   [ -z "$(git -C "$path" status --porcelain --untracked-files=no)" ] || fail "Tracked Armbian checkout is dirty: $path"
 }
 
+IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
+IMAGE_TMP_PATH="$CLEAN/.tmp"
+IMAGE_TMP_PATCH_APPLIED=0
+IMAGE_TMPFS_MOUNTED=0
+
+cleanup_image_tmp_mount() {
+  local cleanup_status=0
+  if [ "$IMAGE_TMPFS_MOUNTED" -eq 1 ]; then
+    if mountpoint -q "$IMAGE_TMP_PATH"; then
+      log "Unmounting the dedicated Armbian .tmp tmpfs."
+      if sudo -n umount "$IMAGE_TMP_PATH"; then
+        IMAGE_TMPFS_MOUNTED=0
+      else
+        printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\\n' "$IMAGE_TMP_PATH" >&2
+        cleanup_status=1
+      fi
+    else
+      IMAGE_TMPFS_MOUNTED=0
+    fi
+  fi
+  if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
+    if git -C "$CLEAN" apply --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
+      if git -C "$CLEAN" apply --reverse "$IMAGE_TMP_PATCH"; then
+        IMAGE_TMP_PATCH_APPLIED=0
+      else
+        printf '[mi50-ci] WARNING: Could not reverse the isolated Armbian .tmp mount patch.\\n' >&2
+        cleanup_status=1
+      fi
+    else
+      printf '[mi50-ci] WARNING: Armbian mountpoint source no longer matches the applied compatibility patch; leaving it for inspection.\\n' >&2
+      cleanup_status=1
+    fi
+  fi
+  return "$cleanup_status"
+}
+
 update_armbian_checkout "$ARMBIAN_BUILD"
 if [ "$MODE" = image ]; then
   update_armbian_checkout "$CLEAN"
+  [ -s "$IMAGE_TMP_PATCH" ] || fail "Armbian .tmp mount compatibility patch is missing: $IMAGE_TMP_PATCH"
+  log 'Applying the pinned Armbian Docker .tmp mount compatibility patch.'
+  git -C "$CLEAN" apply --check "$IMAGE_TMP_PATCH" || fail "Armbian .tmp patch does not apply cleanly to selected ref $ARMBIAN_REF."
+  git -C "$CLEAN" apply "$IMAGE_TMP_PATCH"
+  IMAGE_TMP_PATCH_APPLIED=1
+  trap 'cleanup_image_tmp_mount || printf "[mi50-ci] WARNING: image workspace cleanup was incomplete.\\n" >&2' EXIT
 fi
 
 if [ "$MODE" = rocm ]; then
@@ -219,6 +261,21 @@ MI50_CLEAN_BUILD="$CLEAN" \
 MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
   bash "$REPO_ROOT/scripts/prepare-mi50-resolute-image.sh"
 
+log "Preparing a dedicated executable/device-capable tmpfs for Armbian's .tmp Docker bind mount."
+TMPFS_SIZE=${MI50_ARMBIAN_TMPFS_SIZE:-4G}
+[[ "$TMPFS_SIZE" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $TMPFS_SIZE"
+mkdir -p "$IMAGE_TMP_PATH"
+mountpoint -q "$IMAGE_TMP_PATH" && fail "Refusing to cover an existing mount at $IMAGE_TMP_PATH"
+TMP_ENTRY=$(find "$IMAGE_TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
+[ -z "$TMP_ENTRY" ] || fail "Refusing to hide existing files in Armbian .tmp: $IMAGE_TMP_PATH"
+sudo -n mount -t tmpfs -o "size=$TMPFS_SIZE,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
+IMAGE_TMPFS_MOUNTED=1
+TMPFS_OPTIONS=$(findmnt -T "$IMAGE_TMP_PATH" --output OPTIONS --raw --notruncate --noheadings) || fail "Could not inspect the dedicated Armbian .tmp tmpfs."
+case "$TMPFS_OPTIONS" in
+  *nodev*|*noexec*) fail "Armbian .tmp tmpfs did not retain dev+exec mount options: $TMPFS_OPTIONS" ;;
+esac
+log "Armbian .tmp tmpfs mounted with safe isolated options ($TMPFS_SIZE): $TMPFS_OPTIONS"
+
 log "Building Orange Pi 5 Plus Resolute KDE image inside Armbian's Docker build environment."
 ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)
 BUILD_STARTED=$(date +%s)
@@ -226,6 +283,8 @@ BUILD_STARTED=$(date +%s)
   cd "$CLEAN"
   ./compile.sh "${ARMBIAN_BUILD_ARGS[@]}"
 )
+cleanup_image_tmp_mount
+trap - EXIT
 
 IMAGE=$(find "$CLEAN/output/images" -maxdepth 1 -type f \
   -name 'Armbian-unofficial*Orangepi5-plus*resolute*current*6.18*kde-plasma*desktop.img' \
@@ -264,13 +323,14 @@ PAYLOAD_SHA=$(sha256sum "$PAYLOAD" | awk '{print $1}')
 PATCH="$CLEAN/userpatches/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 [ -s "$PATCH" ] || fail "Staged GTT kernel patch missing: $PATCH"
 PATCH_SHA=$(sha256sum "$PATCH" | awk '{print $1}')
+ARMBIAN_TMP_PATCH_SHA=$(sha256sum "$IMAGE_TMP_PATCH" | awk '{print $1}')
 IMAGE_SHA_FILE="$IMAGE.sha256"
 COMPRESSED_SHA_FILE="$COMPRESSED.sha256"
 printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
@@ -328,6 +388,7 @@ manifest = {
                     "amdgpu_kernel_module_present",
                     "zstd_integrity",
                     "sha256_and_split_reassembly",
+                    "docker_tmp_mount_dev_exec",
                 ],
             },
             "orangepi5_plus_boot": {
@@ -373,6 +434,7 @@ manifest = {
     "compressed_image_sha256": os.environ["COMPRESSED_SHA"],
     "rocm_payload_sha256": os.environ["PAYLOAD_SHA"],
     "gtt_kernel_patch_sha256": os.environ["PATCH_SHA"],
+    "armbian_tmp_mount_patch_sha256": os.environ["ARMBIAN_TMP_PATCH_SHA"],
     "armbian_build_log": Path(os.environ["BUILD_LOG"]).name,
 }
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")

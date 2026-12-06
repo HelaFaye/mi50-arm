@@ -65,6 +65,17 @@ for the host-side image audit and loop-device operations (`losetup`,
 `mount`, and `umount`). Run `sudo -v` before the build to refresh your
 authentication ticket. Do not configure blanket passwordless sudo.
 
+The pinned Armbian Docker launcher normally maps `.tmp` from an anonymous
+Docker volume. On hosts where Docker's data-root inherits restrictive
+`nodev` or `noexec` flags from an external filesystem, that volume fails
+Armbian's temporary-directory safety check. The MI50 builder applies a small,
+version-checked patch to the isolated Armbian checkout so Linux bind-mounts
+`.tmp` from a dedicated host tmpfs mounted with `dev,exec,nosuid`. The
+external filesystem and Docker data-root retain their original mount flags.
+The temporary tmpfs is unmounted and the Armbian source patch is reversed
+after the compile, including on normal failure cleanup. Its maximum size
+defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
+
 The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
 the Armbian image. It uses the same underlying build and verification scripts
 as GitHub Actions. The build may take several hours; the LLVM stage is the

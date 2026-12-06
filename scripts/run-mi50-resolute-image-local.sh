@@ -24,6 +24,7 @@ Environment:
   MI50_BUILD_JOBS      ROCm build parallelism (default: 4).
   MI50_LLVM_JOBS       LLVM build parallelism (default: 4).
   MI50_ARMBIAN_REF     Pinned Armbian framework commit/ref.
+  MI50_ARMBIAN_TMPFS_SIZE  Size limit for the isolated Armbian .tmp tmpfs (default: 4G).
 USAGE
 }
 
@@ -232,6 +233,7 @@ required_checks = {
     'target_rootfs_elf_dependency_closure', 'contained_rocm_symlinks',
     'mi50_systemd_udev_integration', 'amdgpu_kernel_module_present',
     'zstd_integrity', 'sha256_and_split_reassembly',
+    'docker_tmp_mount_dev_exec',
 }
 if not required_checks.issubset(integrity_checks):
     raise SystemExit(f'Image-integrity manifest omits required checks: {required_checks - integrity_checks}')
