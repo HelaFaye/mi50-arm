@@ -149,7 +149,7 @@ class Milestone4Tests(unittest.TestCase):
         self.assertIn("c67aedaed249c629628c24e717c5b550a066e246c678aa98098002ed0a8017e9", TEXT)
         self.assertIn(".mi50-gl-dev-overlay.json", TEXT)
         self.assertIn("libegl-dev", TEXT)
-        self.assertIn("f0b89ca01bdf15090fc2ae6d90998e181b0e469e47454b16dcd7f183b544be04", TEXT)
+        self.assertIn("446545352bf2c50d3a7a9a6ad01cec000514afc0b4fcaa555156dbf10d510d5a", TEXT)
         self.assertIn('"libegl1": PPA_VERSION', TEXT)
         self.assertIn("usr/include/EGL/egl.h", TEXT)
         self.assertIn("usr/include/GL/glx.h", TEXT)
