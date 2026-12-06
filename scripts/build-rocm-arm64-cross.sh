@@ -1681,9 +1681,16 @@ stage_hipcc() {
   host_hipcc_build="$BLD/host-hipcc-system-clang"
 
   log "Checking host Clang/libstdc++ compatibility for native HIPCC frontend"
-  printf '%s\\n' '#include <cstdint>' '#include <regex>' '#include <string>' \
-    'int main() { std::string value = "gfx906"; return std::regex_match(value, std::regex("[a-z0-9]+")) ? 0 : 1; }' \
-    | "$host_clangxx" -std=c++17 -x c++ -fsyntax-only - \
+  cat > "$BLD/host-hipcc-libstdcxx-probe.cpp" <<'EOF_HOST_HIPCC_PROBE'
+#include <cstdint>
+#include <regex>
+#include <string>
+int main() {
+  std::string value = "gfx906";
+  return std::regex_match(value, std::regex("[a-z0-9]+")) ? 0 : 1;
+}
+EOF_HOST_HIPCC_PROBE
+  "$host_clangxx" -std=c++17 -fsyntax-only "$BLD/host-hipcc-libstdcxx-probe.cpp" \
     || die "System host Clang cannot parse the host libstdc++ regex headers"
 
   # The host-native driver is a small executable; compile it with the system
