@@ -166,8 +166,8 @@ cleanup_image_tmp_mount() {
     fi
   fi
   if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
-    if git -C "$CLEAN" apply --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
-      if git -C "$CLEAN" apply --reverse "$IMAGE_TMP_PATCH"; then
+    if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
+      if git -C "$CLEAN" apply --unidiff-zero --reverse "$IMAGE_TMP_PATCH"; then
         IMAGE_TMP_PATCH_APPLIED=0
       else
         printf '[mi50-ci] WARNING: Could not reverse the isolated Armbian .tmp mount patch.\n' >&2
@@ -186,8 +186,8 @@ if [ "$MODE" = image ]; then
   update_armbian_checkout "$CLEAN"
   [ -s "$IMAGE_TMP_PATCH" ] || fail "Armbian .tmp mount compatibility patch is missing: $IMAGE_TMP_PATCH"
   log 'Applying the pinned Armbian Docker .tmp mount compatibility patch.'
-  git -C "$CLEAN" apply --check "$IMAGE_TMP_PATCH" || fail "Armbian .tmp patch does not apply cleanly to selected ref $ARMBIAN_REF."
-  git -C "$CLEAN" apply "$IMAGE_TMP_PATCH"
+  git -C "$CLEAN" apply --unidiff-zero --check "$IMAGE_TMP_PATCH" || fail "Armbian .tmp patch does not apply cleanly to selected ref $ARMBIAN_REF."
+  git -C "$CLEAN" apply --unidiff-zero "$IMAGE_TMP_PATCH"
   IMAGE_TMP_PATCH_APPLIED=1
   trap 'cleanup_image_tmp_mount || printf "[mi50-ci] WARNING: image workspace cleanup was incomplete.\n" >&2' EXIT
 fi
