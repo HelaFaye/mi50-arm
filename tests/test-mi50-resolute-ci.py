@@ -78,9 +78,16 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
         stderr=subprocess.STDOUT,
     )
     if checked.returncode:
+        relevant_lines = [
+            f"{number}: {line!r}"
+            for number, line in enumerate(armbian_source.splitlines(keepends=True), start=1)
+            if "ARMBIAN_MOUNTPOINTS_DESC_DICT" in line or '[".tmp"]' in line
+        ]
         raise SystemExit(
             "Armbian .tmp compatibility patch failed git apply --check against "
             f"the exact pinned upstream source ({armbian_ref}): {checked.stdout}"
+            + "\\nRelevant upstream lines (repr):\\n"
+            + "\\n".join(relevant_lines)
         )
     applied = subprocess.run(
         ["git", "-C", tmp, "apply", str(ARMBIAN_TMP_PATCH)],
