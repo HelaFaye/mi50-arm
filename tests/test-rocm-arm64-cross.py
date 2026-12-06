@@ -64,6 +64,13 @@ checks = {
             "f4b0c14d107e9aae44330e7960a94bba29148885a5494be477904aebf492b307",
         )
     ),
+    "GL dev overlay fetches missing Noble indexes atomically and validates XZ streams": (
+        "def ensure_cached_index(path: Path, url: str)" in SCRIPT
+        and "ensure_cached_index(NOBLE_INDEX" in SCRIPT
+        and "ensure_cached_index(NOBLE_UPDATES_INDEX" in SCRIPT
+        and "lzma.open(temporary, \"rt\", errors=\"replace\")" in SCRIPT
+        and "os.replace(temporary, path)" in SCRIPT
+    ),
     "Mesa PPA metadata is generated from immutable archive pins, not a live index": (
         "Packages.gz" not in SCRIPT
         and "development_sha256" in SCRIPT
