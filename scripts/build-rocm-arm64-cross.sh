@@ -107,7 +107,10 @@ run_chroot() {
 
     sudo mount --bind "$root" "$recovery"
     sudo mount -o remount,bind,dev,exec "$recovery"
-    sudo chroot "$recovery" "$@"
+    # dpkg needs ldconfig and start-stop-daemon from the target sbin directories.
+    sudo chroot "$recovery" /usr/bin/env \
+      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+      "$@"
   )
 }
 

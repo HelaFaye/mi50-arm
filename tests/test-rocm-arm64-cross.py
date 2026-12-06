@@ -44,6 +44,11 @@ checks = {
         and 'run_noble_debootstrap "$staging"' in SCRIPT
         and 'sudo chroot "$staging"' not in SCRIPT
     ),
+    "ARM64 chroot commands use the target system PATH for dpkg utilities": (
+        'sudo chroot "$recovery" /usr/bin/env \\' in SCRIPT
+        and "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" in SCRIPT
+        and '      "$@"' in SCRIPT
+    ),
     "Mesa PPA runtime bootstrap uses the immutable reviewed revision": (
         'MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"' in SCRIPT
         and 'install_pinned_ppa_runtime "$SYSROOT" "$DOWNLOADS/noble-arm64-debs"' in SCRIPT
