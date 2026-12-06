@@ -203,6 +203,12 @@ grep -Fqx "ROCM_VER=$ROCM_VER" "$PREFIX_MANIFEST" || fail "Cached ROCm prefix ve
 CURRENT_PREFIX_INPUTS_SHA=$(prefix_inputs_sha)
 grep -Fqx "PREFIX_INPUTS_SHA=$CURRENT_PREFIX_INPUTS_SHA" "$PREFIX_MANIFEST" \
   || fail 'Cached ROCm prefix was built from different cross-build inputs; run workflow with rebuild_rocm=true'
+CURRENT_MI50_REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD) \
+  || fail 'Could not determine current MI50 source revision'
+grep -Fqx "MI50_REPO_SHA=$CURRENT_MI50_REPO_SHA" "$PREFIX_MANIFEST" \
+  || fail "Cached ROCm prefix was built from a different MI50 source revision (expected $CURRENT_MI50_REPO_SHA); run workflow with rebuild_rocm=true"
+grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST" \
+  || fail "Cached ROCm prefix was built for a different Armbian framework ref (expected $ARMBIAN_REF); run workflow with rebuild_rocm=true"
 
 log 'Preparing the isolated Armbian Resolute profile and overlay.'
 MI50_VOLUME="$BUILDER_ROOT" \

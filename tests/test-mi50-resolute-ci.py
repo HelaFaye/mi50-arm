@@ -94,6 +94,22 @@ for token in (
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
 
 
+image_validation = builder.split('PREFIX="$WORK_ROOT/target-rocm"', 1)[1].split(
+    "log 'Preparing the isolated Armbian Resolute profile and overlay.'", 1
+)[0]
+for token in (
+    'CURRENT_MI50_REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)',
+    'grep -Fqx "MI50_REPO_SHA=$CURRENT_MI50_REPO_SHA" "$PREFIX_MANIFEST"',
+    'grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST"',
+):
+    if token not in image_validation:
+        raise SystemExit(f"Image mode is missing a cached-prefix provenance check: {token}")
+
+for token in ("MI50_REPO_SHA=%s", "ARMBIAN_REF=%s"):
+    if token not in builder:
+        raise SystemExit(f"ROCm prefix manifest does not record required provenance: {token}")
+
+
 if 'index_path=$(git -C "$path" rev-parse --path-format=absolute --git-path index)' not in builder:
     raise SystemExit("Armbian checkout helper must resolve each Git index to an absolute path")
 
