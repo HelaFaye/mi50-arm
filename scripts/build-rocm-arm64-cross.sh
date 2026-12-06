@@ -664,6 +664,43 @@ REQUIRED = [
 ]
 
 
+def ensure_cached_index(path: Path, url: str) -> None:
+    """Fetch a missing compressed Ubuntu index without exposing partial files."""
+    if path.is_symlink():
+        raise SystemExit(f"Refusing package index symlink: {path}")
+    if path.exists():
+        if not path.is_file():
+            raise SystemExit(f"Cached package index is not a regular file: {path}")
+        return
+
+    temporary = path.with_name(path.name + f".{os.getpid()}.part")
+    if os.path.lexists(temporary):
+        raise SystemExit(f"Package index temporary path already exists: {temporary}")
+
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "mi50-arm64-cross/1"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            with temporary.open("xb") as output:
+                shutil.copyfileobj(response, output)
+
+        # Read the complete XZ stream before publishing it. This validates the
+        # compressed data and checksum while preserving any pre-existing cache.
+        with lzma.open(temporary, "rt", errors="replace") as stream:
+            while stream.read(1024 * 1024):
+                pass
+        if temporary.stat().st_size == 0:
+            raise SystemExit(f"Downloaded package index is empty: {url}")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+    print(f"[mi50-cross] Cached verified Ubuntu package index: {path}")
+
+
 def parse_index(path: Path, compressed: bool) -> dict[str, dict[str, str]]:
     if not path.is_file():
         raise SystemExit(f"Required cached package index is missing: {path}")
@@ -1171,6 +1208,16 @@ def reconcile_libx11_runtime_metadata(updates_records, current_status):
         "preserved_md5sums_backup": str(md5_backup),
         "preserved_md5sums_sha256": md5_backup_hash,
     }
+
+
+ensure_cached_index(
+    NOBLE_INDEX,
+    UBUNTU_BASE + "dists/noble/main/binary-arm64/Packages.xz",
+)
+ensure_cached_index(
+    NOBLE_UPDATES_INDEX,
+    UBUNTU_BASE + "dists/noble-updates/main/binary-arm64/Packages.xz",
+)
 
 
 ppa_records = parse_index(PPA_INDEX, False)
