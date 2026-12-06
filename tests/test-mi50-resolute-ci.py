@@ -78,16 +78,32 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
         stderr=subprocess.STDOUT,
     )
     if checked.returncode:
+        patch_lines = ARMBIAN_TMP_PATCH.read_text().splitlines()
+        context_lines = [line[1:] for line in patch_lines if line.startswith(" ")]
+        removed_lines = [line[1:] for line in patch_lines if line.startswith("-")]
         relevant_lines = [
             f"{number}: {line!r}"
             for number, line in enumerate(armbian_source.splitlines(keepends=True), start=1)
             if "ARMBIAN_MOUNTPOINTS_DESC_DICT" in line or '[".tmp"]' in line
         ]
+        raw_patch = ARMBIAN_TMP_PATCH.read_bytes()
+        normalized_patch = Path(tmp) / "normalized.patch"
+        normalized_patch.write_text(ARMBIAN_TMP_PATCH.read_text())
+        normalized_check = subprocess.run(
+            ["git", "-C", tmp, "apply", "--check", str(normalized_patch)],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
         raise SystemExit(
             "Armbian .tmp compatibility patch failed git apply --check against "
             f"the exact pinned upstream source ({armbian_ref}): {checked.stdout}"
             + "\\nRelevant upstream lines (repr):\\n"
             + "\\n".join(relevant_lines)
+            + f"\\nPatch context lines (repr): {context_lines!r}"
+            + f"\\nPatch removed lines (repr): {removed_lines!r}"
+            + f"\\nRaw patch CR bytes: {raw_patch.count(bytes([13]))}; LF bytes: {raw_patch.count(bytes([10]))}"
+            + f"\\nNormalized patch check rc={normalized_check.returncode}: {normalized_check.stdout}"
         )
     applied = subprocess.run(
         ["git", "-C", tmp, "apply", str(ARMBIAN_TMP_PATCH)],
