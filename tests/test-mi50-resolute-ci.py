@@ -109,10 +109,10 @@ with tempfile.TemporaryDirectory(prefix="mi50-armbian-tmp-patch-") as tmp:
         if len(added_lines) == 1 and len(assignment_lines) == 1:
             zero_patch = Path(tmp) / "zero-context.patch"
             zero_patch.write_text(
-                "diff --git a/lib/functions/host/mountpoints.sh b/lib/functions/host/mountpoints.sh\\n"
-                "--- a/lib/functions/host/mountpoints.sh\\n"
-                "+++ b/lib/functions/host/mountpoints.sh\\n"
-                "@@ -31 +31 @@\\n"
+                "diff --git a/lib/functions/host/mountpoints.sh b/lib/functions/host/mountpoints.sh\n"
+                "--- a/lib/functions/host/mountpoints.sh\n"
+                "+++ b/lib/functions/host/mountpoints.sh\n"
+                "@@ -31 +31 @@\n"
                 + "-" + assignment_lines[0]
                 + "+" + added_lines[0]
             )
