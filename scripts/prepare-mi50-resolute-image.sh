@@ -8,10 +8,12 @@ set -Eeuo pipefail
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 log()  { printf '\n[mi50-image] %s\n' "$*"; }
 
-MI50_REPO="${MI50_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
-if [ -z "$MI50_REPO" ] || [ ! -d "$MI50_REPO/.git" ]; then
-    fail 'Run from inside the mi50-arm Git checkout, or set MI50_REPO.'
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+MI50_REPO="${MI50_REPO:-$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)}"
+if [ -z "$MI50_REPO" ] || ! git -C "$MI50_REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    fail 'Could not identify a valid mi50-arm Git checkout; set MI50_REPO to its worktree path.'
 fi
+MI50_REPO="$(git -C "$MI50_REPO" rev-parse --show-toplevel)"
 MI50_REPO="$(cd "$MI50_REPO" && pwd -P)"
 
 VOLUME="${MI50_VOLUME:-/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7}"

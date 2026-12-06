@@ -211,6 +211,7 @@ grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST" \
   || fail "Cached ROCm prefix was built for a different Armbian framework ref (expected $ARMBIAN_REF); run workflow with rebuild_rocm=true"
 
 log 'Preparing the isolated Armbian Resolute profile and overlay.'
+MI50_REPO="$REPO_ROOT" \
 MI50_VOLUME="$BUILDER_ROOT" \
 MI50_AREA="$AREA" \
 MI50_ARMBIAN_BUILD="$ARMBIAN_BUILD" \

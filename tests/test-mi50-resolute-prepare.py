@@ -117,9 +117,35 @@ def main():
         original_tracked_before = (original / "tracked.txt").read_bytes()
         original_untracked_before = (original / "curl_response").read_bytes()
 
+        # A valid Git worktree may store .git as a file pointing to a separate
+        # Git directory. Exercise that layout and invoke the script from an
+        # unrelated working directory so source discovery cannot depend on cwd.
+        mi50_source = tmp / "mi50-source-worktree"
+        mi50_gitdir = tmp / "mi50-source.git"
+        mi50_source.mkdir()
+        run([
+            "git", "init", "--quiet",
+            "--separate-git-dir", str(mi50_gitdir), str(mi50_source),
+        ])
+        run(["git", "-C", str(mi50_source), "config", "user.name", "CI test"])
+        run(["git", "-C", str(mi50_source), "config", "user.email", "ci@example.invalid"])
+        source_files = (
+            (EXTENSION, "armbian/extensions/mi50-amdgpu.sh"),
+            (CUSTOMIZER_SOURCE, "armbian/image/overlay/mi50-customize-image-resolute.sh"),
+            (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
+        )
+        for source, relative in source_files:
+            destination = mi50_source / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+        run(["git", "-C", str(mi50_source), "add", "."])
+        run(["git", "-C", str(mi50_source), "commit", "-qm", "fixture MI50 source"])
+        if not (mi50_source / ".git").is_file():
+            raise AssertionError("fixture must use a separate-git-dir worktree with a .git file")
+
         env = os.environ.copy()
         env.update({
-            "MI50_REPO": str(REPO),
+            "MI50_REPO": str(mi50_source),
             "MI50_VOLUME": str(volume),
             "MI50_AREA": str(area),
             "MI50_ROCM_WORK_ROOT": str(root),
@@ -127,8 +153,9 @@ def main():
 
         # Run twice: the first pass prepares the files, the second checks that
         # an existing staging tree and marked hook are handled idempotently.
-        first = run(["bash", str(PREPARE)], env=env, cwd=REPO)
-        second = run(["bash", str(PREPARE)], env=env, cwd=REPO)
+        # The unrelated cwd verifies that source discovery uses MI50_REPO.
+        first = run(["bash", str(PREPARE)], env=env, cwd=tmp)
+        second = run(["bash", str(PREPARE)], env=env, cwd=tmp)
         output = first + "\n" + second
 
         payload = clean / "userpatches/overlay/mi50-rocm-arm64.tar.gz"
@@ -222,6 +249,7 @@ def main():
             raise AssertionError("original Armbian untracked file was modified")
 
         print("PASS: Resolute preparation fixture and repeat-run idempotency")
+        print("PASS: separate-git-dir MI50 worktree resolves outside its checkout cwd")
         print("PASS: only known dangling Windows .bat aliases pruned")
         print("PASS: archive paths and symlinks contained under /opt/rocm")
         print("PASS: profile, extension, kernel patch, and customizer staged")
