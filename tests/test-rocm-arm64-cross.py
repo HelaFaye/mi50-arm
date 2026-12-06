@@ -64,12 +64,20 @@ checks = {
             "f4b0c14d107e9aae44330e7960a94bba29148885a5494be477904aebf492b307",
         )
     ),
-    "GL dev overlay fetches missing Noble indexes atomically and validates XZ streams": (
+    "GL dev overlay fetches the missing Noble base index atomically and validates XZ": (
         "def ensure_cached_index(path: Path, url: str)" in SCRIPT
-        and "ensure_cached_index(\n    NOBLE_INDEX" in SCRIPT
-        and "ensure_cached_index(\n    NOBLE_UPDATES_INDEX" in SCRIPT
+        and "ensure_cached_index(\\n    NOBLE_INDEX" in SCRIPT
+        and "NOBLE_UPDATES_INDEX" not in SCRIPT
         and "lzma.open(temporary, \"rt\", errors=\"replace\")" in SCRIPT
         and "os.replace(temporary, path)" in SCRIPT
+    ),
+    "X11 development headers match the unchanged Noble base runtime": (
+        '("libx11-dev", "noble", X11_BASE_VERSION, "69b028d3917aae9fb44b2c56aa94739c7a1711afd3c86ccc7117dbf63a91c3c3", {"arm64"})' in SCRIPT
+        and '"libx11-6": X11_BASE_VERSION' in SCRIPT
+        and "X11_UPDATES_VERSION" not in SCRIPT
+        and "reconcile_libx11_runtime_metadata" not in SCRIPT
+        and "NOBLE_UPDATES_INDEX" not in SCRIPT
+        and "reconciled_runtime_packages" not in SCRIPT
     ),
     "Mesa PPA metadata is generated from immutable archive pins, not a live index": (
         "Packages.gz" not in SCRIPT
