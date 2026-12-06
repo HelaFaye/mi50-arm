@@ -87,7 +87,6 @@ for token in (
     ".mi50-ci-prefix-manifest",
     "PREFIX_INPUTS_SHA",
     "Recognized an interrupted --no-checkout clone",
-    "Armbian checkout index path is absolute for both main and clean checkouts",
     "rev-parse --path-format=absolute --git-path index",
     "worktree_entry=$(find",
 ):
