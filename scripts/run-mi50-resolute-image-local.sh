@@ -26,6 +26,7 @@ Environment:
   MI50_LLVM_JOBS       LLVM build parallelism (default: 4).
   MI50_ARMBIAN_REF     Pinned Armbian framework commit/ref.
   MI50_ARMBIAN_TMPFS_SIZE  Size limit for the isolated Armbian .tmp tmpfs (default: 4G).
+  MI50_CONTAINERD_ROOT    Verified external containerd image/snapshot storage root.
 USAGE
 }
 
@@ -57,6 +58,7 @@ fi
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$REPO_ROOT"
+source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
 [ -f .git ] || [ -d .git ] || fail 'Run this script from a normal Git checkout.'
 GIT_SHA=$(git rev-parse HEAD)
 GIT_BRANCH=$(git branch --show-current)
@@ -122,25 +124,7 @@ if [ "$MODE" = all ] || [ "$MODE" = image ] || [ "$MODE" = patch ]; then
       command -v "$cmd" >/dev/null 2>&1 || fail "Missing image-build host prerequisite: $cmd"
     done
   fi
-  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) \
-    || fail 'Docker daemon is unavailable to this user; start Docker and verify docker info works without sudo.'
-  [ -d "$DOCKER_ROOT" ] || fail "Docker reported a missing data root: $DOCKER_ROOT"
-  BUILDER_FS_ID=$(stat -f -c '%d' "$BUILDER_ROOT") || fail 'Could not identify the builder filesystem.'
-  DOCKER_FS_ID=$(sudo -n stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem; refresh sudo with sudo -v.'
-  if [ "$BUILDER_FS_ID" = "$DOCKER_FS_ID" ]; then
-    # The builder-root free-space check already accounts for image layers,
-    # named volumes, build data, and release staging on this same filesystem.
-    DOCKER_FREE_KB=$FREE_KB
-  else
-    DOCKER_FREE_KB=$(sudo -n df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
-    [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage.'
-    MIN_DOCKER_FREE_GIB=50
-    if [ "$MODE" = patch ]; then MIN_DOCKER_FREE_GIB=10; fi
-    MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
-    if [ "$DOCKER_FREE_KB" -lt "$MIN_DOCKER_FREE_KB" ]; then
-      fail "Need at least $MIN_DOCKER_FREE_GIB GiB free on Docker storage at $DOCKER_ROOT; found $((DOCKER_FREE_KB / 1024 / 1024)) GiB. Move Docker's data root to adequate storage or free space before building."
-    fi
-  fi
+  mi50_check_docker_storage "$BUILDER_ROOT" "$MODE"
   if [ "$MODE" = all ] || [ "$MODE" = image ]; then
     sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed.'
   fi

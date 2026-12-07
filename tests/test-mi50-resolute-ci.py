@@ -12,6 +12,7 @@ WORKFLOW = ROOT / ".github/workflows/mi50-resolute-image.yml"
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 BUILDER = ROOT / "scripts/ci-build-mi50-resolute-image.sh"
 LOCAL_RUNNER = ROOT / "scripts/run-mi50-resolute-image-local.sh"
+STORAGE_CHECKER = ROOT / "scripts/mi50-docker-storage.sh"
 VERIFIER = ROOT / "scripts/verify-mi50-resolute-image.sh"
 ELF_CHECKER = ROOT / "scripts/check-mi50-image-elf-deps.py"
 DOC = ROOT / "docs/MI50-IMAGE-CI.md"
@@ -19,7 +20,7 @@ READINESS = ROOT / "docs/RELEASE-READINESS.md"
 ARMBIAN_TMP_PATCH = ROOT / "armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
 KERNEL_FAMILY_CONFIG = ROOT / "armbian/config/sources/families/rockchip-rk3588.conf"
 
-for path in (WORKFLOW, CI_WORKFLOW, BUILDER, LOCAL_RUNNER, VERIFIER,
+for path in (WORKFLOW, CI_WORKFLOW, BUILDER, LOCAL_RUNNER, STORAGE_CHECKER, VERIFIER,
              ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG):
     if not path.is_file():
         raise SystemExit(f"Required MI50 image-build file is missing: {path.relative_to(ROOT)}")
@@ -28,6 +29,7 @@ workflow = WORKFLOW.read_text()
 ci_workflow = CI_WORKFLOW.read_text()
 builder = BUILDER.read_text()
 local_runner = LOCAL_RUNNER.read_text()
+storage_checker = STORAGE_CHECKER.read_text()
 verifier = VERIFIER.read_text()
 doc = DOC.read_text()
 readiness = READINESS.read_text()
@@ -198,8 +200,6 @@ for token in (
     "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)",
     './compile.sh "${ARMBIAN_BUILD_ARGS[@]}"',
     "PREFER_DOCKER=yes",
-    "docker info --format '{{.DockerRootDir}}'",
-    "MIN_DOCKER_FREE_GIB=50",
     "scripts/verify-mi50-resolute-image.sh",
     "amdgpu_ttm.o",
     "KERNEL_SOURCE_REF=commit:18432203ad73e7a43af5a25973d8c8f0746a8121",
@@ -230,8 +230,6 @@ for token in (
     "general-can-4",
     "general-can-5",
     "general-can-6",
-    "docker info --format '{{.DockerRootDir}}'",
-    "MIN_DOCKER_FREE_GIB=50",
     ".mi50-ci-prefix-manifest",
     "PREFIX_INPUTS_SHA",
     "Recognized an interrupted --no-checkout clone",
@@ -311,8 +309,6 @@ for token in (
     "MIN_FREE_GIB=120",
     "MIN_FREE_GIB=50",
     "24 * 1024 * 1024",
-    "docker info --format '{{.DockerRootDir}}'",
-    "MIN_DOCKER_FREE_GIB=50",
     "clang --print-targets",
     "sudo -n losetup",
     "Refreshing sudo authorization before the Armbian Docker image stage",
@@ -394,8 +390,20 @@ print("PASS: ordinary CI is separate from the manual full-image workflow")
 if "PREFER_DOCKER=yes" not in builder:
     raise SystemExit("The Armbian image build must use the supported Docker container path")
 for script in (local_runner, builder):
-    if "docker info --format '{{.DockerRootDir}}'" not in script or "MIN_DOCKER_FREE_GIB=50" not in script:
-        raise SystemExit("Image preflight must verify Docker daemon access and separate Docker storage")
+    if 'source "$REPO_ROOT/scripts/mi50-docker-storage.sh"' not in script:
+        raise SystemExit("Both MI50 entry points must use the shared Docker/containerd storage preflight")
+for token in (
+    "docker info --format '{{.DockerRootDir}}'",
+    "MI50_CONTAINERD_ROOT",
+    "min_primary=50",
+    "min_metadata=10",
+    "containerd image/snapshot storage",
+    "Docker data root",
+):
+    if token not in storage_checker:
+        raise SystemExit(f"Shared containerd storage preflight is missing a capacity guard: {token}")
+if 'FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$"' not in builder:
+    raise SystemExit("Family config staging must use a process-unique temporary filename")
 if "Native Armbian image assembly" in local_runner or "NO_HOST_RELEASE_CHECK=yes" in builder or "OFFLINE_WORK=yes" in builder:
     raise SystemExit("The Docker image build must not use the unsupported native-host bypass")
 

@@ -93,6 +93,12 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   as image mode, and must not compile the kernel or touch the ROCm prefix.
 - Armbian image assembly must use its supported `PREFER_DOCKER=yes` path.
   Do not bypass Docker host checks with native-host release-check overrides.
+- When Docker uses an external containerd image/snapshot store, pass its
+  verified active root as `MI50_CONTAINERD_ROOT`. The shared preflight checks
+  at least 50 GiB there (10 GiB for patch-only mode) and retains a separate
+  10 GiB minimum for a distinct Docker data-root holding metadata/volumes.
+  The Carbide local launcher must verify the dockerd-selected containerd
+  daemon before setting this variable; do not point it at an inactive store.
 - For the Orange Pi 5 Plus, Armbian initially resolves the family override
   from `BOARDFAMILY=rockchip-rk3588` before the core family file changes
   `LINUXFAMILY` to `rockchip64`. Install current-branch overrides as

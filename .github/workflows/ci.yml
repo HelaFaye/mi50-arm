@@ -28,6 +28,8 @@ jobs:
         run: python3 tests/test-mi50-resolute-prepare.py
       - name: MI50 Resolute rebuild workflow policy checks
         run: python3 tests/test-mi50-resolute-ci.py
+      - name: Docker/containerd external-store capacity regression tests
+        run: tests/test-mi50-containerd-storage.sh
       - name: shellcheck MI50 Armbian image integration
         run: >-
           shellcheck -x armbian/image/*.sh

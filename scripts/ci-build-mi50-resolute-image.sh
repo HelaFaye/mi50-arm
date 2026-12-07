@@ -22,6 +22,7 @@ MODE=${1:-}
 case "$MODE" in rocm|image|patch) ;; *) fail "Usage: $0 rocm|image|patch" ;; esac
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
@@ -92,23 +93,7 @@ if [ "$MODE" = rocm ]; then
 else
   command -v sudo >/dev/null 2>&1 || fail 'sudo is required for Armbian image build and read-only image inspection'
   command -v docker >/dev/null 2>&1 || fail 'Docker Engine is required for the supported containerized Armbian build'
-  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) \
-    || fail 'Docker daemon is unavailable to this user; verify docker info works without sudo'
-  [ -d "$DOCKER_ROOT" ] || fail "Docker reported a missing data root: $DOCKER_ROOT"
-  BUILDER_FS_ID=$(stat -f -c '%d' "$BUILDER_ROOT") || fail 'Could not identify the builder filesystem'
-  DOCKER_FS_ID=$(sudo -n stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem; refresh sudo with sudo -v'
-  if [ "$BUILDER_FS_ID" = "$DOCKER_FS_ID" ]; then
-    DOCKER_FREE_KB=$FREE_KB
-  else
-    DOCKER_FREE_KB=$(sudo -n df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
-    [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage'
-    MIN_DOCKER_FREE_GIB=50
-    if [ "$MODE" = patch ]; then MIN_DOCKER_FREE_GIB=10; fi
-    MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
-    if [ "$DOCKER_FREE_KB" -lt "$MIN_DOCKER_FREE_KB" ]; then
-      fail "Need at least $MIN_DOCKER_FREE_GIB GiB free on Docker storage at $DOCKER_ROOT; found $((DOCKER_FREE_KB / 1024 / 1024)) GiB"
-    fi
-  fi
+  mi50_check_docker_storage "$BUILDER_ROOT" "$MODE"
   if [ "$MODE" = image ]; then
     sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed'
   fi

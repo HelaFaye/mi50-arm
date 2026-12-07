@@ -50,15 +50,22 @@ prefix. The script checks RAM, disk space, architecture, the cross-build
 toolchain, Docker CLI/daemon access, Docker's data-root, loop-mount
 permissions, and gfx906/AArch64 compiler targets before starting an expensive
 build. If Docker's data-root is on a different filesystem from the builder
-workspace, preflight requires at least 50 GiB free there too. If they share a
-filesystem, the builder-space check accounts for both. It refuses a dirty
-checkout so the artifact's source commit is unambiguous.
+workspace, the default Docker storage check requires at least 50 GiB free
+there. For Docker's containerd image store on a separate filesystem, set
+`MI50_CONTAINERD_ROOT` to the active containerd root: preflight requires
+50 GiB free there and 10 GiB on a distinct Docker data-root for metadata and
+volumes. If either storage root shares the builder filesystem, the builder
+capacity check accounts for it. The Carbide local launcher verifies the
+containerd root selected by dockerd before exporting this variable. The
+builder refuses a dirty checkout so the artifact's source commit is unambiguous.
 
 Armbian is invoked with `PREFER_DOCKER=yes`, its supported containerized
 build path. The pinned Armbian framework uses its Debian Trixie build
 environment, so the host does not need Armbian's Debian-specific host
 packages. Armbian's Docker launcher creates a build container and named cache
-volumes; both consume storage under Docker's data-root. The host must allow
+volumes. With Docker's containerd image store enabled, image layers and
+snapshots live under containerd's configured root, while Docker's data-root
+continues to hold daemon metadata and volumes. The host must allow
 the current user to run `docker info` and use the Docker daemon (normally via
 the `docker` group). The launcher also checks non-interactive sudo access
 for the host-side image audit and loop-device operations (`losetup`,
@@ -195,7 +202,10 @@ Use any Docker-capable x86-64 Linux host as the builder host; Ubuntu 24.04 is
 a convenient reference. It needs at least 24 GiB RAM, 120 GiB free on the
 builder filesystem, and a working Docker daemon. If Docker's data-root is on
 a separate filesystem, leave at least 50 GiB free there for the Armbian image
-and named cache volumes. The runner must have Docker access plus non-interactive
+and named cache volumes. When Docker's containerd image store has its own
+root, require 50 GiB free on that root and 10 GiB on a distinct Docker
+data-root; set `MI50_CONTAINERD_ROOT` to the active root after switching the
+Docker profile. The runner must have Docker access plus non-interactive
 sudo permission for host-side loop-device attachment and `mount`/`umount`
 operations used by the read-only image audit.
 
@@ -226,8 +236,8 @@ sudo apt-get install -y --no-install-recommends \
 
 Docker Engine and Buildx are required for the image stage. Start the Docker
 daemon and confirm the runner account can run `docker info` without sudo.
-The workflow checks Docker access and Docker data-root capacity before
-building. The host's Clang/LLVM, `mmdebstrap` or `debootstrap`, and
+The workflow checks Docker access and the configured Docker/containerd
+storage capacity before building. The host's Clang/LLVM, `mmdebstrap` or `debootstrap`, and
 `qemu-aarch64-static` or `qemu-aarch64` remain necessary for the separate
 ROCm cross-build; the Armbian image-stage host dependencies live in the
 Debian Trixie build container.
