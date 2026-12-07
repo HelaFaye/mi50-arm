@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # CI entrypoint for the persistent, self-hosted MI50 image builder.
-# Usage: ci-build-mi50-resolute-image.sh rocm|image
+# Usage: ci-build-mi50-resolute-image.sh rocm|image|patch
 
 fail() { printf '[mi50-ci] ERROR: %s\n' "$*" >&2; exit 1; }
 log()  { printf '\n[mi50-ci] %s\n' "$*"; }
@@ -19,7 +19,7 @@ prefix_inputs_sha() {
 }
 
 MODE=${1:-}
-case "$MODE" in rocm|image) ;; *) fail "Usage: $0 rocm|image" ;; esac
+case "$MODE" in rocm|image|patch) ;; *) fail "Usage: $0 rocm|image|patch" ;; esac
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
@@ -52,6 +52,9 @@ if [ "$MODE" = image ]; then
   # The ROCm prefix already occupies this workspace. Keep the upstream
   # Armbian container-build baseline available for image assembly.
   MIN_FREE_GIB=50
+elif [ "$MODE" = patch ]; then
+  # Patch-only validation reuses existing Armbian source trees and needs no image/prefix space.
+  MIN_FREE_GIB=10
 fi
 MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
@@ -69,7 +72,10 @@ case "$MODE" in
     MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config)
     ;;
   image)
-    MODE_TOOLS=(zstd fdisk blkid losetup mount umount mountpoint split)
+    MODE_TOOLS=(zstd fdisk blkid losetup mount umount mountpoint split docker sudo)
+    ;;
+  patch)
+    MODE_TOOLS=(docker sudo mount umount mountpoint)
     ;;
 esac
 for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
@@ -97,13 +103,16 @@ else
     DOCKER_FREE_KB=$(sudo -n df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
     [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage'
     MIN_DOCKER_FREE_GIB=50
+    if [ "$MODE" = patch ]; then MIN_DOCKER_FREE_GIB=10; fi
     MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
     if [ "$DOCKER_FREE_KB" -lt "$MIN_DOCKER_FREE_KB" ]; then
       fail "Need at least $MIN_DOCKER_FREE_GIB GiB free on Docker storage at $DOCKER_ROOT; found $((DOCKER_FREE_KB / 1024 / 1024)) GiB"
     fi
   fi
-  sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed'
-  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed'
+  if [ "$MODE" = image ]; then
+    sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed'
+  fi
+  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before Armbian temporary mount (sudo -v); mount check failed'
   sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed'
 fi
 
@@ -183,8 +192,28 @@ cleanup_image_tmp_mount() {
   return "$cleanup_status"
 }
 
+prepare_image_tmpfs() {
+  log "Preparing a dedicated executable/device-capable tmpfs for Armbian's .tmp Docker bind mount."
+  local tmpfs_size=${MI50_ARMBIAN_TMPFS_SIZE:-4G}
+  [[ "$tmpfs_size" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $tmpfs_size"
+  mkdir -p "$IMAGE_TMP_PATH"
+  mountpoint -q "$IMAGE_TMP_PATH" && fail "Refusing to cover an existing mount at $IMAGE_TMP_PATH"
+  local tmp_entry
+  tmp_entry=$(find "$IMAGE_TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
+  [ -z "$tmp_entry" ] || fail "Refusing to hide existing files in Armbian .tmp: $IMAGE_TMP_PATH"
+  sudo -n mount -t tmpfs -o "size=$tmpfs_size,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
+  IMAGE_TMPFS_MOUNTED=1
+  local tmpfs_options
+  tmpfs_options=$(findmnt -T "$IMAGE_TMP_PATH" --output OPTIONS --raw --notruncate --noheadings) || fail "Could not inspect the dedicated Armbian .tmp tmpfs."
+  case "$tmpfs_options" in
+    *nodev*|*noexec*) fail "Armbian .tmp tmpfs did not retain dev+exec mount options: $tmpfs_options" ;;
+  esac
+  log "Armbian .tmp tmpfs mounted with safe isolated options ($tmpfs_size): $tmpfs_options"
+}
+
 update_armbian_checkout "$ARMBIAN_BUILD"
-if [ "$MODE" = image ]; then
+if [ "$MODE" = image ] || [ "$MODE" = patch ]; then
+  [ -d "$CLEAN/.git" ] || fail "Isolated Armbian clean checkout is missing: $CLEAN"
   update_armbian_checkout "$CLEAN"
   [ -s "$IMAGE_TMP_PATCH" ] || fail "Armbian .tmp mount compatibility patch is missing: $IMAGE_TMP_PATCH"
   log 'Applying the pinned Armbian Docker .tmp mount compatibility patch.'
@@ -192,6 +221,76 @@ if [ "$MODE" = image ]; then
   git -C "$CLEAN" apply --unidiff-zero "$IMAGE_TMP_PATCH"
   IMAGE_TMP_PATCH_APPLIED=1
   trap 'cleanup_image_tmp_mount || printf "[mi50-ci] WARNING: image workspace cleanup was incomplete.\n" >&2' EXIT
+fi
+
+
+
+if [ "$MODE" = patch ]; then
+  FAMILY_CONFIG_SOURCE="$REPO_ROOT/armbian/config/sources/families/rockchip-rk3588.conf"
+  [ -s "$FAMILY_CONFIG_SOURCE" ] || fail "Pinned RK3588 family config is missing: $FAMILY_CONFIG_SOURCE"
+  FAMILY_CONFIG_REL="$KERNEL_FAMILY_CONFIG_REL"
+  FAMILY_CONFIG="$CLEAN/$FAMILY_CONFIG_REL"
+  mkdir -p "$(dirname "$FAMILY_CONFIG")"
+  FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$"
+  install -m 0644 "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG_TMP"
+  if [ -e "$FAMILY_CONFIG" ]; then
+    if ! cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+      rm -f "$FAMILY_CONFIG_TMP"
+      fail "Existing $FAMILY_CONFIG differs from the pinned MI50 family config; refusing to overwrite."
+    fi
+    rm -f "$FAMILY_CONFIG_TMP"
+  else
+    mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
+  fi
+  grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_CONFIG" \
+    || fail "RK3588 family config does not pin Linux 6.18.67: $FAMILY_CONFIG"
+
+  USERPATCH_CAN_DIR="$CLEAN/userpatches/kernel/archive/rockchip64-6.18"
+  CORE_CAN_DIR="$CLEAN/patch/kernel/archive/rockchip64-6.18"
+  [ -d "$USERPATCH_CAN_DIR" ] || fail "User kernel patch directory is missing: $USERPATCH_CAN_DIR"
+  mapfile -t EMPTY_CAN_OVERRIDES < <(find "$USERPATCH_CAN_DIR" -maxdepth 1 -type f -iname '*can*' -size 0c -printf '%f\n' | LC_ALL=C sort)
+  [ "${#EMPTY_CAN_OVERRIDES[@]}" -eq 1 ] || fail "Expected exactly one empty CAN patch override in $USERPATCH_CAN_DIR; found ${#EMPTY_CAN_OVERRIDES[@]}"
+  CAN_OVERRIDE_NAME=${EMPTY_CAN_OVERRIDES[0]}
+  [ -f "$CORE_CAN_DIR/$CAN_OVERRIDE_NAME" ] || fail "Empty CAN override does not shadow a tracked Armbian patch: $CAN_OVERRIDE_NAME"
+  for patch_family in general-can-4 general-can-5 general-can-6; do
+    find "$CORE_CAN_DIR" -maxdepth 1 -type f -name "$patch_family-*.patch" -print -quit | grep -q . \
+      || fail "Expected Armbian CAN patch family entry is missing: $patch_family"
+  done
+
+  prepare_image_tmpfs
+  log "Running Armbian's kernel-patch action only; this does not compile the kernel or build an image."
+  (
+    cd "$CLEAN"
+    ./compile.sh BOARD=orangepi5-plus BRANCH=current RELEASE=resolute KERNEL_GIT=shallow kernel-patch PREFER_DOCKER=yes
+  )
+  cleanup_image_tmp_mount
+  trap - EXIT
+
+  PATCH_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-kernel-patch-*.log.ans' \
+    -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
+  [ -n "$PATCH_LOG" ] && [ -f "$PATCH_LOG" ] || fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
+  grep -F 'Sourcing family configuration' "$PATCH_LOG" | grep -Fq "$FAMILY_CONFIG_REL" \
+    || fail "Armbian did not source the intended RK3588 family override: $FAMILY_CONFIG_REL"
+  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG" \
+    || fail "Armbian patch log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
+  grep -Fq "Skipping empty patch file" "$PATCH_LOG" \
+    && grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG" \
+    || fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
+  for patch_family in general-can-4 general-can-5 general-can-6; do
+    grep -Fq "$patch_family" "$PATCH_LOG" \
+      || fail "Armbian patch log does not retain $patch_family"
+  done
+  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG"; then
+    fail "Armbian patch log contains patch-application failures: $PATCH_LOG"
+  fi
+
+  log "PASS: Armbian patch stack applied without compilation or image assembly."
+  log "Kernel source: $KERNEL_SOURCE_REF"
+  log "Family config: $FAMILY_CONFIG_REL ($(sha256sum "$FAMILY_CONFIG" | awk '{print $1}'))"
+  log "Empty CAN override skipped: $CAN_OVERRIDE_NAME"
+  log "Patch log: $PATCH_LOG"
+  sha256sum "$PATCH_LOG"
+  exit 0
 fi
 
 if [ "$MODE" = rocm ]; then
@@ -269,20 +368,7 @@ grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$KERNEL_FAMILY_C
   || fail "Armbian family override does not pin the expected kernel source: $KERNEL_SOURCE_REF"
 KERNEL_FAMILY_CONFIG_SHA=$(sha256sum "$KERNEL_FAMILY_CONFIG" | awk '{print $1}')
 
-log "Preparing a dedicated executable/device-capable tmpfs for Armbian's .tmp Docker bind mount."
-TMPFS_SIZE=${MI50_ARMBIAN_TMPFS_SIZE:-4G}
-[[ "$TMPFS_SIZE" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $TMPFS_SIZE"
-mkdir -p "$IMAGE_TMP_PATH"
-mountpoint -q "$IMAGE_TMP_PATH" && fail "Refusing to cover an existing mount at $IMAGE_TMP_PATH"
-TMP_ENTRY=$(find "$IMAGE_TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
-[ -z "$TMP_ENTRY" ] || fail "Refusing to hide existing files in Armbian .tmp: $IMAGE_TMP_PATH"
-sudo -n mount -t tmpfs -o "size=$TMPFS_SIZE,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
-IMAGE_TMPFS_MOUNTED=1
-TMPFS_OPTIONS=$(findmnt -T "$IMAGE_TMP_PATH" --output OPTIONS --raw --notruncate --noheadings) || fail "Could not inspect the dedicated Armbian .tmp tmpfs."
-case "$TMPFS_OPTIONS" in
-  *nodev*|*noexec*) fail "Armbian .tmp tmpfs did not retain dev+exec mount options: $TMPFS_OPTIONS" ;;
-esac
-log "Armbian .tmp tmpfs mounted with safe isolated options ($TMPFS_SIZE): $TMPFS_OPTIONS"
+prepare_image_tmpfs
 
 log "Building Orange Pi 5 Plus Resolute KDE image inside Armbian's Docker build environment."
 ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)

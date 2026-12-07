@@ -76,6 +76,33 @@ The temporary tmpfs is unmounted and the Armbian source patch is reversed
 after the compile, including on normal failure cleanup. Its maximum size
 defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
 
+## Patch-only kernel validation
+
+The `patch` mode reuses the same pinned Armbian checkout, Docker `.tmp`
+bind-mount compatibility patch, and host tmpfs (`dev,exec,nosuid`) used by
+image mode, but runs only Armbian's `kernel-patch` action. It stages the
+tracked `rockchip-rk3588.conf` family override, then requires the log to
+prove that Linux 6.18.67 was selected, the empty CAN override was skipped,
+and the remaining CAN patch families were retained. It does not compile
+the kernel, rebuild ROCm, assemble an image, or read/write the ROCm prefix.
+
+Run from the current Carbide checkout after updating its MI50 gitlink and
+the separate MI50 source checkout to the same exact commit:
+
+```bash
+cd "$VOL/Carbide"
+sudo -v
+MI50_BUILDER_ROOT="$VOL/mi50-arm/build" \\
+  bash image/build-platform-base.sh \\
+    --platform-source "$VOL/mi50-arm" patch
+```
+
+The operation updates only the dedicated Armbian framework worktrees and
+the userpatches family override. It refuses a conflicting existing family
+file or tracked Armbian worktree modifications, preserves other
+userpatches overrides, and reverses the temporary Armbian `.tmp` source
+patch plus tmpfs mount during cleanup.
+
 The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.67 at
 `commit:18432203ad73e7a43af5a25973d8c8f0746a8121`. The override is installed as
 `userpatches/config/sources/families/rockchip-rk3588.conf`: Armbian resolves

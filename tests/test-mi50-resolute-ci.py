@@ -192,6 +192,8 @@ for token in (
 
 for token in (
     "scripts/build-rocm-arm64-cross.sh",
+    "kernel-patch PREFER_DOCKER=yes",
+    "KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf",
     "scripts/prepare-mi50-resolute-image.sh",
     "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)",
     './compile.sh "${ARMBIAN_BUILD_ARGS[@]}"',
@@ -218,6 +220,16 @@ for token in (
     '"status": "not_tested"',
     "MIN_FREE_GIB=120",
     "MIN_FREE_GIB=50",
+    "MIN_FREE_GIB=10",
+    'case "$MODE" in rocm|image|patch)',
+    "prepare_image_tmpfs()",
+    "prepare_image_tmpfs",
+    "log-kernel-patch-*.log.ans",
+    "Skipping empty patch file",
+    "USERPATCH_CAN_DIR",
+    "general-can-4",
+    "general-can-5",
+    "general-can-6",
     "docker info --format '{{.DockerRootDir}}'",
     "MIN_DOCKER_FREE_GIB=50",
     ".mi50-ci-prefix-manifest",
@@ -242,6 +254,24 @@ for token in (
     if token not in builder:
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
 
+
+patch_validation = builder.split('if [ "$MODE" = patch ]; then\n  FAMILY_CONFIG_SOURCE=', 1)[1].split(
+    'if [ "$MODE" = rocm ]; then\n  PREFIX_INPUTS_SHA=', 1
+)[0]
+for token in (
+    "kernel-patch PREFER_DOCKER=yes",
+    "KERNEL_SOURCE_REF",
+    "Skipping empty patch file",
+    "USERPATCH_CAN_DIR",
+    "general-can-4",
+    "general-can-5",
+    "general-can-6",
+    "log-kernel-patch-*.log.ans",
+    "prepare_image_tmpfs",
+    "cleanup_image_tmp_mount",
+):
+    if token not in patch_validation:
+        raise SystemExit(f"Patch-only validation is missing a required guard: {token}")
 
 image_validation = builder.split('PREFIX="$WORK_ROOT/target-rocm"', 1)[1].split(
     "log 'Preparing the isolated Armbian Resolute profile and overlay.'", 1
@@ -272,7 +302,7 @@ if LOCAL_RUNNER.stat().st_mode & 0o111 == 0:
     raise SystemExit("Local image builder must be executable because the workflow and README invoke it directly.")
 
 for token in (
-    "[all|rocm|image]",
+    "[all|rocm|image|patch]",
     "--check-only",
     "CHECK_ONLY=1",
     "Preflight passed for mode",
@@ -288,6 +318,7 @@ for token in (
     "Refreshing sudo authorization before the Armbian Docker image stage",
     "sudo -v",
     "scripts/ci-build-mi50-resolute-image.sh",
+    'ci-build-mi50-resolute-image.sh" patch',
     "gh auth status",
     "gh api",
     "gh release create",

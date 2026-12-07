@@ -85,9 +85,12 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   `scripts/run-mi50-resolute-image-local.sh`; its host requirements, storage
   layout, output locations, and release evidence are documented in
   `docs/MI50-IMAGE-CI.md`.
-- Run `all --check-only` before starting the ROCm/Armbian build. Use
+- Run `all --check-only` before a complete ROCm/Armbian rebuild. Use
   `all` for a complete rebuild, `rocm` for the ARM64 ROCm/HIP core prefix,
-  or `image` only when reusing a prefix with a matching provenance manifest.
+  `patch` for Armbian kernel-patch-stack validation only, or `image` only
+  when reusing a prefix with a matching provenance manifest. The `patch`
+  mode must use the same checked Docker `.tmp` bind-mount/tmpfs workaround
+  as image mode, and must not compile the kernel or touch the ROCm prefix.
 - Armbian image assembly must use its supported `PREFER_DOCKER=yes` path.
   Do not bypass Docker host checks with native-host release-check overrides.
 - For the Orange Pi 5 Plus, Armbian initially resolves the family override
