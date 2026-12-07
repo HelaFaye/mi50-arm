@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # CI entrypoint for the persistent, self-hosted MI50 image builder.
-# Usage: ci-build-mi50-resolute-image.sh rocm|image
+# Usage: ci-build-mi50-resolute-image.sh rocm|image|patch
 
 fail() { printf '[mi50-ci] ERROR: %s\n' "$*" >&2; exit 1; }
 log()  { printf '\n[mi50-ci] %s\n' "$*"; }
@@ -19,12 +19,15 @@ prefix_inputs_sha() {
 }
 
 MODE=${1:-}
-case "$MODE" in rocm|image) ;; *) fail "Usage: $0 rocm|image" ;; esac
+case "$MODE" in rocm|image|patch) ;; *) fail "Usage: $0 rocm|image|patch" ;; esac
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
+KERNEL_SOURCE_REF=commit:18432203ad73e7a43af5a25973d8c8f0746a8121
+KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf
 BUILD_JOBS=${MI50_BUILD_JOBS:-4}
 LLVM_JOBS=${MI50_LLVM_JOBS:-4}
 
@@ -45,9 +48,18 @@ done
 # to standard GitHub-hosted runners: the finished raw image alone is 15.59 GiB.
 FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 [ -n "$FREE_KB" ] || fail "Could not determine free space for $BUILDER_ROOT"
-MIN_FREE_KB=$((120 * 1024 * 1024))
+MIN_FREE_GIB=120
+if [ "$MODE" = image ]; then
+  # The ROCm prefix already occupies this workspace. Keep the upstream
+  # Armbian container-build baseline available for image assembly.
+  MIN_FREE_GIB=50
+elif [ "$MODE" = patch ]; then
+  # Patch-only validation reuses existing Armbian source trees and needs no image/prefix space.
+  MIN_FREE_GIB=10
+fi
+MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
-  fail "Need at least 120 GiB free on $BUILDER_ROOT; found $((FREE_KB / 1024 / 1024)) GiB"
+  fail "Need at least $MIN_FREE_GIB GiB free on $BUILDER_ROOT for mode '$MODE'; found $((FREE_KB / 1024 / 1024)) GiB"
 fi
 
 [ "$(uname -m)" = x86_64 ] || fail "The ROCm cross-build requires an x86_64 host; found $(uname -m)"
@@ -55,13 +67,16 @@ MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 if ! [[ "$MEM_KB" =~ ^[0-9]+$ ]] || (( MEM_KB < 24 * 1024 * 1024 )); then
   fail 'Need at least 24 GiB RAM for ROCm/LLVM and Armbian builds'
 fi
-COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file)
+COMMON_TOOLS=(git python3 readelf findmnt tar patch sha256sum file stat)
 case "$MODE" in
   rocm)
-    MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config qemu-aarch64-static mmdebstrap)
+    MODE_TOOLS=(clang clang++ ld.lld llvm-objcopy llvm-strip cmake ninja pkg-config)
     ;;
   image)
-    MODE_TOOLS=(docker zstd fdisk blkid losetup mount umount mountpoint)
+    MODE_TOOLS=(zstd fdisk blkid losetup mount umount mountpoint split docker sudo)
+    ;;
+  patch)
+    MODE_TOOLS=(docker sudo mount umount mountpoint)
     ;;
 esac
 for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
@@ -69,15 +84,21 @@ for cmd in "${COMMON_TOOLS[@]}" "${MODE_TOOLS[@]}"; do
 done
 
 if [ "$MODE" = rocm ]; then
+  command -v mmdebstrap >/dev/null 2>&1 || command -v debootstrap >/dev/null 2>&1 || fail 'Missing ARM64 sysroot bootstrap tool (mmdebstrap or debootstrap)'
+  command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 || fail 'Missing QEMU AArch64 user-mode emulator (qemu-aarch64-static or qemu-aarch64)'
+
   clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host clang has no AMDGPU backend'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || fail 'Host clang cannot assemble gfx906 AMDGPU input'
 else
-  docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
-  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for read-only image inspection'
-  sudo -n losetup --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for losetup'
-  sudo -n mount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for mount'
-  sudo -n umount --version >/dev/null 2>&1 || fail 'Runner needs passwordless sudo for umount'
+  command -v sudo >/dev/null 2>&1 || fail 'sudo is required for Armbian image build and read-only image inspection'
+  command -v docker >/dev/null 2>&1 || fail 'Docker Engine is required for the supported containerized Armbian build'
+  mi50_check_docker_storage "$BUILDER_ROOT" "$MODE"
+  if [ "$MODE" = image ]; then
+    sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed'
+  fi
+  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before Armbian temporary mount (sudo -v); mount check failed'
+  sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed'
 fi
 
 AREA="$BUILDER_ROOT/ArmbianOPi5P"
@@ -95,8 +116,21 @@ update_armbian_checkout() {
     fail "Refusing to use non-Git Armbian path: $path"
   fi
 
-  if ! git -C "$path" diff --quiet || ! git -C "$path" diff --cached --quiet; then
-    fail "Tracked modifications exist in dedicated Armbian checkout: $path"
+  local index_path
+  index_path=$(git -C "$path" rev-parse --path-format=absolute --git-path index)
+  if [ ! -s "$index_path" ]; then
+    # A previous invocation may have stopped after "git clone --no-checkout".
+    # That state has no index and no populated work tree; ordinary diff checks
+    # misclassify every committed path as a staged deletion. Only hydrate this
+    # exact empty state. Never overwrite files found beside .git.
+    local worktree_entry
+    worktree_entry=$(find "$path" -mindepth 1 -maxdepth 1 ! -name .git -print -quit)
+    [ -z "$worktree_entry" ] || fail "Armbian checkout has no Git index but its work tree is not empty; refusing to overwrite: $path"
+    log "Recognized an interrupted --no-checkout clone; hydrating it now."
+  else
+    if ! git -C "$path" diff --quiet || ! git -C "$path" diff --cached --quiet; then
+      fail "Tracked modifications exist in dedicated Armbian checkout: $path"
+    fi
   fi
   git -C "$path" fetch --depth 1 origin "$ARMBIAN_REF"
   git -C "$path" checkout --detach --force FETCH_HEAD
@@ -107,9 +141,143 @@ update_armbian_checkout() {
   [ -z "$(git -C "$path" status --porcelain --untracked-files=no)" ] || fail "Tracked Armbian checkout is dirty: $path"
 }
 
+IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
+IMAGE_TMP_PATH="$CLEAN/.tmp"
+IMAGE_TMP_PATCH_APPLIED=0
+IMAGE_TMPFS_MOUNTED=0
+
+cleanup_image_tmp_mount() {
+  local cleanup_status=0
+  if [ "$IMAGE_TMPFS_MOUNTED" -eq 1 ]; then
+    if mountpoint -q "$IMAGE_TMP_PATH"; then
+      log "Unmounting the dedicated Armbian .tmp tmpfs."
+      if sudo -n umount "$IMAGE_TMP_PATH"; then
+        IMAGE_TMPFS_MOUNTED=0
+      else
+        printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\n' "$IMAGE_TMP_PATH" >&2
+        cleanup_status=1
+      fi
+    else
+      IMAGE_TMPFS_MOUNTED=0
+    fi
+  fi
+  if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
+    if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
+      if git -C "$CLEAN" apply --unidiff-zero --reverse "$IMAGE_TMP_PATCH"; then
+        IMAGE_TMP_PATCH_APPLIED=0
+      else
+        printf '[mi50-ci] WARNING: Could not reverse the isolated Armbian .tmp mount patch.\n' >&2
+        cleanup_status=1
+      fi
+    else
+      printf '[mi50-ci] WARNING: Armbian mountpoint source no longer matches the applied compatibility patch; leaving it for inspection.\n' >&2
+      cleanup_status=1
+    fi
+  fi
+  return "$cleanup_status"
+}
+
+prepare_image_tmpfs() {
+  log "Preparing a dedicated executable/device-capable tmpfs for Armbian's .tmp Docker bind mount."
+  local tmpfs_size=${MI50_ARMBIAN_TMPFS_SIZE:-4G}
+  [[ "$tmpfs_size" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $tmpfs_size"
+  mkdir -p "$IMAGE_TMP_PATH"
+  mountpoint -q "$IMAGE_TMP_PATH" && fail "Refusing to cover an existing mount at $IMAGE_TMP_PATH"
+  local tmp_entry
+  tmp_entry=$(find "$IMAGE_TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
+  [ -z "$tmp_entry" ] || fail "Refusing to hide existing files in Armbian .tmp: $IMAGE_TMP_PATH"
+  sudo -n mount -t tmpfs -o "size=$tmpfs_size,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
+  IMAGE_TMPFS_MOUNTED=1
+  local tmpfs_options
+  tmpfs_options=$(findmnt -T "$IMAGE_TMP_PATH" --output OPTIONS --raw --notruncate --noheadings) || fail "Could not inspect the dedicated Armbian .tmp tmpfs."
+  case "$tmpfs_options" in
+    *nodev*|*noexec*) fail "Armbian .tmp tmpfs did not retain dev+exec mount options: $tmpfs_options" ;;
+  esac
+  log "Armbian .tmp tmpfs mounted with safe isolated options ($tmpfs_size): $tmpfs_options"
+}
+
 update_armbian_checkout "$ARMBIAN_BUILD"
-if [ "$MODE" = image ]; then
+if [ "$MODE" = image ] || [ "$MODE" = patch ]; then
+  [ -d "$CLEAN/.git" ] || fail "Isolated Armbian clean checkout is missing: $CLEAN"
   update_armbian_checkout "$CLEAN"
+  [ -s "$IMAGE_TMP_PATCH" ] || fail "Armbian .tmp mount compatibility patch is missing: $IMAGE_TMP_PATCH"
+  log 'Applying the pinned Armbian Docker .tmp mount compatibility patch.'
+  git -C "$CLEAN" apply --unidiff-zero --check "$IMAGE_TMP_PATCH" || fail "Armbian .tmp patch does not apply cleanly to selected ref $ARMBIAN_REF."
+  git -C "$CLEAN" apply --unidiff-zero "$IMAGE_TMP_PATCH"
+  IMAGE_TMP_PATCH_APPLIED=1
+  trap 'cleanup_image_tmp_mount || printf "[mi50-ci] WARNING: image workspace cleanup was incomplete.\n" >&2' EXIT
+fi
+
+
+
+if [ "$MODE" = patch ]; then
+  FAMILY_CONFIG_SOURCE="$REPO_ROOT/armbian/config/sources/families/rockchip-rk3588.conf"
+  [ -s "$FAMILY_CONFIG_SOURCE" ] || fail "Pinned RK3588 family config is missing: $FAMILY_CONFIG_SOURCE"
+  FAMILY_CONFIG_REL="$KERNEL_FAMILY_CONFIG_REL"
+  FAMILY_CONFIG="$CLEAN/$FAMILY_CONFIG_REL"
+  mkdir -p "$(dirname "$FAMILY_CONFIG")"
+  FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$$"
+  install -m 0644 "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG_TMP"
+  if [ -e "$FAMILY_CONFIG" ]; then
+    if ! cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+      rm -f "$FAMILY_CONFIG_TMP"
+      fail "Existing $FAMILY_CONFIG differs from the pinned MI50 family config; refusing to overwrite."
+    fi
+    rm -f "$FAMILY_CONFIG_TMP"
+  else
+    mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
+  fi
+  grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_CONFIG" \
+    || fail "RK3588 family config does not pin Linux 6.18.67: $FAMILY_CONFIG"
+
+  USERPATCH_CAN_DIR="$CLEAN/userpatches/kernel/archive/rockchip64-6.18"
+  CORE_CAN_DIR="$CLEAN/patch/kernel/archive/rockchip64-6.18"
+  [ -d "$USERPATCH_CAN_DIR" ] || fail "User kernel patch directory is missing: $USERPATCH_CAN_DIR"
+  mapfile -t EMPTY_CAN_OVERRIDES < <(find "$USERPATCH_CAN_DIR" -maxdepth 1 -type f -iname '*can*' -size 0c -printf '%f\n' | LC_ALL=C sort)
+  [ "${#EMPTY_CAN_OVERRIDES[@]}" -eq 1 ] || fail "Expected exactly one empty CAN patch override in $USERPATCH_CAN_DIR; found ${#EMPTY_CAN_OVERRIDES[@]}"
+  CAN_OVERRIDE_NAME=${EMPTY_CAN_OVERRIDES[0]}
+  [ -f "$CORE_CAN_DIR/$CAN_OVERRIDE_NAME" ] || fail "Empty CAN override does not shadow a tracked Armbian patch: $CAN_OVERRIDE_NAME"
+  for patch_family in general-can-4 general-can-5 general-can-6; do
+    find "$CORE_CAN_DIR" -maxdepth 1 -type f -name "$patch_family-*.patch" -print -quit | grep -q . \
+      || fail "Expected Armbian CAN patch family entry is missing: $patch_family"
+  done
+
+  prepare_image_tmpfs
+  log "Running Armbian's kernel-patch action only; this does not compile the kernel or build an image."
+  (
+    cd "$CLEAN"
+    ./compile.sh BOARD=orangepi5-plus BRANCH=current RELEASE=resolute KERNEL_GIT=shallow kernel-patch PREFER_DOCKER=yes
+  )
+  cleanup_image_tmp_mount
+  trap - EXIT
+
+  PATCH_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-kernel-patch-*.log.ans' \
+    -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
+  if [ -z "$PATCH_LOG" ] || [ ! -f "$PATCH_LOG" ]; then
+    fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
+  fi
+  grep -F 'Sourcing family configuration' "$PATCH_LOG" | grep -Fq "$FAMILY_CONFIG_REL" \
+    || fail "Armbian did not source the intended RK3588 family override: $FAMILY_CONFIG_REL"
+  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG" \
+    || fail "Armbian patch log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
+  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG"; then
+    fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
+  fi
+  for patch_family in general-can-4 general-can-5 general-can-6; do
+    grep -Fq "$patch_family" "$PATCH_LOG" \
+      || fail "Armbian patch log does not retain $patch_family"
+  done
+  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG"; then
+    fail "Armbian patch log contains patch-application failures: $PATCH_LOG"
+  fi
+
+  log "PASS: Armbian patch stack applied without compilation or image assembly."
+  log "Kernel source: $KERNEL_SOURCE_REF"
+  log "Family config: $FAMILY_CONFIG_REL ($(sha256sum "$FAMILY_CONFIG" | awk '{print $1}'))"
+  log "Empty CAN override skipped: $CAN_OVERRIDE_NAME"
+  log "Patch log: $PATCH_LOG"
+  sha256sum "$PATCH_LOG"
+  exit 0
 fi
 
 if [ "$MODE" = rocm ]; then
@@ -165,8 +333,15 @@ grep -Fqx "ROCM_VER=$ROCM_VER" "$PREFIX_MANIFEST" || fail "Cached ROCm prefix ve
 CURRENT_PREFIX_INPUTS_SHA=$(prefix_inputs_sha)
 grep -Fqx "PREFIX_INPUTS_SHA=$CURRENT_PREFIX_INPUTS_SHA" "$PREFIX_MANIFEST" \
   || fail 'Cached ROCm prefix was built from different cross-build inputs; run workflow with rebuild_rocm=true'
+PREFIX_MI50_REPO_SHA=$(sed -n 's/^MI50_REPO_SHA=//p' "$PREFIX_MANIFEST")
+[[ "$PREFIX_MI50_REPO_SHA" =~ ^[0-9a-f]{40}$ ]] \
+  || fail 'Cached ROCm prefix manifest has no valid MI50 source commit'
+log "Reusing ROCm prefix from MI50 source $PREFIX_MI50_REPO_SHA; its exact build-input hash matches this checkout."
+grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST" \
+  || fail "Cached ROCm prefix was built for a different Armbian framework ref (expected $ARMBIAN_REF); run workflow with rebuild_rocm=true"
 
 log 'Preparing the isolated Armbian Resolute profile and overlay.'
+MI50_REPO="$REPO_ROOT" \
 MI50_VOLUME="$BUILDER_ROOT" \
 MI50_AREA="$AREA" \
 MI50_ARMBIAN_BUILD="$ARMBIAN_BUILD" \
@@ -174,12 +349,23 @@ MI50_CLEAN_BUILD="$CLEAN" \
 MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
   bash "$REPO_ROOT/scripts/prepare-mi50-resolute-image.sh"
 
-log 'Building Orange Pi 5 Plus Resolute KDE image through Armbian.'
+KERNEL_FAMILY_CONFIG="$CLEAN/$KERNEL_FAMILY_CONFIG_REL"
+[ -s "$KERNEL_FAMILY_CONFIG" ] || fail "Pinned Armbian family override missing: $KERNEL_FAMILY_CONFIG"
+grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$KERNEL_FAMILY_CONFIG" \
+  || fail "Armbian family override does not pin the expected kernel source: $KERNEL_SOURCE_REF"
+KERNEL_FAMILY_CONFIG_SHA=$(sha256sum "$KERNEL_FAMILY_CONFIG" | awk '{print $1}')
+
+prepare_image_tmpfs
+
+log "Building Orange Pi 5 Plus Resolute KDE image inside Armbian's Docker build environment."
+ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)
 BUILD_STARTED=$(date +%s)
 (
   cd "$CLEAN"
-  PREFER_DOCKER=yes ./compile.sh mi50-resolute
+  ./compile.sh "${ARMBIAN_BUILD_ARGS[@]}"
 )
+cleanup_image_tmp_mount
+trap - EXIT
 
 IMAGE=$(find "$CLEAN/output/images" -maxdepth 1 -type f \
   -name 'Armbian-unofficial*Orangepi5-plus*resolute*current*6.18*kde-plasma*desktop.img' \
@@ -199,8 +385,15 @@ if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
 fi
 grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show the MI50 GTT patch'
-grep -Fq 'amdgpu_gtt_mgr.o' "$BUILD_LOG" \
-  || fail 'Latest Armbian build log does not show amdgpu_gtt_mgr.o compilation'
+grep -F 'Sourcing family configuration' "$BUILD_LOG" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
+  || fail "Armbian build log does not show the userpatches family override being sourced: $KERNEL_FAMILY_CONFIG_REL"
+grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG" \
+  || fail "Armbian build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
+grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
+  || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
+grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \
+  | grep -Fq "/armbian/.tmp ('main temporary dir')" \
+  || fail 'Armbian build log does not show the .tmp mount-option check passing inside Docker'
 
 log "Running read-only image audit: $IMAGE"
 bash "$REPO_ROOT/scripts/verify-mi50-resolute-image.sh" "$IMAGE"
@@ -218,13 +411,14 @@ PAYLOAD_SHA=$(sha256sum "$PAYLOAD" | awk '{print $1}')
 PATCH="$CLEAN/userpatches/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 [ -s "$PATCH" ] || fail "Staged GTT kernel patch missing: $PATCH"
 PATCH_SHA=$(sha256sum "$PATCH" | awk '{print $1}')
+ARMBIAN_TMP_PATCH_SHA=$(sha256sum "$IMAGE_TMP_PATCH" | awk '{print $1}')
 IMAGE_SHA_FILE="$IMAGE.sha256"
 COMPRESSED_SHA_FILE="$COMPRESSED.sha256"
 printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
@@ -243,13 +437,87 @@ manifest = {
     "schema": 1,
     "created_utc": datetime.now(timezone.utc).isoformat(),
     "mi50_arm_commit": git_value(os.environ["REPO_ROOT"], "rev-parse", "HEAD"),
+    "rocm_prefix_source_commit": os.environ["PREFIX_MI50_REPO_SHA"],
     "armbian_build_ref_requested": os.environ["ARMBIAN_REF"],
     "armbian_build_commit": git_value(os.environ["CLEAN"], "rev-parse", "HEAD"),
     "board": "orangepi5-plus",
     "distribution": "Ubuntu 26.04 Resolute",
     "desktop": "KDE Plasma mid",
     "kernel": image.name.split("_current_", 1)[1].split("_kde-plasma", 1)[0],
+    "kernel_source_ref": os.environ["KERNEL_SOURCE_REF"],
+    "kernel_family_config": os.environ["KERNEL_FAMILY_CONFIG_REL"],
+    "kernel_family_config_sha256": os.environ["KERNEL_FAMILY_CONFIG_SHA"],
     "rocm_source_tag": os.environ["ROCM_VER"],
+    # Alpha is awarded only after the two included source-build gates and the
+    # full image-integrity audit pass. Hardware gates remain independently
+    # recorded and earn no points until evidence is attached to this image SHA.
+    "release_channel": "pre-release",
+    "readiness": {
+        "tier": "alpha",
+        "score": 70,
+        "max_score": 100,
+        "gates": {
+            "included_source_component_compile": {
+                "weight": 40,
+                "status": "passed",
+                "components": [
+                    "arm64_rocm_hip_core_prefix",
+                    "mi50_amdgpu_kernel_module",
+                ],
+            },
+            "image_integrity": {
+                "weight": 30,
+                "status": "passed",
+                "checks": [
+                    "fresh_image_identity",
+                    "gpt_partition_table",
+                    "ext4_root_partition",
+                    "resolute_release_identity",
+                    "aarch64_rocm_elf",
+                    "target_rootfs_elf_dependency_closure",
+                    "contained_rocm_symlinks",
+                    "mi50_systemd_udev_integration",
+                    "amdgpu_kernel_module_present",
+                    "zstd_integrity",
+                    "sha256_and_split_reassembly",
+                    "docker_tmp_mount_dev_exec",
+                ],
+            },
+            "orangepi5_plus_boot": {
+                "weight": 15,
+                "status": "not_tested",
+                "successful_cold_boots": 0,
+                "required_cold_boots": 3,
+            },
+            "mi50_pcie_driver_kfd": {
+                "weight": 7,
+                "status": "not_tested",
+                "successful_cold_starts": 0,
+                "required_cold_starts": 5,
+            },
+            "mi50_hip_workload": {
+                "weight": 8,
+                "status": "not_tested",
+                "hip_smoke_passes": 0,
+                "required_hip_smoke_passes": 10,
+                "gpu_parity_passed": False,
+                "inference_soak_minutes": 0,
+                "required_inference_soak_minutes": 30,
+            },
+        },
+    },
+    "component_compile_validation": {
+        "arm64_rocm_hip_core": "passed",
+        "amdgpu_kernel_module": "passed",
+    },
+    "image_integrity_validation": "passed",
+    # Build-time checks do not prove that this image boots or that a physical
+    # MI50 is detected and executes workloads.
+    "hardware_validation": {
+        "orangepi5_plus_boot": "not_tested",
+        "mi50_pcie_enumeration": "not_tested",
+        "mi50_hip_execution": "not_tested",
+    },
     "image_file": image.name,
     "image_bytes": image.stat().st_size,
     "image_sha256": os.environ["IMAGE_SHA"],
@@ -258,14 +526,88 @@ manifest = {
     "compressed_image_sha256": os.environ["COMPRESSED_SHA"],
     "rocm_payload_sha256": os.environ["PAYLOAD_SHA"],
     "gtt_kernel_patch_sha256": os.environ["PATCH_SHA"],
+    "armbian_tmp_mount_patch_sha256": os.environ["ARMBIAN_TMP_PATCH_SHA"],
     "armbian_build_log": Path(os.environ["BUILD_LOG"]).name,
 }
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"Wrote build manifest: {manifest_path}")
 PY
 
-REPORT_DIR="${RUNNER_TEMP:-$BUILDER_ROOT}/mi50-image-report"
+REPORT_DIR="${MI50_IMAGE_REPORT_DIR:-$BUILDER_ROOT/mi50-image-report-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}}"
+REPORT_PARENT=$(dirname "$REPORT_DIR")
+mkdir -p "$REPORT_PARENT"
+[ ! -L "$REPORT_DIR" ] || fail "Refusing to use a symlink as the image report directory: $REPORT_DIR"
 mkdir -p "$REPORT_DIR"
+[ -z "$(find "$REPORT_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ] \
+  || fail "Image release staging directory is not empty: $REPORT_DIR"
+
+# GitHub Releases allow assets smaller than 2 GiB each, while Actions artifact
+# storage is too small for this multi-GiB disk image on common plans. Split
+# the Zstandard stream into 1800 MiB parts and verify reassembly before upload.
+REPORT_FREE_KB=$(df -Pk "$REPORT_DIR" | awk 'NR == 2 {print $4}')
+COMPRESSED_BYTES=$(stat -c %s "$COMPRESSED")
+[[ "$REPORT_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space for release staging directory: $REPORT_DIR"
+REQUIRED_FREE_KB=$(((COMPRESSED_BYTES + 1023) / 1024 + 512 * 1024))
+if [ "$REPORT_FREE_KB" -lt "$REQUIRED_FREE_KB" ]; then
+  fail "Need $((REQUIRED_FREE_KB / 1024)) MiB free to stage the split image and report at $REPORT_DIR; found $((REPORT_FREE_KB / 1024)) MiB"
+fi
+
+COMPRESSED_BASENAME=$(basename "$COMPRESSED")
+IMAGE_BASENAME=$(basename "$IMAGE")
+PART_PREFIX="$REPORT_DIR/$COMPRESSED_BASENAME.part-"
+split -b 1800M -d -a 3 -- "$COMPRESSED" "$PART_PREFIX"
+shopt -s nullglob
+PART_FILES=("$PART_PREFIX"*)
+[ "${#PART_FILES[@]}" -gt 0 ] || fail "Image splitting produced no release assets"
+for part in "${PART_FILES[@]}"; do
+  part_bytes=$(stat -c %s "$part")
+  [ "$part_bytes" -lt 2147483648 ] || fail "Release asset exceeds GitHub's 2 GiB per-file limit: $part"
+done
+REASSEMBLED_SHA=$(cat "${PART_FILES[@]}" | sha256sum | awk '{print $1}')
+[ "$REASSEMBLED_SHA" = "$COMPRESSED_SHA" ] || fail "Split image does not reassemble to the verified Zstandard SHA-256"
+
+cat > "$REPORT_DIR/README-download.txt" <<DOWNLOAD
+MI50 Orange Pi 5 Plus Resolute image — ALPHA PRE-RELEASE
+=======================================================
+
+RELEASE CHANNEL: PRE-RELEASE
+MATURITY TIER: ALPHA
+READINESS SCORE: 70/100
+HARDWARE VALIDATION: NOT TESTED
+KERNEL SOURCE REF: $KERNEL_SOURCE_REF
+ROCm PREFIX SOURCE COMMIT: $PREFIX_MI50_REPO_SHA
+
+The included source-build gates passed (40/40 points): the ARM64 ROCm/HIP
+core prefix and MI50 AMDGPU kernel module. All required image-integrity
+checks passed (30/30 points). This qualifies the artifact as ALPHA (70/100).
+
+BETA requires 3/3 successful cold boots of this exact image SHA-256.
+RELEASE CANDIDATE requires BETA plus 5/5 MI50 PCIe/driver/KFD cold-start
+checks, 10/10 HIP smoke passes, a complete GPU parity pass, and a 30-minute
+inference soak on this exact image.
+
+This image has not been boot-tested on an Orange Pi 5 Plus. MI50 PCIe
+enumeration and HIP execution have not been tested on physical hardware.
+Do not interpret this pre-release as hardware-validated or production-ready.
+
+Download all image-part assets into the same directory.
+Reassemble and verify the compressed image:
+
+  cat $COMPRESSED_BASENAME.part-* > $COMPRESSED_BASENAME
+  sha256sum -c $COMPRESSED_BASENAME.sha256
+  zstd -t $COMPRESSED_BASENAME
+  zstd -d -f $COMPRESSED_BASENAME -o $IMAGE_BASENAME
+  sha256sum -c $IMAGE_BASENAME.sha256
+
+The Zstandard image is split into 1800 MiB parts so every release asset stays
+below GitHub's 2 GiB per-file limit. The full-image checksum is recorded in
+the sidecar and build manifest.
+
+This is a core-only ROCm/HIP image. It does not include PyTorch, rocBLAS,
+hipBLAS, or bitsandbytes. First-boot MI50/PCIe/coherency validation is still
+required; a successful build does not establish hardware functionality.
+DOWNLOAD
+
 cp -f "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
 cp -f "$BUILD_LOG" "$REPORT_DIR/armbian-build.log.ans"
 
@@ -276,6 +618,7 @@ printf 'Zstandard image:  %s\n' "$COMPRESSED"
 printf 'Zstandard SHA256: %s\n' "$COMPRESSED_SHA"
 printf 'Manifest:         %s\n' "$MANIFEST"
 printf 'Armbian log:      %s\n' "$BUILD_LOG"
+printf 'Release assets:   %s\n' "$REPORT_DIR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
@@ -289,6 +632,6 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '%s\n' "| Armbian commit | \`$(git -C "$CLEAN" rev-parse HEAD)\` |"
     printf '| MI50 GTT patch | applied and compiled |\n'
     printf '| Rootfs / ROCm audit | passed |\n'
-    printf '\nImages remain on the self-hosted builder at the paths above; the 16 GiB disk image is not uploaded to Actions artifact storage.\n'
+    printf '\nSplit image assets and verification reports are staged for a GitHub prerelease; the raw image remains on the self-hosted builder.\n'
   } >> "$GITHUB_STEP_SUMMARY"
 fi

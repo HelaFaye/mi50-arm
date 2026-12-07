@@ -1,11 +1,189 @@
 # MI50 Resolute image CI
 
-The `MI50 Resolute image rebuild` workflow is a manually triggered, two-stage
-pipeline. It deliberately keeps the expensive build off standard GitHub-hosted
-runners: the generated raw image is 15.59 GiB, while standard Linux hosted
-runners have a 14 GB SSD.
+Ordinary GitHub Actions CI runs on pushes and pull requests. The expensive
+full-image build is intentionally **not** triggered automatically by pushes:
+the preferred path is the one-shot local script below. The separate
+`MI50 Resolute image rebuild` workflow is manual-only and is available when a
+dedicated self-hosted image-builder runner has been configured.
 
-## Runner requirements
+The raw image is approximately 15.59 GiB, and a complete build needs at least
+24 GiB RAM plus 120 GiB free persistent storage on the builder filesystem.
+An image-only rebuild that reuses an existing validated ROCm prefix requires
+50 GiB free. Armbian's official requirements allow native Armbian/Debian 13
+(Trixie) builds or containerized builds on any Docker-capable Linux host.
+This project uses the containerized path, so Arch Linux is an acceptable host
+when Docker Engine is available. See the
+[official Armbian build requirements](https://docs.armbian.com/build-framework/getting-started/)
+and [Docker build instructions](https://docs.armbian.com/build-framework/building-with-docker/).
+
+## Preferred build path: run locally
+
+A permanent GitHub self-hosted runner is **not required**. The preferred path
+for the first image is a one-shot build on a maintainer's own x86-64 Linux
+workstation with at least 24 GiB RAM, Docker Engine, and 120 GiB free
+persistent storage for the builder workspace.
+
+From a clean, committed checkout at the intended source revision, first run
+the non-destructive preflight. A named branch and a detached Carbide
+submodule checkout are both supported; the exact source commit SHA is recorded:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all --check-only
+```
+
+When preflight passes, start the complete build:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all
+```
+
+The `--check-only` mode verifies the host and both build stages. It may
+create the selected builder-root directory if it does not exist, but it does
+not download source trees, prepare Armbian work trees, or start compilation.
+
+The build directory defaults to `$HOME/mi50-builder` when
+`MI50_BUILDER_ROOT` is omitted. The `all` mode requires 120 GiB free at
+startup; `image` mode requires 50 GiB free when reusing a completed ROCm
+prefix. The script checks RAM, disk space, architecture, the cross-build
+toolchain, Docker CLI/daemon access, Docker's data-root, loop-mount
+permissions, and gfx906/AArch64 compiler targets before starting an expensive
+build. If Docker's data-root is on a different filesystem from the builder
+workspace, the default Docker storage check requires at least 50 GiB free
+there. For Docker's containerd image store on a separate filesystem, set
+`MI50_CONTAINERD_ROOT` to the active containerd root: preflight requires
+50 GiB free there and 10 GiB on a distinct Docker data-root for metadata and
+volumes. If either storage root shares the builder filesystem, the builder
+capacity check accounts for it. The Carbide local launcher verifies the
+containerd root selected by dockerd before exporting this variable. The
+builder refuses a dirty checkout so the artifact's source commit is unambiguous.
+
+Armbian is invoked with `PREFER_DOCKER=yes`, its supported containerized
+build path. The pinned Armbian framework uses its Debian Trixie build
+environment, so the host does not need Armbian's Debian-specific host
+packages. Armbian's Docker launcher creates a build container and named cache
+volumes. With Docker's containerd image store enabled, image layers and
+snapshots live under containerd's configured root, while Docker's data-root
+continues to hold daemon metadata and volumes. The host must allow
+the current user to run `docker info` and use the Docker daemon (normally via
+the `docker` group). The launcher also checks non-interactive sudo access
+for the host-side image audit and loop-device operations (`losetup`,
+`mount`, and `umount`). Run `sudo -v` before the build to refresh your
+authentication ticket. Do not configure blanket passwordless sudo.
+
+The pinned Armbian Docker launcher normally maps `.tmp` from an anonymous
+Docker volume. On hosts where Docker's data-root inherits restrictive
+`nodev` or `noexec` flags from an external filesystem, that volume fails
+Armbian's temporary-directory safety check. The MI50 builder applies a small,
+version-checked patch to the isolated Armbian checkout so Linux bind-mounts
+`.tmp` from a dedicated host tmpfs mounted with `dev,exec,nosuid`. The
+external filesystem and Docker data-root retain their original mount flags.
+The temporary tmpfs is unmounted and the Armbian source patch is reversed
+after the compile, including on normal failure cleanup. Its maximum size
+defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
+
+## Patch-only kernel validation
+
+The `patch` mode reuses the same pinned Armbian checkout, Docker `.tmp`
+bind-mount compatibility patch, and host tmpfs (`dev,exec,nosuid`) used by
+image mode, but runs only Armbian's `kernel-patch` action. It stages the
+tracked `rockchip-rk3588.conf` family override, then requires the log to
+prove that Linux 6.18.67 was selected, the empty CAN override was skipped,
+and the remaining CAN patch families were retained. It does not compile
+the kernel, rebuild ROCm, assemble an image, or read/write the ROCm prefix.
+
+Run from the current Carbide checkout after updating its MI50 gitlink and
+the separate MI50 source checkout to the same exact commit:
+
+```bash
+cd "$VOL/Carbide"
+sudo -v
+MI50_BUILDER_ROOT="$VOL/mi50-arm/build" \\
+  bash image/build-platform-base.sh \\
+    --platform-source "$VOL/mi50-arm" patch
+```
+
+The operation updates only the dedicated Armbian framework worktrees and
+the userpatches family override. It refuses a conflicting existing family
+file or tracked Armbian worktree modifications, preserves other
+userpatches overrides, and reverses the temporary Armbian `.tmp` source
+patch plus tmpfs mount during cleanup.
+
+The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.67 at
+`commit:18432203ad73e7a43af5a25973d8c8f0746a8121`. The override is installed as
+`userpatches/config/sources/families/rockchip-rk3588.conf`: Armbian resolves
+the family file from the initial board value `BOARDFAMILY=rockchip-rk3588`
+before the core family configuration changes `LINUXFAMILY` to
+`rockchip64`. A file named `rockchip64.conf` is therefore not the user
+override loaded for this board. Image validation requires the build log to
+show the correct userpatches family file being sourced and the exact
+`KERNELBRANCH` commit value. The final image manifest records the kernel
+source ref and the family override SHA-256.
+
+The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
+the Armbian image. It uses the same underlying build and verification scripts
+as GitHub Actions. The build may take several hours; the LLVM stage is the
+longest part. Build parallelism defaults to four jobs and can be changed with
+`MI50_BUILD_JOBS` and `MI50_LLVM_JOBS`.
+
+After the image passes its audits, the script validates the alpha readiness
+manifest and retains its release assets under the selected builder root. By
+default it does **not** publish to GitHub. To publish the completed artifact
+as an alpha pre-release, authenticate GitHub CLI, push the exact source
+commit, and run:
+
+```bash
+gh auth login
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh all --publish
+```
+
+The `--publish` option checks that the build commit is visible in the target
+GitHub repository, then uploads the split image, checksums, manifest, download
+instructions, and Armbian build log as a GitHub prerelease. It does not promote
+the artifact beyond alpha: beta and release-candidate promotion require the
+hardware evidence specified in [RELEASE-READINESS.md](RELEASE-READINESS.md).
+
+Other modes are available:
+
+- `rocm` builds only the ARM64 ROCm/HIP prefix.
+- `image` reuses a previously built prefix only when its provenance manifest
+  matches the current build inputs, then assembles and audits the image.
+- `--no-publish` explicitly keeps the result local.
+
+The local script does not install host dependencies, repartition disks, or
+modify system boot configuration. Prepare the builder and Docker storage
+before starting. **Arch Linux is supported for this workflow through
+Armbian's Docker build path**, which runs the pinned build framework in its
+Debian Trixie container rather than on the Arch host. This matches Armbian's
+official rule: any Docker-capable Linux host may build containerized, while
+native builds are limited to Armbian/Debian 13 (Trixie).
+
+The cross-build accepts either `mmdebstrap` or `debootstrap`, and either
+`qemu-aarch64-static` or `qemu-aarch64`; those are prerequisites for the
+separate ROCm ARM64 sysroot build on the host. The Armbian Docker container
+provides its own host build dependencies and checks ARM64 binfmt/QEMU from
+inside the container.
+
+The experimental x86-64-to-AArch64 cross-build also bootstraps the Noble
+Mesa/GLVND runtime from the Ernst PPA at the explicitly pinned
+`1.7.0+git2611101655.8731041~n~mesarc0` revision. Runtime and GL/EGL
+development archives are verified against committed SHA-256 pins, and the
+minimal PPA package index is generated from those pins rather than fetched
+from the mutable live index. Refreshing this dependency requires reviewing
+and updating the complete runtime/development version and hash set together.
+
+ARM64 debootstrap and chroot operations use temporary bind-mounted views
+with device-node and execution support when the persistent builder filesystem
+is mounted `nodev` or `noexec`. The build script recursively cleans these
+temporary views without changing the original builder-volume mount options.
+
+## Optional GitHub self-hosted runner
+
+A permanent GitHub self-hosted runner is an alternative for maintainers who
+want Actions to execute the image build automatically. It is not needed for
+the one-shot local process above.
 
 Register one dedicated repository-level self-hosted runner with all of these
 labels:
@@ -20,11 +198,26 @@ label. The ROCm prefix is kept on persistent local storage between the
 `rebuild_rocm` and `rebuild_image` jobs. Do not register multiple machines with
 this label unless the workspace is moved to a shared, safely locked filesystem.
 
-Use Ubuntu 24.04 x86-64 as the builder host. It needs at least 24 GiB RAM and
-120 GiB free space on the filesystem containing the builder root. The runner
-must have Docker access and non-interactive sudo permission for `losetup`,
-`mount`, and `umount`, which are used only to inspect the finished image
-read-only.
+Use any Docker-capable x86-64 Linux host as the builder host; Ubuntu 24.04 is
+a convenient reference. It needs at least 24 GiB RAM, 120 GiB free on the
+builder filesystem, and a working Docker daemon. If Docker's data-root is on
+a separate filesystem, leave at least 50 GiB free there for the Armbian image
+and named cache volumes. When Docker's containerd image store has its own
+root, require 50 GiB free on that root and 10 GiB on a distinct Docker
+data-root; set `MI50_CONTAINERD_ROOT` to the active root after switching the
+Docker profile. The runner must have Docker access plus non-interactive
+sudo permission for host-side loop-device attachment and `mount`/`umount`
+operations used by the read-only image audit.
+
+Standard GitHub-hosted public Linux runners currently provide 16 GiB RAM and
+14 GiB SSD, so they cannot run this full image builder: they fall short of both
+the documented memory and persistent-storage requirements. The dedicated image-builder runner may use Arch or another Docker-capable
+Linux distribution; the Armbian build itself runs inside its Debian Trixie
+container. Ordinary GitHub
+Actions CI still runs the source, static, native ARM64 customizer, gfx906
+code-generation, and patched-kernel-object checks. The full rootfs/image
+assembly and prerelease publication remain gated on the dedicated persistent
+builder. See [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 
 Install the host prerequisites once:
 
@@ -38,13 +231,16 @@ sudo apt-get install -y --no-install-recommends \
   libdrm-dev libelf-dev libnuma-dev libzstd-dev zlib1g-dev \
   libxml2-dev libedit-dev libncurses-dev libffi-dev libssl-dev \
   libtinfo-dev libpciaccess-dev liblzma-dev \
-  fdisk e2fsprogs util-linux file jq docker.io
+  fdisk e2fsprogs util-linux file jq gh docker.io docker-buildx
 ```
 
-Install and enable Docker Engine, then make the runner user a member of the
-`docker` group. Confirm that the host's `clang --print-targets` includes
-`AMDGPU`, and that `qemu-aarch64-static`, `llvm-objcopy`, and `llvm-strip` are
-available. The workflow checks these prerequisites before building.
+Docker Engine and Buildx are required for the image stage. Start the Docker
+daemon and confirm the runner account can run `docker info` without sudo.
+The workflow checks Docker access and the configured Docker/containerd
+storage capacity before building. The host's Clang/LLVM, `mmdebstrap` or `debootstrap`, and
+`qemu-aarch64-static` or `qemu-aarch64` remain necessary for the separate
+ROCm cross-build; the Armbian image-stage host dependencies live in the
+Debian Trixie build container.
 
 Mount a dedicated persistent filesystem at the builder path; a directory
 on the system root filesystem is not sufficient because the cross-build
@@ -61,13 +257,18 @@ repository Actions variable `MI50_BUILDER_ROOT` with that absolute path. Keep
 this workspace dedicated to this repository and this runner; do not point it
 at a directory containing unrelated Armbian work.
 
-Because this runner can execute the repository's build scripts through Docker
-and privileged loop-mount operations, keep it dedicated to trusted maintainers
-and do not accept untrusted pull-request workloads on it.
+Because this runner executes repository build scripts, has access to the
+Docker daemon (effectively root-equivalent), and uses sudo for loop-mount
+operations, keep it dedicated to trusted maintainers and do not accept
+untrusted pull-request workloads on it.
 
-## Running a rebuild
+## Optional Actions rebuild
 
-Open **Actions → MI50 Resolute image rebuild → Run workflow**.
+The manual Actions workflow requires one dedicated self-hosted runner with
+the `mi50-image-builder` label and the persistent builder filesystem
+described above. It is not a prerequisite for local builds. Open
+**Actions → MI50 Resolute image rebuild → Run workflow** only after that runner
+is online.
 
 - `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 core prefix, then
   builds the Armbian image.
@@ -85,46 +286,99 @@ persistent build directory.
 
 ## Outputs and verification
 
-The full image is not uploaded to Actions artifact storage by design.
-It is much larger than a suitable CI report artifact and remains on the
-self-hosted builder under:
+### Pre-release maturity contract
+
+The canonical, repository-wide policy is
+[Release readiness and maturity](RELEASE-READINESS.md). It defines the
+quantitative gates, required test evidence, and artifact-promotion rules:
+
+| Tier | Score | Required evidence |
+| --- | ---: | --- |
+| **Alpha pre-release** | **70/100** | Included source-built components compile (40 points) and every image-integrity audit passes (30 points). Physical board/GPU tests may be untested. |
+| **Beta pre-release** | **85/100** | Alpha plus 3/3 successful cold boots of the exact image SHA-256 on an Orange Pi 5 Plus (15 points). |
+| **Release-candidate pre-release** | **100/100** | Beta plus 5/5 MI50 PCIe/driver/KFD cold-start checks (7 points) and the HIP workload gate (8 points): 10/10 HIP smoke runs, complete GPU parity, and a 30-minute inference soak. |
+
+Each gate is all-or-nothing. Skipped or missing evidence is `not_tested`;
+failed tests are `failed`; neither earns points. Hardware evidence belongs
+to the exact raw image SHA-256. A rebuild resets hardware qualification.
+Promote by publishing the same image bytes and checksum with new evidence;
+do not silently rebuild during promotion.
+
+The first successful downloadable Resolute build is expected to be
+**ALPHA (70/100)**. Its manifest, release title, and download notes must state
+the tier, score, and hardware limitations. The core-only image includes the
+ARM64 ROCm/HIP core and MI50 kernel integration, but not PyTorch, rocBLAS,
+hipBLAS, or bitsandbytes. Separate compile jobs for those projects do not
+mean that those packages are installed in this image.
+
+
+The raw image remains on the selected local or self-hosted builder filesystem under:
 
 ```text
 $MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-clean/output/images/
 ```
 
-The workflow verifies the raw image checksum, GPT/ext4 layout, Resolute
-release identity, AArch64 ROCm executables, symlink containment, MI50 systemd
-and udev integration, and presence of the built `amdgpu.ko` module. It also
-requires the latest Armbian build log to show both the MI50 GTT patch and
-compilation of `amdgpu_gtt_mgr.o`.
+The compressed `.img.zst` stream is split into 1800 MiB parts. Each part,
+the compressed-image checksum, raw-image checksum, JSON manifest, download
+instructions, and Armbian build log are staged under a run-specific directory
+on `$MI50_BUILDER_ROOT`. The local script can publish these assets with
+`--publish`; local release tags identify the alpha tier, source commit, and
+local run. The optional Actions workflow uses a separate run-numbered tag.
 
-For each successful build, the output directory contains:
+GitHub Releases permit up to 1000 assets per release, with each individual
+asset smaller than 2 GiB; there is no aggregate release-asset size or bandwidth
+limit. Splitting the image below 2 GiB per file avoids the much smaller,
+account-wide GitHub Actions artifact-storage quota. The release is a public
+prerelease because this repository is public; release assets remain available
+until the release is deleted. Each published artifact has a distinct tag so
+its source commit and build run remain traceable.
+
+Download every `.part-NNN` asset into one directory, then follow
+`README-download.txt` in the release to reassemble the original Zstandard
+image and verify its SHA-256 before decompression. The raw image itself remains
+on persistent builder storage and is not uploaded. If release publication
+fails, the build job fails rather than reporting a downloadable build.
+
+The shared image builder verifies the raw image checksum, GPT/ext4 layout,
+Resolute release identity, AArch64 ROCm executables, symlink containment,
+MI50 systemd and udev integration, and presence of the built `amdgpu.ko`
+module. It also requires the latest Armbian build log to show both the MI50
+GTT patch and compilation of `amdgpu_ttm.o`.
+
+For each successful build, the image output directory contains:
 
 - the raw `.img` image;
 - a `.img.zst` compressed copy;
 - SHA-256 sidecars for both;
 - a `.manifest.json` with source revisions and payload/image digests.
 
-A small Actions artifact retains the manifest, checksum files, and Armbian
-build log for 30 days. The builder also requires a provenance marker in the
-cache before a no-ROCm-rebuild run, so an untracked or mismatched prefix is not
-reused silently. The raw and compressed image remain on the builder's
-persistent storage so the workflow does not depend on GitHub artifact storage
-quotas.
+The release contains 1800 MiB `.img.zst.part-NNN` segments plus the sidecars,
+manifest, download instructions, and build log.
 
-This is build-time and filesystem validation only. It does not establish that
-the Orange Pi 5 Plus boots successfully or that the MI50 is detected and
-executes HIP workloads. Those still require hardware tests.
+The builder also requires a provenance marker in the cache before a
+no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
+silently. It validates the prefix ROCm version, exact `PREFIX_INPUTS_SHA`, and
+Armbian ref. The prefix may have been built from an earlier MI50 image-builder
+commit if those actual ROCm inputs remain identical; the original prefix
+source commit is retained separately in the final image manifest as
+`rocm_prefix_source_commit`.
+
+These are build-time and filesystem checks. They do not establish that the
+Orange Pi 5 Plus boots successfully or that the MI50 is detected and executes
+HIP workloads. Those tests determine promotion from alpha to beta and release
+candidate under [RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 
 ## Cache correctness and target-rootfs dependency audit
 
 The builder's `rocm` and `image` modes check separate prerequisite sets.
 The ROCm cross-build mode requires the host LLVM/AMDGPU toolchain, QEMU and
-`mmdebstrap`; it does not require Docker, Zstandard, partition tools, loop
-devices, or mount privileges. Those are image-mode requirements because that
-job runs the Armbian container build and mounts the finished image read-only.
+`mmdebstrap`; it does not require Zstandard, partition tools, Docker, loop
+devices, or mount privileges. Image mode requires Docker Engine access plus
+Zstandard, partition tools, loop devices, and host mount privileges for the
+read-only image audit. The Armbian image build runs in its Debian Trixie
+container with `PREFER_DOCKER=yes`; Debian-specific host dependencies and
+ARM64 binfmt/QEMU checks are handled inside that container.
 
 When a `rebuild_rocm=true` job succeeds, it removes the dedicated
 `mi50-resolute-stage` copy. The subsequent image job must therefore stage the
