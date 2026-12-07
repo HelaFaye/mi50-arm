@@ -323,7 +323,8 @@ no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
 silently. It validates the prefix ROCm version, exact `PREFIX_INPUTS_SHA`, and
 Armbian ref. The prefix may have been built from an earlier MI50 image-builder
 commit if those actual ROCm inputs remain identical; the original prefix
-source commit is retained separately in the final image manifest.
+source commit is retained separately in the final image manifest as
+`rocm_prefix_source_commit`.
 
 These are build-time and filesystem checks. They do not establish that the
 Orange Pi 5 Plus boots successfully or that the MI50 is detected and executes
