@@ -15,6 +15,7 @@ SH
 cat > "$BIN/sudo" <<'SH'
 #!/usr/bin/env bash
 [ "${1:-}" = -n ] && shift
+printf '%s\n' "$*" >> "$TEST_SUDO_LOG"
 exec "$@"
 SH
 cat > "$BIN/stat" <<'SH'
@@ -44,6 +45,10 @@ export TEST_DOCKER_ROOT="$TMP/docker-data"
 export TEST_CONTAINERD_ROOT="$TMP/containerd-root"
 export TEST_DOCKER_FREE_KB=12000000
 export TEST_CONTAINERD_FREE_KB=60000000
+export TEST_SUDO_LOG="$TMP/sudo.log"
+: > "$TEST_SUDO_LOG"
+# Like a real containerd root (root:root 0700): the builder user cannot enter it.
+chmod 000 "$TEST_CONTAINERD_ROOT"
 FREE_KB=120000000
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 log() { :; }
@@ -53,7 +58,14 @@ MI50_CONTAINERD_ROOT=$TEST_CONTAINERD_ROOT
 mi50_check_docker_storage "$TEST_BUILDER_ROOT" image
 [ "$DOCKER_ROOT" = "$TEST_DOCKER_ROOT" ] || fail 'DockerRootDir was not retained.'
 [ "$DOCKER_FREE_KB" = "$TEST_CONTAINERD_FREE_KB" ] || fail 'Primary free-space result is not from containerd storage.'
+grep -qx "realpath -e -- $TEST_CONTAINERD_ROOT" "$TEST_SUDO_LOG" \
+  || fail 'The containerd root was not resolved with sudo.'
 printf 'PASS: external containerd root carries image/snapshot capacity; Docker metadata root is checked separately.\n'
+printf 'PASS: a containerd root the builder user cannot enter is resolved with sudo.\n'
+
+if (MI50_CONTAINERD_ROOT="$TMP/missing" mi50_check_docker_storage "$TEST_BUILDER_ROOT" image) 2>/dev/null; then
+  fail 'A missing containerd root was accepted.'
+fi
 
 TEST_CONTAINERD_FREE_KB=40000000
 if (mi50_check_docker_storage "$TEST_BUILDER_ROOT" image) 2>/dev/null; then
