@@ -43,9 +43,14 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
    If Vulkan works, the kernel side is healthy.
 5. **Build ROCm only if you want it.** AMD ships no aarch64 ROCm packages, so
    `scripts/build-rocm-aarch64.sh` builds a minimal ROCm 6.3.3 for gfx906 from
-   source: compiler, runtime and HIP components for gfx906. The ARM64 cross-build
-   applies the required ROCR/CLR intrinsic and CMake compatibility patches;
-   see [docs/ROCM.md](docs/ROCM.md) for the exact patch provenance.
+   source: compiler, runtime, HIP, rocBLAS and hipBLAS. A native AArch64 build
+   applies the required compatibility patches automatically: `0002` for
+   ROCR-Runtime's unguarded x86 intrinsics, `0007` for CLR's x86 memory
+   barriers, and `0003` for the CMake 4 policy change. The GPU code target is
+   gfx906; the host-side compiler and runtime are built for the machine running
+   the script. Run it on an AArch64 host to install an AArch64 ROCm stack. The
+   separate x86_64-to-AArch64 cross-build is experimental. See
+   [docs/ROCM.md](docs/ROCM.md) for the patch and cross-build details.
 
 ## Quick start
 
