@@ -402,7 +402,7 @@ for token in (
 ):
     if token not in storage_checker:
         raise SystemExit(f"Shared containerd storage preflight is missing a capacity guard: {token}")
-if 'FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$"' not in builder:
+if 'FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$$"' not in builder:
     raise SystemExit("Family config staging must use a process-unique temporary filename")
 if "Native Armbian image assembly" in local_runner or "NO_HOST_RELEASE_CHECK=yes" in builder or "OFFLINE_WORK=yes" in builder:
     raise SystemExit("The Docker image build must not use the unsupported native-host bypass")
