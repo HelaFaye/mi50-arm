@@ -268,14 +268,16 @@ if [ "$MODE" = patch ]; then
 
   PATCH_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-kernel-patch-*.log.ans' \
     -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
-  [ -n "$PATCH_LOG" ] && [ -f "$PATCH_LOG" ] || fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
+  if [ -z "$PATCH_LOG" ] || [ ! -f "$PATCH_LOG" ]; then
+    fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
+  fi
   grep -F 'Sourcing family configuration' "$PATCH_LOG" | grep -Fq "$FAMILY_CONFIG_REL" \
     || fail "Armbian did not source the intended RK3588 family override: $FAMILY_CONFIG_REL"
   grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG" \
     || fail "Armbian patch log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-  grep -Fq "Skipping empty patch file" "$PATCH_LOG" \
-    && grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG" \
-    || fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
+  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG"; then
+    fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
+  fi
   for patch_family in general-can-4 general-can-5 general-can-6; do
     grep -Fq "$patch_family" "$PATCH_LOG" \
       || fail "Armbian patch log does not retain $patch_family"
