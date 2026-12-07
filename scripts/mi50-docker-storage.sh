@@ -4,7 +4,7 @@
 
 mi50_check_docker_storage() {
   local builder_root=$1 mode=$2
-  local builder_fs docker_fs containerd_root containerd_fs free_kb
+  local builder_fs docker_fs containerd_root containerd_fs
   local min_primary min_metadata primary_path primary_fs
   local -A checked_fs=()
 
