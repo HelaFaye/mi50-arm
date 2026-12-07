@@ -320,7 +320,7 @@ manifest, download instructions, and build log.
 
 The builder also requires a provenance marker in the cache before a
 no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
-silently. It validates the prefix ROCm version, exact build-input hash, and
+silently. It validates the prefix ROCm version, exact `PREFIX_INPUTS_SHA`, and
 Armbian ref. The prefix may have been built from an earlier MI50 image-builder
 commit if those actual ROCm inputs remain identical; the original prefix
 source commit is retained separately in the final image manifest.
