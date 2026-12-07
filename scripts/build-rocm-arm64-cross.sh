@@ -993,6 +993,13 @@ def adopt_pinned_egl_api_header(
                 f"expected {expected_old_hash}, got {backup_hash}"
             )
     else:
+        if current_hash == expected_new_hash:
+            # No original to preserve: an earlier overlay added the pinned
+            # header to a sysroot that had none (a fresh minbase sysroot ships
+            # no EGL headers) and recorded no replacement. A replacement always
+            # writes its backup first, so a missing backup means nothing was
+            # replaced. Let the identical-file shortcut keep it.
+            return False
         if current_hash != expected_old_hash:
             raise SystemExit(
                 f"Cannot establish original EGL API header for {relative}; "

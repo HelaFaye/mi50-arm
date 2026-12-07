@@ -241,5 +241,65 @@ class Milestone4Tests(unittest.TestCase):
         self.assertIn('--target=aarch64-linux-gnu;--sysroot=$SYSROOT;--gcc-install-dir=$gcc_dir', stage)
 
 
+class PinnedEglApiHeaderRerunTests(unittest.TestCase):
+    """Runs adopt_pinned_egl_api_header itself on temporary files."""
+
+    def setUp(self):
+        import hashlib
+        import os
+        import shutil
+        import tempfile
+
+        source = TEXT.split("API_HEADER_REPLACEMENTS = {", 1)[1].split(
+            "def preserve_documentation_conflict(", 1
+        )[0]
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+        def sha256(path):
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+        self.ns = {"Path": Path, "os": os, "shutil": shutil, "sha256": sha256,
+                   "deb_cache": self.tmp / "debs"}
+        exec("API_HEADER_REPLACEMENTS = {" + source, self.ns)
+        self.original, self.pinned = b"original eglext\n", b"pinned eglext\n"
+        self.ns["API_HEADER_REPLACEMENTS"]["usr/include/EGL/eglext.h"].update(
+            original_sha256=hashlib.sha256(self.original).hexdigest(),
+            installed_sha256=hashlib.sha256(self.pinned).hexdigest(),
+        )
+        self.relative = Path("usr/include/EGL/eglext.h")
+        self.existing = self.tmp / "sysroot" / self.relative
+        self.existing.parent.mkdir(parents=True)
+        self.incoming = self.tmp / "incoming-eglext.h"
+        self.incoming.write_bytes(self.pinned)
+        self.backup = self.tmp / "debs" / "pre-overlay-preserved" / self.relative
+
+    def adopt(self):
+        return self.ns["adopt_pinned_egl_api_header"](
+            "libegl-dev", self.relative, self.existing, self.incoming
+        )
+
+    def test_rerun_after_fresh_add_keeps_pinned_header_without_backup(self):
+        # A fresh sysroot had no eglext.h, so the first overlay added the pinned
+        # one and kept no backup. A rerun must not fail on it.
+        self.existing.write_bytes(self.pinned)
+        self.assertFalse(self.adopt())
+        self.assertEqual(self.existing.read_bytes(), self.pinned)
+        self.assertFalse(self.backup.exists())
+        self.assertEqual(self.ns["replaced_api_headers"], [])
+
+    def test_original_header_is_backed_up_then_replaced(self):
+        self.existing.write_bytes(self.original)
+        self.assertTrue(self.adopt())
+        self.assertEqual(self.existing.read_bytes(), self.pinned)
+        self.assertEqual(self.backup.read_bytes(), self.original)
+        self.assertEqual(len(self.ns["replaced_api_headers"]), 1)
+
+    def test_unknown_header_without_backup_is_refused(self):
+        self.existing.write_bytes(b"something else\n")
+        with self.assertRaises(SystemExit):
+            self.adopt()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

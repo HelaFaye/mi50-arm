@@ -41,9 +41,12 @@ mi50_check_docker_storage() {
 
   containerd_root=${MI50_CONTAINERD_ROOT:-}
   if [ -n "$containerd_root" ]; then
-    [ -d "$containerd_root" ] || fail "MI50_CONTAINERD_ROOT does not exist: $containerd_root"
-    containerd_root=$(cd "$containerd_root" && pwd -P) \
-      || fail 'Could not resolve MI50_CONTAINERD_ROOT.'
+    # containerd's root is normally root:root 0700, so check and resolve it with
+    # sudo; the builder user usually cannot enter it.
+    sudo -n test -d "$containerd_root" \
+      || fail "MI50_CONTAINERD_ROOT is not a directory (or sudo needs refreshing with sudo -v): $containerd_root"
+    containerd_root=$(sudo -n realpath -e -- "$containerd_root") \
+      || fail 'Could not resolve MI50_CONTAINERD_ROOT; refresh sudo with sudo -v.'
     containerd_fs=$(sudo -n stat -f -c '%d' "$containerd_root") \
       || fail 'Could not identify the containerd storage filesystem; refresh sudo with sudo -v.'
     mi50_require_storage_capacity "$containerd_root" "$containerd_fs" "$min_primary" 'containerd image/snapshot storage'

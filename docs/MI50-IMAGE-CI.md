@@ -55,7 +55,9 @@ there. For Docker's containerd image store on a separate filesystem, set
 `MI50_CONTAINERD_ROOT` to the active containerd root: preflight requires
 50 GiB free there and 10 GiB on a distinct Docker data-root for metadata and
 volumes. If either storage root shares the builder filesystem, the builder
-capacity check accounts for it. The Carbide local launcher verifies the
+capacity check accounts for it. The containerd root is normally `root:root`
+mode `0700`, so preflight checks and resolves it with `sudo -n`; refresh sudo
+with `sudo -v` first. The Carbide local launcher verifies the
 containerd root selected by dockerd before exporting this variable. The
 builder refuses a dirty checkout so the artifact's source commit is unambiguous.
 
