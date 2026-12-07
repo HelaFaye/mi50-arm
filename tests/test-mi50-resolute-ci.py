@@ -17,9 +17,10 @@ ELF_CHECKER = ROOT / "scripts/check-mi50-image-elf-deps.py"
 DOC = ROOT / "docs/MI50-IMAGE-CI.md"
 READINESS = ROOT / "docs/RELEASE-READINESS.md"
 ARMBIAN_TMP_PATCH = ROOT / "armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
+KERNEL_FAMILY_CONFIG = ROOT / "armbian/config/sources/families/rockchip-rk3588.conf"
 
 for path in (WORKFLOW, CI_WORKFLOW, BUILDER, LOCAL_RUNNER, VERIFIER,
-             ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH):
+             ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG):
     if not path.is_file():
         raise SystemExit(f"Required MI50 image-build file is missing: {path.relative_to(ROOT)}")
 
@@ -31,6 +32,9 @@ verifier = VERIFIER.read_text()
 doc = DOC.read_text()
 readiness = READINESS.read_text()
 armbian_tmp_patch = ARMBIAN_TMP_PATCH.read_text()
+kernel_family_config = KERNEL_FAMILY_CONFIG.read_text()
+if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in kernel_family_config:
+    raise SystemExit("Orange Pi 5 Plus current family override must pin Linux 6.18.67")
 
 old_mount = '[".tmp"]="docker_kind_linux=anonymous docker_kind_darwin=anonymous"'
 new_mount = '[".tmp"]="docker_kind_linux=bind docker_kind_darwin=anonymous"'
@@ -196,6 +200,10 @@ for token in (
     "MIN_DOCKER_FREE_GIB=50",
     "scripts/verify-mi50-resolute-image.sh",
     "amdgpu_ttm.o",
+    "KERNEL_SOURCE_REF=commit:18432203ad73e7a43af5a25973d8c8f0746a8121",
+    "KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf",
+    "kernel_family_config_sha256",
+    "rocm_prefix_source_commit",
     "zstd -t",
     "split -b 1800M -d -a 3",
     "REASSEMBLED_SHA",
@@ -239,9 +247,10 @@ image_validation = builder.split('PREFIX="$WORK_ROOT/target-rocm"', 1)[1].split(
     "log 'Preparing the isolated Armbian Resolute profile and overlay.'", 1
 )[0]
 for token in (
-    'CURRENT_MI50_REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)',
-    'grep -Fqx "MI50_REPO_SHA=$CURRENT_MI50_REPO_SHA" "$PREFIX_MANIFEST"',
+    'PREFIX_MI50_REPO_SHA=$(sed -n \'s/^MI50_REPO_SHA=//p\' "$PREFIX_MANIFEST")',
+    '[[ "$PREFIX_MI50_REPO_SHA" =~ ^[0-9a-f]{40}$ ]]',
     'grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST"',
+    'grep -Fqx "PREFIX_INPUTS_SHA=$CURRENT_PREFIX_INPUTS_SHA" "$PREFIX_MANIFEST"',
 ):
     if token not in image_validation:
         raise SystemExit(f"Image mode is missing a cached-prefix provenance check: {token}")
@@ -317,6 +326,10 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
         raise SystemExit(f"Rootfs dependency checker is missing required behavior: {token}")
 
 for token in (
+    "rockchip-rk3588.conf",
+    "Linux 6.18.67",
+    "PREFIX_INPUTS_SHA",
+    "rocm_prefix_source_commit",
     "run-mi50-resolute-image-local.sh all",
     "run-mi50-resolute-image-local.sh all --publish",
     "24 GiB RAM",

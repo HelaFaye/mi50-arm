@@ -76,6 +76,17 @@ The temporary tmpfs is unmounted and the Armbian source patch is reversed
 after the compile, including on normal failure cleanup. Its maximum size
 defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
 
+The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.67 at
+`commit:18432203ad73e7a43af5a25973d8c8f0746a8121`. The override is installed as
+`userpatches/config/sources/families/rockchip-rk3588.conf`: Armbian resolves
+the family file from the initial board value `BOARDFAMILY=rockchip-rk3588`
+before the core family configuration changes `LINUXFAMILY` to
+`rockchip64`. A file named `rockchip64.conf` is therefore not the user
+override loaded for this board. Image validation requires the build log to
+show the correct userpatches family file being sourced and the exact
+`KERNELBRANCH` commit value. The final image manifest records the kernel
+source ref and the family override SHA-256.
+
 The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
 the Armbian image. It uses the same underlying build and verification scripts
 as GitHub Actions. The build may take several hours; the LLVM stage is the
@@ -309,7 +320,10 @@ manifest, download instructions, and build log.
 
 The builder also requires a provenance marker in the cache before a
 no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
-silently.
+silently. It validates the prefix ROCm version, exact build-input hash, and
+Armbian ref. The prefix may have been built from an earlier MI50 image-builder
+commit if those actual ROCm inputs remain identical; the original prefix
+source commit is retained separately in the final image manifest.
 
 These are build-time and filesystem checks. They do not establish that the
 Orange Pi 5 Plus boots successfully or that the MI50 is detected and executes

@@ -16,6 +16,7 @@ PREPARE = REPO / "scripts/prepare-mi50-resolute-image.sh"
 CUSTOMIZER_SOURCE = REPO / "armbian/image/overlay/mi50-customize-image-resolute.sh"
 EXTENSION = REPO / "armbian/extensions/mi50-amdgpu.sh"
 KERNEL_PATCH = REPO / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+KERNEL_FAMILY_CONFIG_SOURCE = REPO / "armbian/config/sources/families/rockchip-rk3588.conf"
 
 
 def run(args, *, env=None, cwd=None):
@@ -89,7 +90,7 @@ def make_target_prefix(prefix: Path):
 
 
 def main():
-    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH):
+    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE):
         if not required.is_file():
             raise SystemExit(f"Required fixture source missing: {required}")
     prepare_text = PREPARE.read_text()
@@ -135,6 +136,7 @@ def main():
         source_files = (
             (EXTENSION, "armbian/extensions/mi50-amdgpu.sh"),
             (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
+            (KERNEL_FAMILY_CONFIG_SOURCE, "armbian/config/sources/families/rockchip-rk3588.conf"),
         )
         for source, relative in source_files:
             destination = mi50_source / relative
@@ -166,8 +168,9 @@ def main():
         customizer = clean / "userpatches/overlay/mi50-customize-image.sh"
         extension = clean / "userpatches/extensions/mi50-amdgpu.sh"
         patch = clean / "userpatches/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+        family_config = clean / "userpatches/config/sources/families/rockchip-rk3588.conf"
 
-        for path in (payload, config, hook, customizer, extension, patch):
+        for path in (payload, config, hook, customizer, extension, patch, family_config):
             if not path.is_file():
                 raise AssertionError(f"expected generated file missing: {path}")
         if not os.access(customizer, os.X_OK):
@@ -178,6 +181,10 @@ def main():
             raise AssertionError("MI50 kernel extension changed while staging")
         if patch.read_bytes() != KERNEL_PATCH.read_bytes():
             raise AssertionError("GTT coherency patch changed while staging")
+        if family_config.read_bytes() != KERNEL_FAMILY_CONFIG_SOURCE.read_bytes():
+            raise AssertionError("pinned rockchip-rk3588 family override changed while staging")
+        if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in family_config.read_text():
+            raise AssertionError("family override does not pin Linux 6.18.67")
 
         conf = config.read_text()
         for required in (
@@ -254,7 +261,7 @@ def main():
         print("PASS: separate-git-dir MI50 worktree resolves outside its checkout cwd")
         print("PASS: only known dangling Windows .bat aliases pruned")
         print("PASS: archive paths and symlinks contained under /opt/rocm")
-        print("PASS: profile, extension, kernel patch, and customizer staged")
+        print("PASS: profile, pinned RK3588 family config, extension, kernel patch, and customizer staged")
         print("PASS: original Armbian checkout preserved")
         print(f"Payload fixture size: {payload.stat().st_size} bytes")
         print("Preparation output tail:")

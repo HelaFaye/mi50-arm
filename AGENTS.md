@@ -90,6 +90,18 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   or `image` only when reusing a prefix with a matching provenance manifest.
 - Armbian image assembly must use its supported `PREFER_DOCKER=yes` path.
   Do not bypass Docker host checks with native-host release-check overrides.
+- For the Orange Pi 5 Plus, Armbian initially resolves the family override
+  from `BOARDFAMILY=rockchip-rk3588` before the core family file changes
+  `LINUXFAMILY` to `rockchip64`. Install current-branch overrides as
+  `userpatches/config/sources/families/rockchip-rk3588.conf`, not
+  `rockchip64.conf`. Keep the Linux 6.18.67 commit pin explicit and verify
+  that the Armbian build log records the userpatches family file and selected
+  `KERNELBRANCH`.
+- A previously built ROCm prefix may be reused across MI50 image-builder-only
+  source changes when its recorded ROCm version, `PREFIX_INPUTS_SHA`, and
+  Armbian ref still match. Preserve the original prefix source commit in
+  provenance; do not require the entire current MI50 commit to equal it when
+  only image-preparation inputs changed.
 - The first core-only Resolute image may be labeled alpha only after the
   included components compile and the complete rootfs/image audit passes.
   It does not include PyTorch, rocBLAS, hipBLAS, or bitsandbytes, and it is

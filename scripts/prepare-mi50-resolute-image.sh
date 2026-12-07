@@ -27,6 +27,7 @@ STAGED_ROCM="$STAGE/opt/rocm"
 USERPATCHES="$CLEAN/userpatches"
 OVERLAY="$USERPATCHES/overlay"
 PAYLOAD="$OVERLAY/mi50-rocm-arm64.tar.gz"
+FAMILY_CONFIG_SOURCE="$MI50_REPO/armbian/config/sources/families/rockchip-rk3588.conf"
 
 [ -d "$VOLUME" ] || fail "External volume is not mounted: $VOLUME"
 [ -d "$ARMBIAN_BUILD/.git" ] || fail "Original Armbian checkout missing: $ARMBIAN_BUILD"
@@ -38,6 +39,7 @@ PAYLOAD="$OVERLAY/mi50-rocm-arm64.tar.gz"
 [ -f "$MI50_REPO/armbian/extensions/mi50-amdgpu.sh" ] || fail 'MI50 Armbian extension missing from repo.'
 [ -f "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" ] || fail 'GTT coherency patch missing from repo.'
 [ -f "$MI50_REPO/armbian/image/overlay/mi50-customize-image-resolute.sh" ] || fail 'Resolute core-only image customizer missing from repo.'
+[ -s "$FAMILY_CONFIG_SOURCE" ] || fail "Pinned Armbian family override missing from repo: $FAMILY_CONFIG_SOURCE"
 
 log 'Checking that the original Armbian checkout remains untouched by this setup.'
 git -C "$ARMBIAN_BUILD" status --short --branch
@@ -155,11 +157,25 @@ PY
 mv -f "$TMP_PAYLOAD" "$PAYLOAD"
 trap - EXIT
 
-log 'Installing the MI50 kernel extension, 6.18 patch, and runtime support files.'
+log 'Installing the MI50 kernel extension, pinned RK3588 family override, 6.18 patch, and runtime support files.'
 mkdir -p \
+    "$USERPATCHES/config/sources/families" \
     "$USERPATCHES/extensions" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18" \
     "$OVERLAY"
+
+FAMILY_CONFIG="$USERPATCHES/config/sources/families/rockchip-rk3588.conf"
+FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$"
+install -m 0644 "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG_TMP"
+if [ -e "$FAMILY_CONFIG" ]; then
+    if ! cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+        rm -f "$FAMILY_CONFIG_TMP"
+        fail "Existing $FAMILY_CONFIG differs from the pinned MI50 family override; inspect it before replacing."
+    fi
+    rm -f "$FAMILY_CONFIG_TMP"
+else
+    mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
+fi
 install -m 0644 "$MI50_REPO/armbian/extensions/mi50-amdgpu.sh" \
     "$USERPATCHES/extensions/mi50-amdgpu.sh"
 install -m 0644 \
@@ -242,7 +258,7 @@ HOOK
 fi
 chmod 0755 "$CUSTOMIZE"
 
-log 'Validating installed profile, hooks, extension, patch, and payload.'
+log 'Validating installed profile, hooks, family override, extension, patch, and payload.'
 grep -Fqx 'RELEASE="resolute"' "$CONFIG"
 grep -Fqx 'ENABLE_EXTENSIONS="mi50-amdgpu"' "$CONFIG"
 grep -Fq "$BEGIN_MARKER" "$CUSTOMIZE"
@@ -250,6 +266,8 @@ grep -Fq "$END_MARKER" "$CUSTOMIZE"
 test -x "$OVERLAY/mi50-customize-image.sh"
 test -s "$PAYLOAD"
 test -s "$USERPATCHES/extensions/mi50-amdgpu.sh"
+cmp -s "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG"
+grep -Fqx '    declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' "$FAMILY_CONFIG"
 test -s "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 
 printf '\n=== READY: ISOLATED ARMBIAN MI50 IMAGE PROFILE ===\n'
@@ -263,5 +281,8 @@ printf 'Image hook:        %s\n' "$OVERLAY/mi50-customize-image.sh"
 printf 'Image profile:     %s\n' "$CONFIG"
 printf 'Config profile:    %s\n' "$CONFIG"
 printf 'Kernel patch dir:  %s\n' "$USERPATCHES/kernel/archive/rockchip64-6.18"
+printf 'Kernel family config: %s\n' "$FAMILY_CONFIG"
+printf 'Kernel source ref: %s\n' "commit:18432203ad73e7a43af5a25973d8c8f0746a8121"
+printf 'Kernel family config SHA256: %s\n' "$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')"
 printf '\nNext build command (run manually after reviewing the profile):\n'
 printf '  cd %q && ./compile.sh mi50-resolute PREFER_DOCKER=yes\n' "$CLEAN"

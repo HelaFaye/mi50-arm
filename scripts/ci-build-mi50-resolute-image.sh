@@ -25,6 +25,8 @@ REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
+KERNEL_SOURCE_REF=commit:18432203ad73e7a43af5a25973d8c8f0746a8121
+KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf
 BUILD_JOBS=${MI50_BUILD_JOBS:-4}
 LLVM_JOBS=${MI50_LLVM_JOBS:-4}
 
@@ -245,10 +247,10 @@ grep -Fqx "ROCM_VER=$ROCM_VER" "$PREFIX_MANIFEST" || fail "Cached ROCm prefix ve
 CURRENT_PREFIX_INPUTS_SHA=$(prefix_inputs_sha)
 grep -Fqx "PREFIX_INPUTS_SHA=$CURRENT_PREFIX_INPUTS_SHA" "$PREFIX_MANIFEST" \
   || fail 'Cached ROCm prefix was built from different cross-build inputs; run workflow with rebuild_rocm=true'
-CURRENT_MI50_REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD) \
-  || fail 'Could not determine current MI50 source revision'
-grep -Fqx "MI50_REPO_SHA=$CURRENT_MI50_REPO_SHA" "$PREFIX_MANIFEST" \
-  || fail "Cached ROCm prefix was built from a different MI50 source revision (expected $CURRENT_MI50_REPO_SHA); run workflow with rebuild_rocm=true"
+PREFIX_MI50_REPO_SHA=$(sed -n 's/^MI50_REPO_SHA=//p' "$PREFIX_MANIFEST")
+[[ "$PREFIX_MI50_REPO_SHA" =~ ^[0-9a-f]{40}$ ]] \
+  || fail 'Cached ROCm prefix manifest has no valid MI50 source commit'
+log "Reusing ROCm prefix from MI50 source $PREFIX_MI50_REPO_SHA; its exact build-input hash matches this checkout."
 grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST" \
   || fail "Cached ROCm prefix was built for a different Armbian framework ref (expected $ARMBIAN_REF); run workflow with rebuild_rocm=true"
 
@@ -260,6 +262,12 @@ MI50_ARMBIAN_BUILD="$ARMBIAN_BUILD" \
 MI50_CLEAN_BUILD="$CLEAN" \
 MI50_ROCM_WORK_ROOT="$WORK_ROOT" \
   bash "$REPO_ROOT/scripts/prepare-mi50-resolute-image.sh"
+
+KERNEL_FAMILY_CONFIG="$CLEAN/$KERNEL_FAMILY_CONFIG_REL"
+[ -s "$KERNEL_FAMILY_CONFIG" ] || fail "Pinned Armbian family override missing: $KERNEL_FAMILY_CONFIG"
+grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$KERNEL_FAMILY_CONFIG" \
+  || fail "Armbian family override does not pin the expected kernel source: $KERNEL_SOURCE_REF"
+KERNEL_FAMILY_CONFIG_SHA=$(sha256sum "$KERNEL_FAMILY_CONFIG" | awk '{print $1}')
 
 log "Preparing a dedicated executable/device-capable tmpfs for Armbian's .tmp Docker bind mount."
 TMPFS_SIZE=${MI50_ARMBIAN_TMPFS_SIZE:-4G}
@@ -304,6 +312,10 @@ if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
 fi
 grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show the MI50 GTT patch'
+grep -F 'Sourcing family configuration' "$BUILD_LOG" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
+  || fail "Armbian build log does not show the userpatches family override being sourced: $KERNEL_FAMILY_CONFIG_REL"
+grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG" \
+  || fail "Armbian build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
 grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
 grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \
@@ -333,7 +345,7 @@ printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
@@ -352,12 +364,16 @@ manifest = {
     "schema": 1,
     "created_utc": datetime.now(timezone.utc).isoformat(),
     "mi50_arm_commit": git_value(os.environ["REPO_ROOT"], "rev-parse", "HEAD"),
+    "rocm_prefix_source_commit": os.environ["PREFIX_MI50_REPO_SHA"],
     "armbian_build_ref_requested": os.environ["ARMBIAN_REF"],
     "armbian_build_commit": git_value(os.environ["CLEAN"], "rev-parse", "HEAD"),
     "board": "orangepi5-plus",
     "distribution": "Ubuntu 26.04 Resolute",
     "desktop": "KDE Plasma mid",
     "kernel": image.name.split("_current_", 1)[1].split("_kde-plasma", 1)[0],
+    "kernel_source_ref": os.environ["KERNEL_SOURCE_REF"],
+    "kernel_family_config": os.environ["KERNEL_FAMILY_CONFIG_REL"],
+    "kernel_family_config_sha256": os.environ["KERNEL_FAMILY_CONFIG_SHA"],
     "rocm_source_tag": os.environ["ROCM_VER"],
     # Alpha is awarded only after the two included source-build gates and the
     # full image-integrity audit pass. Hardware gates remain independently
@@ -485,6 +501,8 @@ RELEASE CHANNEL: PRE-RELEASE
 MATURITY TIER: ALPHA
 READINESS SCORE: 70/100
 HARDWARE VALIDATION: NOT TESTED
+KERNEL SOURCE REF: $KERNEL_SOURCE_REF
+ROCm PREFIX SOURCE COMMIT: $PREFIX_MI50_REPO_SHA
 
 The included source-build gates passed (40/40 points): the ARM64 ROCm/HIP
 core prefix and MI50 AMDGPU kernel module. All required image-integrity
