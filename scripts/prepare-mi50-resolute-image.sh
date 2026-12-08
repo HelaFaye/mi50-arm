@@ -193,11 +193,13 @@ install -m 0644 \
 CAN_OVERRIDE_NAME='general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch'
 CAN_CORE_PATCH="$CLEAN/patch/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
 CAN_OVERRIDE="$USERPATCHES/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
-[ -f "$CAN_CORE_PATCH" ] && [ ! -L "$CAN_CORE_PATCH" ] && [ -s "$CAN_CORE_PATCH" ] \
-    || fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.67."
+if [ ! -f "$CAN_CORE_PATCH" ] || [ -L "$CAN_CORE_PATCH" ] || [ ! -s "$CAN_CORE_PATCH" ]; then
+    fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.67."
+fi
 if [ -e "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ]; then
-    { [ -f "$CAN_OVERRIDE" ] && [ ! -L "$CAN_OVERRIDE" ] && [ ! -s "$CAN_OVERRIDE" ]; } \
-        || fail "Existing $CAN_OVERRIDE is not an empty regular file; inspect it before replacing."
+    if [ ! -f "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ] || [ -s "$CAN_OVERRIDE" ]; then
+        fail "Existing $CAN_OVERRIDE is not an empty regular file; inspect it before replacing."
+    fi
 else
     : > "$CAN_OVERRIDE"
 fi
