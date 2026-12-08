@@ -181,6 +181,28 @@ install -m 0644 "$MI50_REPO/armbian/extensions/mi50-amdgpu.sh" \
 install -m 0644 \
     "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+
+# The pinned family kernel, Linux 6.18.67, already contains Armbian's CAN fix
+# "can: skb: make echo skb freeing safe in any IRQ context": its
+# drivers/net/can/dev/skb.c and include/linux/can/skb.h use dev_kfree_skb_any()
+# and dev_consume_skb_any() at every site the patch changes, so applying it
+# fails as "previously applied". An empty user patch with the same name makes
+# Armbian skip it ("Skipping empty patch file"); patch mode checks that log line.
+# Refuse if the pinned Armbian ref no longer ships that exact patch, so a
+# renamed or changed patch is re-reviewed instead of silently shadowed.
+CAN_OVERRIDE_NAME='general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch'
+CAN_CORE_PATCH="$CLEAN/patch/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
+CAN_OVERRIDE="$USERPATCHES/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
+if [ ! -f "$CAN_CORE_PATCH" ] || [ -L "$CAN_CORE_PATCH" ] || [ ! -s "$CAN_CORE_PATCH" ]; then
+    fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.67."
+fi
+if [ -e "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ]; then
+    if [ ! -f "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ] || [ -s "$CAN_OVERRIDE" ]; then
+        fail "Existing $CAN_OVERRIDE is not an empty regular file; inspect it before replacing."
+    fi
+else
+    : > "$CAN_OVERRIDE"
+fi
 cp -a "$MI50_REPO/armbian/image/overlay/etc" "$OVERLAY/"
 cp -a "$MI50_REPO/armbian/image/overlay/usr" "$OVERLAY/"
 
@@ -269,6 +291,7 @@ test -s "$USERPATCHES/extensions/mi50-amdgpu.sh"
 cmp -s "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG"
 grep -Fqx '    declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' "$FAMILY_CONFIG"
 test -s "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+test -f "$CAN_OVERRIDE" && test ! -s "$CAN_OVERRIDE"
 
 printf '\n=== READY: ISOLATED ARMBIAN MI50 IMAGE PROFILE ===\n'
 printf 'Armbian checkout: %s\n' "$CLEAN"

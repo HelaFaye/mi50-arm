@@ -112,6 +112,14 @@ def main():
         volume.mkdir(parents=True)
         init_git(original, dirty=True)
         init_git(clean)
+        # The pinned Armbian ref ships the CAN patch that Linux 6.18.67 already
+        # contains; preparation shadows it with an empty user patch.
+        can_name = "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
+        can_core = clean / "patch/kernel/archive/rockchip64-6.18" / can_name
+        can_core.parent.mkdir(parents=True)
+        can_core.write_text("Subject: can: skb: make echo skb freeing safe in any IRQ context\n")
+        run(["git", "-C", str(clean), "add", "patch"])
+        run(["git", "-C", str(clean), "commit", "-qm", "fixture Armbian CAN patch"])
         make_target_prefix(prefix)
 
         original_status_before = run(["git", "-C", str(original), "status", "--porcelain"])
@@ -185,6 +193,23 @@ def main():
             raise AssertionError("pinned rockchip-rk3588 family override changed while staging")
         if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in family_config.read_text():
             raise AssertionError("family override does not pin Linux 6.18.67")
+        can_override = clean / "userpatches/kernel/archive/rockchip64-6.18" / can_name
+        if not can_override.is_file() or can_override.stat().st_size != 0:
+            raise AssertionError("empty CAN override for the patch Linux 6.18.67 already contains is missing")
+        overrides = [p.name for p in can_override.parent.iterdir()
+                     if "can" in p.name.lower() and p.stat().st_size == 0]
+        if overrides != [can_name]:
+            raise AssertionError(f"patch mode expects exactly one empty CAN override, found {overrides}")
+
+        # A pinned Armbian ref without that exact patch must be re-reviewed,
+        # not silently shadowed.
+        moved = can_core.with_name(can_core.name + ".moved")
+        can_core.rename(moved)
+        missing = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                                 capture_output=True, text=True)
+        moved.rename(can_core)
+        if missing.returncode == 0 or "has no " + can_name not in missing.stderr:
+            raise AssertionError("preparation accepted an Armbian ref without the shadowed CAN patch")
 
         conf = config.read_text()
         for required in (

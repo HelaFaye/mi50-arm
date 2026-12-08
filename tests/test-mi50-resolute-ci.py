@@ -35,6 +35,18 @@ doc = DOC.read_text()
 readiness = READINESS.read_text()
 armbian_tmp_patch = ARMBIAN_TMP_PATCH.read_text()
 kernel_family_config = KERNEL_FAMILY_CONFIG.read_text()
+
+# A first image or patch build has no isolated clean checkout yet;
+# update_armbian_checkout creates it, so nothing may require it beforehand.
+clean_update = 'update_armbian_checkout "$CLEAN"'
+if builder.count(clean_update) != 1:
+    raise SystemExit("The isolated Armbian checkout must be created/updated exactly once")
+before_clean_update = builder.split(clean_update, 1)[0]
+if re.search(r'\$CLEAN/\.git', before_clean_update):
+    raise SystemExit("The builder requires the isolated Armbian checkout before creating it (first build fails)")
+if 'fail "Refusing to use non-Git Armbian path: $path"' not in builder:
+    raise SystemExit("update_armbian_checkout must still refuse a non-Git Armbian path")
+
 if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in kernel_family_config:
     raise SystemExit("Orange Pi 5 Plus current family override must pin Linux 6.18.67")
 
