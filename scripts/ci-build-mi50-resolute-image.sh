@@ -221,6 +221,15 @@ prepare_image_tmpfs() {
     sudo -n mount -o loop,dev,exec,nosuid "$IMAGE_TMP_DISK" "$IMAGE_TMP_PATH" || fail "Could not mount the disk-backed Armbian .tmp at $IMAGE_TMP_PATH"
     IMAGE_TMPFS_MOUNTED=1
     sudo -n chmod 1777 "$IMAGE_TMP_PATH" || fail "Could not set mode 1777 on the disk-backed Armbian .tmp"
+    # This mount holds a loop device. Armbian's Docker launcher passes through
+    # only the /dev/loop* nodes that exist on the host when the container
+    # starts, and inside it a loop device the kernel creates later has no node
+    # ("device node /dev/loopN is lost"). losetup -f makes the kernel create a
+    # free loop device now, before Armbian launches.
+    local free_loop
+    free_loop=$(sudo -n losetup -f) || fail 'Could not find or create a free loop device for Armbian after mounting .tmp'
+    [ -b "$free_loop" ] || fail "Free loop device has no host node: $free_loop"
+    log "Free loop device for Armbian's image: $free_loop"
     tmpfs_size=$disk_size
   else
     sudo -n mount -t tmpfs -o "size=$tmpfs_size,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"

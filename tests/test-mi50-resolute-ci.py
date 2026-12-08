@@ -274,6 +274,10 @@ for token in (
     'sudo -n mount -o loop,dev,exec,nosuid "$IMAGE_TMP_DISK" "$IMAGE_TMP_PATH"',
     'sudo -n chmod 1777 "$IMAGE_TMP_PATH"',
     'rm -f -- "$IMAGE_TMP_DISK"',
+    # The .tmp mount holds a loop device; Armbian's container only gets loop
+    # nodes that exist at launch, so a free one must exist before it starts.
+    "free_loop=$(sudo -n losetup -f)",
+    '[ -b "$free_loop" ]',
 ):
     if token not in builder:
         raise SystemExit(f"Disk-backed Armbian .tmp workspace is missing: {token}")
