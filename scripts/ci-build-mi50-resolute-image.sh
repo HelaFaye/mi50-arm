@@ -390,6 +390,10 @@ grep -F 'Sourcing family configuration' "$BUILD_LOG" | grep -Fq "$KERNEL_FAMILY_
   || fail "Armbian build log does not show the userpatches family override being sourced: $KERNEL_FAMILY_CONFIG_REL"
 grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG" \
   || fail "Armbian build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
+if ! grep -Fq 'Skipping empty patch file' "$BUILD_LOG" \
+  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$BUILD_LOG"; then
+  fail 'Armbian build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
+fi
 grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
 grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \
