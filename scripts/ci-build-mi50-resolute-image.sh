@@ -394,6 +394,8 @@ if ! grep -Fq 'Skipping empty patch file' "$BUILD_LOG" \
   || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$BUILD_LOG"; then
   fail 'Armbian build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
 fi
+grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$BUILD_LOG" \
+  || fail 'Armbian build log does not show the rk3588-1301 HDMI build fix being applied'
 grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
   || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
 grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \

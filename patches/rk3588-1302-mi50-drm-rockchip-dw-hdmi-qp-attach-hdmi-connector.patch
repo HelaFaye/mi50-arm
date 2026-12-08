@@ -1,0 +1,35 @@
+From: mi50-arm <noreply@example.invalid>
+Subject: [PATCH] drm/rockchip: dw_hdmi_qp: attach the stored HDMI connector
+
+Build fix for Armbian's rk3588-1301 HDMI 2.0 scrambling series on Linux
+6.18.67, the kernel the MI50 RK3588 family override pins.
+
+rk3588-1301 replaces dw_hdmi_qp_rockchip_bind()'s local `connector` with
+`hdmi->connector` and removes the local declaration. It was written against a
+6.18 source whose bind function ends with `return 0;`. Linux 6.18.67 ends it
+with `return drm_connector_attach_encoder(connector, encoder);`, and the
+series' last hunk still applies there, so the result references the removed
+local variable and the kernel fails to build:
+
+  dw_hdmi_qp-rockchip.c:562:45: error: 'connector' undeclared
+
+Attach the connector the series stores in `hdmi->connector`, keeping
+6.18.67's attach call. This patch must sort directly after rk3588-1301 and
+becomes unnecessary (and will fail to apply) once Armbian rebases that series.
+
+---
+ drivers/gpu/drm/rockchip/dw_hdmi_qp-rockchip.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/rockchip/dw_hdmi_qp-rockchip.c b/drivers/gpu/drm/rockchip/dw_hdmi_qp-rockchip.c
+--- a/drivers/gpu/drm/rockchip/dw_hdmi_qp-rockchip.c
++++ b/drivers/gpu/drm/rockchip/dw_hdmi_qp-rockchip.c
+@@ -559,7 +559,7 @@ static int dw_hdmi_qp_rockchip_bind(struct device *dev, struct device *master,
+ 
+ 	platform_set_drvdata(pdev, hdmi);
+ 
+-	return drm_connector_attach_encoder(connector, encoder);
++	return drm_connector_attach_encoder(hdmi->connector, encoder);
+ }
+ 
+ static void dw_hdmi_qp_rockchip_unbind(struct device *dev,
