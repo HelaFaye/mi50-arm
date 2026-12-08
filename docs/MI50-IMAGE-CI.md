@@ -79,11 +79,24 @@ Docker volume. On hosts where Docker's data-root inherits restrictive
 `nodev` or `noexec` flags from an external filesystem, that volume fails
 Armbian's temporary-directory safety check. The MI50 builder applies a small,
 version-checked patch to the isolated Armbian checkout so Linux bind-mounts
-`.tmp` from a dedicated host tmpfs mounted with `dev,exec,nosuid`. The
+`.tmp` from a dedicated host workspace mounted with `dev,exec,nosuid`. The
 external filesystem and Docker data-root retain their original mount flags.
-The temporary tmpfs is unmounted and the Armbian source patch is reversed
-after the compile, including on normal failure cleanup. Its maximum size
-defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
+
+Armbian creates the whole image file in `.tmp`. The Resolute KDE profile's
+image is about 16 GiB (the first local build measured a 9,777 MiB rootfs and a
+15,988 MiB image). A 4 GiB tmpfs filled up there, and the image's ext4 went
+read-only mid-copy. So the default backing (`MI50_ARMBIAN_TMP_BACKING=disk`)
+works like this:
+- a fresh sparse ext4 file, `$MI50_BUILDER_ROOT/ArmbianOPi5P/armbian-tmp.ext4`,
+  sized by `MI50_ARMBIAN_TMP_DISK_SIZE` (default 48G);
+- it is loop-mounted with `dev,exec,nosuid` and mode `1777`;
+- it is deleted after unmounting.
+
+It uses only the space Armbian writes, on the builder filesystem.
+`MI50_ARMBIAN_TMP_BACKING=tmpfs` keeps a RAM tmpfs instead, sized by
+`MI50_ARMBIAN_TMPFS_SIZE` (default 4 GiB), which is enough for `patch` mode.
+The workspace is unmounted and the Armbian source patch is reversed after the
+compile, including on normal failure cleanup.
 
 ## Patch-only kernel validation
 

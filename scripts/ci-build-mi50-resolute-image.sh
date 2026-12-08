@@ -145,12 +145,18 @@ IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.p
 IMAGE_TMP_PATH="$CLEAN/.tmp"
 IMAGE_TMP_PATCH_APPLIED=0
 IMAGE_TMPFS_MOUNTED=0
+# Backing for Armbian's .tmp. Armbian creates the whole image file there
+# (about 16 GiB for the Resolute KDE profile), so the default is a sparse ext4
+# file on the builder filesystem; a RAM tmpfs of that size does not fit next to
+# Armbian's own in-RAM rootfs on a typical builder. tmpfs remains selectable.
+IMAGE_TMP_BACKING=${MI50_ARMBIAN_TMP_BACKING:-disk}
+IMAGE_TMP_DISK="$AREA/armbian-tmp.ext4"
 
 cleanup_image_tmp_mount() {
   local cleanup_status=0
   if [ "$IMAGE_TMPFS_MOUNTED" -eq 1 ]; then
     if mountpoint -q "$IMAGE_TMP_PATH"; then
-      log "Unmounting the dedicated Armbian .tmp tmpfs."
+      log "Unmounting the dedicated Armbian .tmp $IMAGE_TMP_BACKING workspace."
       if sudo -n umount "$IMAGE_TMP_PATH"; then
         IMAGE_TMPFS_MOUNTED=0
       else
@@ -160,6 +166,11 @@ cleanup_image_tmp_mount() {
     else
       IMAGE_TMPFS_MOUNTED=0
     fi
+  fi
+  # The disk backing holds only scratch data; remove it once nothing mounts it.
+  if [ "$IMAGE_TMPFS_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_BACKING" = disk ] && [ -f "$IMAGE_TMP_DISK" ] \
+    && ! losetup -j "$IMAGE_TMP_DISK" 2>/dev/null | grep -q .; then
+    rm -f -- "$IMAGE_TMP_DISK" || cleanup_status=1
   fi
   if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
     if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
@@ -178,22 +189,49 @@ cleanup_image_tmp_mount() {
 }
 
 prepare_image_tmpfs() {
-  log "Preparing a dedicated executable/device-capable tmpfs for Armbian's .tmp Docker bind mount."
+  log "Preparing a dedicated executable/device-capable $IMAGE_TMP_BACKING workspace for Armbian's .tmp Docker bind mount."
   local tmpfs_size=${MI50_ARMBIAN_TMPFS_SIZE:-4G}
-  [[ "$tmpfs_size" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $tmpfs_size"
+  local disk_size=${MI50_ARMBIAN_TMP_DISK_SIZE:-48G}
+  case "$IMAGE_TMP_BACKING" in
+    tmpfs)
+      [[ "$tmpfs_size" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $tmpfs_size" ;;
+    disk)
+      [[ "$disk_size" =~ ^[1-9][0-9]*G$ ]] || fail "MI50_ARMBIAN_TMP_DISK_SIZE must be a positive integer followed by G; found: $disk_size"
+      command -v mkfs.ext4 >/dev/null 2>&1 || fail 'mkfs.ext4 is required for the disk-backed Armbian .tmp workspace' ;;
+    *) fail "MI50_ARMBIAN_TMP_BACKING must be disk or tmpfs; found: $IMAGE_TMP_BACKING" ;;
+  esac
   mkdir -p "$IMAGE_TMP_PATH"
   mountpoint -q "$IMAGE_TMP_PATH" && fail "Refusing to cover an existing mount at $IMAGE_TMP_PATH"
   local tmp_entry
   tmp_entry=$(find "$IMAGE_TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
   [ -z "$tmp_entry" ] || fail "Refusing to hide existing files in Armbian .tmp: $IMAGE_TMP_PATH"
-  sudo -n mount -t tmpfs -o "size=$tmpfs_size,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
-  IMAGE_TMPFS_MOUNTED=1
+  if [ "$IMAGE_TMP_BACKING" = disk ]; then
+    # A fresh scratch filesystem each run: sparse, so it uses only what Armbian writes.
+    if [ -e "$IMAGE_TMP_DISK" ] || [ -L "$IMAGE_TMP_DISK" ]; then
+      if [ ! -f "$IMAGE_TMP_DISK" ] || [ -L "$IMAGE_TMP_DISK" ]; then
+        fail "Refusing to replace non-regular path: $IMAGE_TMP_DISK"
+      fi
+      if losetup -j "$IMAGE_TMP_DISK" 2>/dev/null | grep -q .; then
+        fail "Scratch image is still attached to a loop device: $IMAGE_TMP_DISK"
+      fi
+      rm -f -- "$IMAGE_TMP_DISK"
+    fi
+    truncate -s "$disk_size" "$IMAGE_TMP_DISK" || fail "Could not create the sparse Armbian .tmp image: $IMAGE_TMP_DISK"
+    mkfs.ext4 -q -F -m 0 -L mi50-armbian-tmp "$IMAGE_TMP_DISK" || fail "Could not format the Armbian .tmp image: $IMAGE_TMP_DISK"
+    sudo -n mount -o loop,dev,exec,nosuid "$IMAGE_TMP_DISK" "$IMAGE_TMP_PATH" || fail "Could not mount the disk-backed Armbian .tmp at $IMAGE_TMP_PATH"
+    IMAGE_TMPFS_MOUNTED=1
+    sudo -n chmod 1777 "$IMAGE_TMP_PATH" || fail "Could not set mode 1777 on the disk-backed Armbian .tmp"
+    tmpfs_size=$disk_size
+  else
+    sudo -n mount -t tmpfs -o "size=$tmpfs_size,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
+    IMAGE_TMPFS_MOUNTED=1
+  fi
   local tmpfs_options
   tmpfs_options=$(findmnt -T "$IMAGE_TMP_PATH" --output OPTIONS --raw --notruncate --noheadings) || fail "Could not inspect the dedicated Armbian .tmp tmpfs."
   case "$tmpfs_options" in
     *nodev*|*noexec*) fail "Armbian .tmp tmpfs did not retain dev+exec mount options: $tmpfs_options" ;;
   esac
-  log "Armbian .tmp tmpfs mounted with safe isolated options ($tmpfs_size): $tmpfs_options"
+  log "Armbian .tmp $IMAGE_TMP_BACKING workspace mounted with safe isolated options ($tmpfs_size): $tmpfs_options"
 }
 
 update_armbian_checkout "$ARMBIAN_BUILD"

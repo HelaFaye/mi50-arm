@@ -264,6 +264,22 @@ for token in (
     if token not in builder:
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
 
+# Armbian builds the ~16 GiB Resolute image inside .tmp; the default 4 GiB tmpfs
+# filled up and turned the image's ext4 read-only. The default backing must be
+# a disk-backed scratch filesystem large enough for the image.
+for token in (
+    "IMAGE_TMP_BACKING=${MI50_ARMBIAN_TMP_BACKING:-disk}",
+    "MI50_ARMBIAN_TMP_DISK_SIZE:-48G",
+    'mkfs.ext4 -q -F -m 0 -L mi50-armbian-tmp "$IMAGE_TMP_DISK"',
+    'sudo -n mount -o loop,dev,exec,nosuid "$IMAGE_TMP_DISK" "$IMAGE_TMP_PATH"',
+    'sudo -n chmod 1777 "$IMAGE_TMP_PATH"',
+    'rm -f -- "$IMAGE_TMP_DISK"',
+):
+    if token not in builder:
+        raise SystemExit(f"Disk-backed Armbian .tmp workspace is missing: {token}")
+if "MI50_ARMBIAN_TMP_BACKING" not in local_runner or "MI50_ARMBIAN_TMP_DISK_SIZE" not in local_runner:
+    raise SystemExit("The local runner must document the Armbian .tmp backing options")
+
 
 patch_validation = builder.split('if [ "$MODE" = patch ]; then\n  FAMILY_CONFIG_SOURCE=', 1)[1].split(
     'if [ "$MODE" = rocm ]; then\n  PREFIX_INPUTS_SHA=', 1

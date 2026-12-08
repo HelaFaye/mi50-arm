@@ -25,7 +25,9 @@ Environment:
   MI50_BUILD_JOBS      ROCm build parallelism (default: 4).
   MI50_LLVM_JOBS       LLVM build parallelism (default: 4).
   MI50_ARMBIAN_REF     Pinned Armbian framework commit/ref.
-  MI50_ARMBIAN_TMPFS_SIZE  Size limit for the isolated Armbian .tmp tmpfs (default: 4G).
+  MI50_ARMBIAN_TMP_BACKING  Armbian .tmp backing: disk (sparse ext4 file on the builder drive, default) or tmpfs.
+  MI50_ARMBIAN_TMP_DISK_SIZE  Sparse size of the disk-backed .tmp (default: 48G; Armbian builds the ~16 GiB image there).
+  MI50_ARMBIAN_TMPFS_SIZE  Size limit for the .tmp tmpfs when MI50_ARMBIAN_TMP_BACKING=tmpfs (default: 4G).
   MI50_CONTAINERD_ROOT    Verified external containerd image/snapshot storage root.
 USAGE
 }
