@@ -198,7 +198,8 @@ prepare_image_tmpfs() {
 
 update_armbian_checkout "$ARMBIAN_BUILD"
 if [ "$MODE" = image ] || [ "$MODE" = patch ]; then
-  [ -d "$CLEAN/.git" ] || fail "Isolated Armbian clean checkout is missing: $CLEAN"
+  # update_armbian_checkout clones the isolated checkout on a first build and
+  # refuses an existing non-Git path, so it must not be required beforehand.
   update_armbian_checkout "$CLEAN"
   [ -s "$IMAGE_TMP_PATCH" ] || fail "Armbian .tmp mount compatibility patch is missing: $IMAGE_TMP_PATCH"
   log 'Applying the pinned Armbian Docker .tmp mount compatibility patch.'
