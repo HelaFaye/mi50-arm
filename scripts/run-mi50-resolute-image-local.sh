@@ -153,6 +153,22 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+# The builds call sudo -n (mounts, loop devices, chroots, cleanup) long after
+# the operator's sudo -v: Armbian's Docker image stage alone ran ~17 minutes
+# and outlived sudo's default 15-minute timestamp, so its cleanup and the
+# image audit were refused. Keep the operator's existing sudo timestamp fresh
+# while this runner lives. It never prompts and stores no credential; if sudo
+# was not refreshed, the later sudo -n calls fail with their own messages.
+sudo_keepalive() {
+  while kill -0 "$1" 2>/dev/null; do
+    sudo -n -v 2>/dev/null || true
+    sleep 60
+  done
+}
+sudo_keepalive "$$" &
+SUDO_KEEPALIVE_PID=$!
+trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
+
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_ID="local-${RUN_STAMP}-$$"
 REPORT_DIR="$BUILDER_ROOT/mi50-image-report-$RUN_ID"
