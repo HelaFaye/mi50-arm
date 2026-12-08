@@ -297,6 +297,33 @@ if local_runner.index('sudo_keepalive "$$" &') < check_only_exit:
 if "trap 'kill \"$SUDO_KEEPALIVE_PID\"" not in local_runner:
     raise SystemExit("The sudo keepalive must be stopped when the runner exits")
 
+# A reused (cached) kernel package leaves no patch/compile lines in the image
+# run's log. Kernel evidence must come from the retained log that built the
+# exact installed package, and every kernel check must read that log.
+kernel_checks = builder.split("KERNEL_PKG_VERSION=$(sed", 1)
+if len(kernel_checks) != 2:
+    raise SystemExit("The builder must identify the kernel package installed in the image")
+kernel_checks = kernel_checks[1].split("log \"Running read-only image audit", 1)[0]
+for token in (
+    'KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"',
+    "if grep -Fq 'Building kernel' \"$BUILD_LOG\"; then",
+    'KERNEL_LOG=$KERNEL_EVIDENCE',
+    'cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"',
+    'grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG"',
+):
+    if token not in kernel_checks:
+        raise SystemExit(f"Kernel evidence handling is missing: {token}")
+for marker in ("0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts",
+               "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex",
+               "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector", "amdgpu_ttm.o"):
+    if not re.search(re.escape(marker) + r"'? \"\$KERNEL_LOG\"", kernel_checks):
+        raise SystemExit(f"Kernel evidence check must read the kernel build log: {marker}")
+if 'cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"' in kernel_checks and \
+        kernel_checks.index('cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"') < kernel_checks.index("amdgpu_ttm.o"):
+    raise SystemExit("A kernel build log may be retained only after its checks pass")
+if '"armbian_kernel_build_log"' not in builder or '"kernel_package_version"' not in builder:
+    raise SystemExit("The manifest must record the kernel package and the log that built it")
+
 
 patch_validation = builder.split('if [ "$MODE" = patch ]; then\n  FAMILY_CONFIG_SOURCE=', 1)[1].split(
     'if [ "$MODE" = rocm ]; then\n  PREFIX_INPUTS_SHA=', 1

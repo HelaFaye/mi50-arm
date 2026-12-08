@@ -425,26 +425,58 @@ IMAGE=$(realpath "$IMAGE")
 IMAGE_MTIME=$(stat -c %Y "$IMAGE")
 [ "$IMAGE_MTIME" -ge "$BUILD_STARTED" ] || fail "Newest image predates this build invocation: $IMAGE"
 
-log 'Checking that the latest Armbian build log records the MI50 GTT patch and object compilation.'
+log 'Checking the Armbian build logs for the MI50 kernel patches and object compilation.'
 BUILD_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-build-*.log.ans' \
   -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
 if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
   fail 'Armbian build log not found'
 fi
-grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$BUILD_LOG" \
-  || fail 'Latest Armbian build log does not show the MI50 GTT patch'
 grep -F 'Sourcing family configuration' "$BUILD_LOG" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
   || fail "Armbian build log does not show the userpatches family override being sourced: $KERNEL_FAMILY_CONFIG_REL"
 grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG" \
   || fail "Armbian build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-if ! grep -Fq 'Skipping empty patch file' "$BUILD_LOG" \
-  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$BUILD_LOG"; then
-  fail 'Armbian build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
+
+# Armbian reuses a kernel package it already built when its artifact version
+# (which hashes the source, config and the whole patch set, user patches
+# included) is unchanged; that run's log then shows no patching or compiling,
+# and Armbian keeps only the latest log. So the builder retains each kernel
+# build's log under the package version, and checks the kernel evidence in the
+# log that built the exact package installed in this image.
+KERNEL_PKG_VERSION=$(sed 's/\x1b\[[0-9;]*m//g' "$BUILD_LOG" \
+  | grep -o 'linux-image-current-rockchip64 = [^ ]*' | tail -n 1 | awk '{print $3}')
+[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.67-[A-Za-z0-9-]+$ ]] \
+  || fail "Could not identify the Linux 6.18.67 kernel package installed in the image from $BUILD_LOG"
+KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"
+KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
+if grep -Fq 'Building kernel' "$BUILD_LOG"; then
+  KERNEL_LOG=$BUILD_LOG
+  log "This Armbian run compiled kernel package $KERNEL_PKG_VERSION."
+else
+  if [ ! -f "$KERNEL_EVIDENCE" ]; then
+    fail "Kernel package $KERNEL_PKG_VERSION was reused from Armbian's cache and no retained build log proves its patches ($KERNEL_EVIDENCE). Remove $CLEAN/output/debs/linux-*-current-rockchip64_*__${KERNEL_PKG_VERSION}.deb and $CLEAN/output/packages-hashed/kernel-rockchip64-current_${KERNEL_PKG_VERSION}_arm64.tar so the next image build compiles and records it."
+  fi
+  KERNEL_LOG=$KERNEL_EVIDENCE
+  log "Kernel package $KERNEL_PKG_VERSION was reused; checking the retained log that built it: $KERNEL_LOG"
 fi
-grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$BUILD_LOG" \
-  || fail 'Armbian build log does not show the rk3588-1301 HDMI build fix being applied'
-grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
-  || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
+grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG" \
+  || fail "Kernel build log does not name the installed kernel package $KERNEL_PKG_VERSION: $KERNEL_LOG"
+grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$KERNEL_LOG" \
+  || fail "Kernel build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
+grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL_LOG" \
+  || fail 'Kernel build log does not show the MI50 GTT patch'
+if ! grep -Fq 'Skipping empty patch file' "$KERNEL_LOG" \
+  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$KERNEL_LOG"; then
+  fail 'Kernel build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
+fi
+grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG" \
+  || fail 'Kernel build log does not show the rk3588-1301 HDMI build fix being applied'
+grep -Fq 'amdgpu_ttm.o' "$KERNEL_LOG" \
+  || fail 'Kernel build log does not show amdgpu_ttm.o compilation'
+if [ "$KERNEL_LOG" = "$BUILD_LOG" ]; then
+  mkdir -p "$KERNEL_EVIDENCE_DIR"
+  cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"
+  log "Retained this kernel build's log for later reuse: $KERNEL_EVIDENCE"
+fi
 grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \
   | grep -Fq "/armbian/.tmp ('main temporary dir')" \
   || fail 'Armbian build log does not show the .tmp mount-option check passing inside Docker'
@@ -472,7 +504,7 @@ printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
@@ -582,6 +614,8 @@ manifest = {
     "gtt_kernel_patch_sha256": os.environ["PATCH_SHA"],
     "armbian_tmp_mount_patch_sha256": os.environ["ARMBIAN_TMP_PATCH_SHA"],
     "armbian_build_log": Path(os.environ["BUILD_LOG"]).name,
+    "kernel_package_version": os.environ["KERNEL_PKG_VERSION"],
+    "armbian_kernel_build_log": Path(os.environ["KERNEL_LOG"]).name,
 }
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"Wrote build manifest: {manifest_path}")
@@ -664,6 +698,9 @@ DOWNLOAD
 
 cp -f "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
 cp -f "$BUILD_LOG" "$REPORT_DIR/armbian-build.log.ans"
+if [ "$KERNEL_LOG" != "$BUILD_LOG" ]; then
+  cp -f "$KERNEL_LOG" "$REPORT_DIR/armbian-kernel-build.log.ans"
+fi
 
 log 'Build and audit complete.'
 printf 'Raw image:        %s\n' "$IMAGE"
@@ -672,6 +709,7 @@ printf 'Zstandard image:  %s\n' "$COMPRESSED"
 printf 'Zstandard SHA256: %s\n' "$COMPRESSED_SHA"
 printf 'Manifest:         %s\n' "$MANIFEST"
 printf 'Armbian log:      %s\n' "$BUILD_LOG"
+printf 'Kernel log:       %s\n' "$KERNEL_LOG"
 printf 'Release assets:   %s\n' "$REPORT_DIR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

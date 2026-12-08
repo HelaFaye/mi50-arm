@@ -357,8 +357,25 @@ fails, the build job fails rather than reporting a downloadable build.
 The shared image builder verifies the raw image checksum, GPT/ext4 layout,
 Resolute release identity, AArch64 ROCm executables, symlink containment,
 MI50 systemd and udev integration, and presence of the built `amdgpu.ko`
-module. It also requires the latest Armbian build log to show both the MI50
-GTT patch and compilation of `amdgpu_ttm.o`.
+module.
+
+It also requires a build log for the exact kernel package installed in the
+image (its version, for example `6.18.67-S1843-…-R448a`, hashes the source,
+config and patch set). That log must show:
+- the pinned Linux 6.18.67 source;
+- the MI50 GTT patch;
+- the skipped CAN override;
+- the rk3588-1301 HDMI build fix;
+- compilation of `amdgpu_ttm.o`.
+
+Armbian reuses an unchanged kernel package from its cache, and that run's log
+then shows no patching or compiling. Armbian also keeps only its latest log.
+So the builder copies each kernel-compiling run's log to
+`$MI50_BUILDER_ROOT/ArmbianOPi5P/kernel-build-logs/kernel-<version>.log.ans`.
+A later run that reuses the package is checked against that copy. If no copy
+exists, the build is refused, and the error names the cached package files to
+remove so the next build compiles the kernel again. The manifest records the
+package version and the log that built it.
 
 For each successful build, the image output directory contains:
 
