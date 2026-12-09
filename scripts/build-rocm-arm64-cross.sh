@@ -2138,7 +2138,11 @@ stage_rocblas() {
   [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "Run msgpack stage first"
   [ -x "$HOST_VENV/bin/python" ] || die "Run host_venv stage first"
   prepare_blas_toolchain
-  local args; mapfile -t args < <(blas_cmake_args)
+  local args pyver; mapfile -t args < <(blas_cmake_args)
+  # rocBLAS installs Tensile into a venv under its build tree; the cross
+  # toolchain re-roots package searches into the target, so name the host
+  # TensileConfig.cmake directly.
+  pyver=$("$HOST_VENV/bin/python" -c 'import sys; print(f"python{sys.version_info[0]}.{sys.version_info[1]}")')
   # Tensile only takes msgpack's include path, not the no-Boost define.
   PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake -S "$SRC/rocBLAS" -B "$BLD/rocBLAS" -G Ninja "${args[@]}" \
     -DCMAKE_CXX_FLAGS="-DMSGPACK_NO_BOOST" \
@@ -2146,6 +2150,7 @@ stage_rocblas() {
     -DPython3_EXECUTABLE="$HOST_VENV/bin/python" \
     -DBUILD_WITH_TENSILE=ON -DBUILD_WITH_HIPBLASLT=OFF \
     -DTensile_TEST_LOCAL_PATH="$SRC/Tensile" \
+    -DTensile_DIR="$BLD/rocBLAS/virtualenv/lib/$pyver/site-packages/Tensile/cmake" \
     -DTensile_COMPILER=amdclang++ \
     -DTensile_LIBRARY_FORMAT=msgpack \
     -DTensile_LOGIC=asm_full \
