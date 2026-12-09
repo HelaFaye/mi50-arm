@@ -1420,8 +1420,11 @@ clone_rocm_repo() {
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$TAG" "https://github.com/ROCm/$repo.git" "$dir"
   fi
-  actual=$(git -C "$dir" describe --tags --exact-match 2>/dev/null || true)
-  [ "$actual" = "$TAG" ] || die "$dir is at tag '$actual', expected '$TAG'; refusing to build an unpinned source tree"
+  # Several tags can name one commit (rocBLAS's rocm-6.3.0 and rocm-6.3.3 do),
+  # and describe reports only one of them; require TAG among HEAD's tags.
+  actual=$(git -C "$dir" tag --points-at HEAD 2>/dev/null | tr '\n' ' ')
+  git -C "$dir" tag --points-at HEAD 2>/dev/null | grep -Fxq "$TAG" \
+    || die "$dir is at tag(s) '${actual% }', expected '$TAG'; refusing to build an unpinned source tree"
 }
 
 apply_patch_idempotent() {
