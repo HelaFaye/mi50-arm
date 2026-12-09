@@ -141,6 +141,15 @@ update_armbian_checkout() {
   [ -z "$(git -C "$path" status --porcelain --untracked-files=no)" ] || fail "Tracked Armbian checkout is dirty: $path"
 }
 
+# Armbian's .log.ans files carry ANSI colour codes inside the values the
+# checks look for (for example KERNELBRANCH^[[0m=^[[0;34m'^[[1;34mcommit:...),
+# so every log check reads a plain-text copy written next to the log.
+plain_log() {
+  local text="$1.mi50.txt"
+  sed 's/\x1b\[[0-9;]*m//g' "$1" > "$text" || fail "Could not read Armbian log: $1"
+  printf '%s\n' "$text"
+}
+
 IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
 IMAGE_TMP_PATH="$CLEAN/.tmp"
 IMAGE_TMP_PATCH_APPLIED=0
@@ -304,18 +313,19 @@ if [ "$MODE" = patch ]; then
   if [ -z "$PATCH_LOG" ] || [ ! -f "$PATCH_LOG" ]; then
     fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
   fi
-  grep -F 'Sourcing family configuration' "$PATCH_LOG" | grep -Fq "$FAMILY_CONFIG_REL" \
+  PATCH_LOG_TEXT=$(plain_log "$PATCH_LOG")
+  grep -F 'Sourcing family configuration' "$PATCH_LOG_TEXT" | grep -Fq "$FAMILY_CONFIG_REL" \
     || fail "Armbian did not source the intended RK3588 family override: $FAMILY_CONFIG_REL"
-  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG" \
+  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG_TEXT" \
     || fail "Armbian patch log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG"; then
+  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG_TEXT" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG_TEXT"; then
     fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
   fi
   for patch_family in general-can-4 general-can-5 general-can-6; do
-    grep -Fq "$patch_family" "$PATCH_LOG" \
+    grep -Fq "$patch_family" "$PATCH_LOG_TEXT" \
       || fail "Armbian patch log does not retain $patch_family"
   done
-  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG"; then
+  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG_TEXT"; then
     fail "Armbian patch log contains patch-application failures: $PATCH_LOG"
   fi
 
@@ -431,9 +441,10 @@ BUILD_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-build-*.log
 if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
   fail 'Armbian build log not found'
 fi
-grep -F 'Sourcing family configuration' "$BUILD_LOG" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
+BUILD_LOG_TEXT=$(plain_log "$BUILD_LOG")
+grep -F 'Sourcing family configuration' "$BUILD_LOG_TEXT" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
   || fail "Armbian build log does not show the userpatches family override being sourced: $KERNEL_FAMILY_CONFIG_REL"
-grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG" \
+grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG_TEXT" \
   || fail "Armbian build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
 
 # Armbian reuses a kernel package it already built when its artifact version
@@ -442,13 +453,12 @@ grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG" \
 # and Armbian keeps only the latest log. So the builder retains each kernel
 # build's log under the package version, and checks the kernel evidence in the
 # log that built the exact package installed in this image.
-KERNEL_PKG_VERSION=$(sed 's/\x1b\[[0-9;]*m//g' "$BUILD_LOG" \
-  | grep -o 'linux-image-current-rockchip64 = [^ ]*' | tail -n 1 | awk '{print $3}')
+KERNEL_PKG_VERSION=$(grep -o 'linux-image-current-rockchip64 = [^ ]*' "$BUILD_LOG_TEXT" | tail -n 1 | awk '{print $3}')
 [[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.67-[A-Za-z0-9-]+$ ]] \
   || fail "Could not identify the Linux 6.18.67 kernel package installed in the image from $BUILD_LOG"
 KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
-if grep -Fq 'Building kernel' "$BUILD_LOG"; then
+if grep -Fq 'Building kernel' "$BUILD_LOG_TEXT"; then
   KERNEL_LOG=$BUILD_LOG
   log "This Armbian run compiled kernel package $KERNEL_PKG_VERSION."
 else
@@ -458,26 +468,27 @@ else
   KERNEL_LOG=$KERNEL_EVIDENCE
   log "Kernel package $KERNEL_PKG_VERSION was reused; checking the retained log that built it: $KERNEL_LOG"
 fi
-grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG" \
+KERNEL_LOG_TEXT=$(plain_log "$KERNEL_LOG")
+grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG_TEXT" \
   || fail "Kernel build log does not name the installed kernel package $KERNEL_PKG_VERSION: $KERNEL_LOG"
-grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$KERNEL_LOG" \
+grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$KERNEL_LOG_TEXT" \
   || fail "Kernel build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL_LOG" \
+grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL_LOG_TEXT" \
   || fail 'Kernel build log does not show the MI50 GTT patch'
-if ! grep -Fq 'Skipping empty patch file' "$KERNEL_LOG" \
-  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$KERNEL_LOG"; then
+if ! grep -Fq 'Skipping empty patch file' "$KERNEL_LOG_TEXT" \
+  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$KERNEL_LOG_TEXT"; then
   fail 'Kernel build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
 fi
-grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG" \
+grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG_TEXT" \
   || fail 'Kernel build log does not show the rk3588-1301 HDMI build fix being applied'
-grep -Fq 'amdgpu_ttm.o' "$KERNEL_LOG" \
+grep -Fq 'amdgpu_ttm.o' "$KERNEL_LOG_TEXT" \
   || fail 'Kernel build log does not show amdgpu_ttm.o compilation'
 if [ "$KERNEL_LOG" = "$BUILD_LOG" ]; then
   mkdir -p "$KERNEL_EVIDENCE_DIR"
   cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"
   log "Retained this kernel build's log for later reuse: $KERNEL_EVIDENCE"
 fi
-grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \
+grep -F 'Checked directory OK for mount options' "$BUILD_LOG_TEXT" \
   | grep -Fq "/armbian/.tmp ('main temporary dir')" \
   || fail 'Armbian build log does not show the .tmp mount-option check passing inside Docker'
 

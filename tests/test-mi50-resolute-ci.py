@@ -300,24 +300,33 @@ if "trap 'kill \"$SUDO_KEEPALIVE_PID\"" not in local_runner:
 # A reused (cached) kernel package leaves no patch/compile lines in the image
 # run's log. Kernel evidence must come from the retained log that built the
 # exact installed package, and every kernel check must read that log.
-kernel_checks = builder.split("KERNEL_PKG_VERSION=$(sed", 1)
+kernel_checks = builder.split('KERNEL_PKG_VERSION=$(grep -o \'linux-image-current-rockchip64 = [^ ]*\' "$BUILD_LOG_TEXT"', 1)
 if len(kernel_checks) != 2:
     raise SystemExit("The builder must identify the kernel package installed in the image")
 kernel_checks = kernel_checks[1].split("log \"Running read-only image audit", 1)[0]
 for token in (
     'KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"',
-    "if grep -Fq 'Building kernel' \"$BUILD_LOG\"; then",
+    "if grep -Fq 'Building kernel' \"$BUILD_LOG_TEXT\"; then",
     'KERNEL_LOG=$KERNEL_EVIDENCE',
     'cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"',
-    'grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG"',
+    'grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG_TEXT"',
 ):
     if token not in kernel_checks:
         raise SystemExit(f"Kernel evidence handling is missing: {token}")
 for marker in ("0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts",
                "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex",
                "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector", "amdgpu_ttm.o"):
-    if not re.search(re.escape(marker) + r"'? \"\$KERNEL_LOG\"", kernel_checks):
+    if not re.search(re.escape(marker) + r"'? \"\$KERNEL_LOG_TEXT\"", kernel_checks):
         raise SystemExit(f"Kernel evidence check must read the kernel build log: {marker}")
+
+# Armbian's .log.ans logs carry ANSI colour codes inside values such as
+# KERNELBRANCH^[[0m=^[[0;34m'..., so no log check may grep a raw .ans log.
+if "sed 's/\\x1b\\[[0-9;]*m//g'" not in builder.split("plain_log() {", 1)[-1].split("}", 1)[0]:
+    raise SystemExit("plain_log must strip ANSI colour codes from Armbian logs")
+for raw in ('"$BUILD_LOG"', '"$KERNEL_LOG"', '"$PATCH_LOG"'):
+    for line in builder.splitlines():
+        if re.search(r"\bgrep\b", line) and raw in line:
+            raise SystemExit(f"Log checks must read the plain-text copy, not {raw}: {line.strip()}")
 if 'cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"' in kernel_checks and \
         kernel_checks.index('cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"') < kernel_checks.index("amdgpu_ttm.o"):
     raise SystemExit("A kernel build log may be retained only after its checks pass")
