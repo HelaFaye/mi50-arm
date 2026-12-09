@@ -2068,6 +2068,8 @@ stage_msgpack() {
   [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "msgpack-cxx headers were not installed"
 }
 
+# hip-config.cmake otherwise runs the target's AArch64 hipconfig to learn the
+# platform, which cannot run on the build host; HIP_PLATFORM=amd is set instead.
 # Writes the AArch64+gfx906 HIP compiler wrappers and a toolchain file that
 # uses them, then exports the environment Tensile needs.
 prepare_blas_toolchain() {
@@ -2117,6 +2119,7 @@ blas_cmake_args() {
     -DCMAKE_INSTALL_RPATH=/opt/rocm/lib \
     -DROCM_PATH="$TARGET_ROCM" \
     -Dhip_DIR="$TARGET_ROCM/lib/cmake/hip" \
+    -DHIP_PLATFORM=amd \
     -DAMDGPU_TARGETS=gfx906 \
     -DGPU_TARGETS=gfx906
 }
@@ -2151,6 +2154,7 @@ stage_rocblas() {
     -DBUILD_WITH_TENSILE=ON -DBUILD_WITH_HIPBLASLT=OFF \
     -DTensile_TEST_LOCAL_PATH="$SRC/Tensile" \
     -DTensile_DIR="$BLD/rocBLAS/virtualenv/lib/$pyver/site-packages/Tensile/cmake" \
+    -DTensile_ROOT="$BLD/rocBLAS/virtualenv/lib/$pyver/site-packages/Tensile" \
     -DTensile_COMPILER=amdclang++ \
     -DTensile_LIBRARY_FORMAT=msgpack \
     -DTensile_LOGIC=asm_full \
