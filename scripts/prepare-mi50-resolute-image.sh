@@ -182,6 +182,18 @@ install -m 0644 \
     "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 
+# Build fix for Armbian's rk3588-1301 HDMI series on Linux 6.18.67 (see the
+# patch header). Armbian applies core and user patches in one name-sorted
+# list, so this must sort directly after the series it repairs; refuse if the
+# pinned Armbian ref no longer ships rk3588-1301 under that name.
+HDMI_FIX_NAME='rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch'
+HDMI_SERIES="$CLEAN/patch/kernel/archive/rockchip64-6.18/rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
+if [ ! -f "$HDMI_SERIES" ] || [ -L "$HDMI_SERIES" ] || [ ! -s "$HDMI_SERIES" ]; then
+    fail "Pinned Armbian ref has no rk3588-1301 HDMI series for $HDMI_FIX_NAME to repair; re-check it against Linux 6.18.67."
+fi
+install -m 0644 "$MI50_REPO/patches/$HDMI_FIX_NAME" \
+    "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
+
 # The pinned family kernel, Linux 6.18.67, already contains Armbian's CAN fix
 # "can: skb: make echo skb freeing safe in any IRQ context": its
 # drivers/net/can/dev/skb.c and include/linux/can/skb.h use dev_kfree_skb_any()
@@ -292,6 +304,7 @@ cmp -s "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG"
 grep -Fqx '    declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' "$FAMILY_CONFIG"
 test -s "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 test -f "$CAN_OVERRIDE" && test ! -s "$CAN_OVERRIDE"
+cmp -s "$MI50_REPO/patches/$HDMI_FIX_NAME" "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
 
 printf '\n=== READY: ISOLATED ARMBIAN MI50 IMAGE PROFILE ===\n'
 printf 'Armbian checkout: %s\n' "$CLEAN"

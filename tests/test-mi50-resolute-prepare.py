@@ -17,6 +17,7 @@ CUSTOMIZER_SOURCE = REPO / "armbian/image/overlay/mi50-customize-image-resolute.
 EXTENSION = REPO / "armbian/extensions/mi50-amdgpu.sh"
 KERNEL_PATCH = REPO / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 KERNEL_FAMILY_CONFIG_SOURCE = REPO / "armbian/config/sources/families/rockchip-rk3588.conf"
+HDMI_FIX_PATCH = REPO / "patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
 
 
 def run(args, *, env=None, cwd=None):
@@ -90,7 +91,7 @@ def make_target_prefix(prefix: Path):
 
 
 def main():
-    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE):
+    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, HDMI_FIX_PATCH):
         if not required.is_file():
             raise SystemExit(f"Required fixture source missing: {required}")
     prepare_text = PREPARE.read_text()
@@ -118,6 +119,9 @@ def main():
         can_core = clean / "patch/kernel/archive/rockchip64-6.18" / can_name
         can_core.parent.mkdir(parents=True)
         can_core.write_text("Subject: can: skb: make echo skb freeing safe in any IRQ context\n")
+        # ... and the rk3588-1301 HDMI series that the MI50 build-fix patch repairs.
+        hdmi_series = can_core.parent / "rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
+        hdmi_series.write_text("Subject: drm/bridge: dw-hdmi-qp: Add high TMDS clock ratio and scrambling\n")
         run(["git", "-C", str(clean), "add", "patch"])
         run(["git", "-C", str(clean), "commit", "-qm", "fixture Armbian CAN patch"])
         make_target_prefix(prefix)
@@ -144,6 +148,7 @@ def main():
         source_files = (
             (EXTENSION, "armbian/extensions/mi50-amdgpu.sh"),
             (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
+            (HDMI_FIX_PATCH, "patches/" + HDMI_FIX_PATCH.name),
             (KERNEL_FAMILY_CONFIG_SOURCE, "armbian/config/sources/families/rockchip-rk3588.conf"),
         )
         for source, relative in source_files:
@@ -210,6 +215,22 @@ def main():
         moved.rename(can_core)
         if missing.returncode == 0 or "has no " + can_name not in missing.stderr:
             raise AssertionError("preparation accepted an Armbian ref without the shadowed CAN patch")
+
+        # The rk3588-1301 build fix is staged next to the series it repairs, sorts
+        # directly after it, and is refused if the series is gone.
+        hdmi_fix = can_override.parent / HDMI_FIX_PATCH.name
+        if not hdmi_fix.is_file() or hdmi_fix.read_bytes() != HDMI_FIX_PATCH.read_bytes():
+            raise AssertionError("rk3588-1301 HDMI build-fix patch was not staged unchanged")
+        names = sorted([hdmi_fix.name, *(p.name for p in hdmi_series.parent.iterdir())])
+        if names[names.index(hdmi_series.name) + 1] != hdmi_fix.name:
+            raise AssertionError("HDMI build fix does not sort directly after rk3588-1301")
+        moved = hdmi_series.with_name(hdmi_series.name + ".moved")
+        hdmi_series.rename(moved)
+        missing = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                                 capture_output=True, text=True)
+        moved.rename(hdmi_series)
+        if missing.returncode == 0 or "no rk3588-1301 HDMI series" not in missing.stderr:
+            raise AssertionError("preparation accepted an Armbian ref without the rk3588-1301 HDMI series")
 
         conf = config.read_text()
         for required in (
