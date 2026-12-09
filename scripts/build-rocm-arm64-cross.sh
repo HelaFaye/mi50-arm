@@ -30,7 +30,7 @@ HOST_VENV="$WORK_ROOT/host-venv"
 TARGET_ROCM="$WORK_ROOT/target-rocm"
 TARGET_LLVM="$TARGET_ROCM/llvm"
 DOWNLOADS="$WORK_ROOT/downloads"
-STAGES=(preflight sysroot gl_dev_overlay toolchain host_venv fetch rocm_cmake host_llvm device_libs target_llvm comgr hipcc rocr rocminfo compiler_rt hip verify)
+STAGES=(preflight sysroot gl_dev_overlay toolchain host_venv fetch rocm_cmake host_llvm device_libs target_llvm comgr hipcc rocr rocminfo compiler_rt hip blas_fetch msgpack hipblas_common rocblas hipblas verify)
 
 log() { printf '\n[mi50-cross] %s\n' "$*"; }
 die() { printf '[mi50-cross] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -2018,6 +2018,161 @@ print(f"Prepared HIP-only glibc math-vector overlay: {overlay_header}")
 PY_HIP_GLIBC
 }
 
+# ---- rocBLAS (with gfx906 Tensile kernels) and hipBLAS -----------------------
+# These follow build-rocm-aarch64.sh's native rocBLAS/hipBLAS configuration.
+# HIP sources are compiled by the host ROCm Clang for an AArch64 host and a
+# gfx906 device, with the same flags as the verify stage's HIP smoke build.
+# Tensile runs on the build host: it generates gfx906 code objects only, with
+# the same compiler wrapper, the host LLVM assembler and the offload bundler.
+MSGPACK_TAG=cpp-6.1.0
+MSGPACK_COMMIT=8c602e8579c7e7d65d6f9c6703c9699db3fb0488
+BLAS_TOOLCHAIN="$TOOLCHAIN_DIR/aarch64-noble-hip-toolchain.cmake"
+MSGPACK_PREFIX="$TOOLCHAIN_DIR/msgpack-cxx"
+
+stage_blas_fetch() {
+  log "Fetching pinned rocBLAS, Tensile, hipBLAS-common, hipBLAS ($TAG) and msgpack-c ($MSGPACK_TAG)"
+  ensure_work_root_safe
+  clone_rocm_repo rocBLAS rocBLAS
+  clone_rocm_repo Tensile Tensile
+  clone_rocm_repo hipBLAS-common hipBLAS-common
+  clone_rocm_repo hipBLAS hipBLAS
+  # rocBLAS pins its Tensile by commit; the rocm tag must be that commit.
+  local tensile_pin tensile_head
+  tensile_pin=$(tr -d '[:space:]' < "$SRC/rocBLAS/tensile_tag.txt")
+  tensile_head=$(git -C "$SRC/Tensile" rev-parse HEAD)
+  [ "$tensile_head" = "$tensile_pin" ] || die "Tensile $TAG is $tensile_head, but rocBLAS pins $tensile_pin"
+  local dir="$SRC/msgpack-c" actual
+  if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
+  if [ ! -d "$dir/.git" ]; then
+    git clone --depth 1 --branch "$MSGPACK_TAG" https://github.com/msgpack/msgpack-c.git "$dir"
+  fi
+  actual=$(git -C "$dir" rev-parse HEAD)
+  [ "$actual" = "$MSGPACK_COMMIT" ] || die "$dir is at $actual, expected $MSGPACK_TAG ($MSGPACK_COMMIT)"
+}
+
+stage_msgpack() {
+  log "Installing header-only msgpack-cxx $MSGPACK_TAG (no Boost) for Tensile's host library"
+  [ -d "$SRC/msgpack-c/.git" ] || die "Run blas_fetch stage first"
+  cmake -S "$SRC/msgpack-c" -B "$BLD/msgpack-c" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$MSGPACK_PREFIX" \
+    -DMSGPACK_USE_BOOST=OFF \
+    -DMSGPACK_BUILD_TESTS=OFF \
+    -DMSGPACK_BUILD_EXAMPLES=OFF \
+    -DMSGPACK_BUILD_DOCS=OFF
+  cmake --install "$BLD/msgpack-c"
+  [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "msgpack-cxx headers were not installed"
+}
+
+# Writes the AArch64+gfx906 HIP compiler wrappers and a toolchain file that
+# uses them, then exports the environment Tensile needs.
+prepare_blas_toolchain() {
+  [ "$CROSS_COMPILER" = clang ] || die "rocBLAS/hipBLAS stages require CROSS_COMPILER=clang"
+  [ -f "$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake" ] || die "Run toolchain stage first"
+  [ -x "$HOST_LLVM/bin/clang++" ] || die "Run host_llvm stage first"
+  [ -x "$HOST_LLVM/bin/clang-offload-bundler" ] || die "Host LLVM has no clang-offload-bundler"
+  [ -f "$TARGET_ROCM/lib/cmake/hip/hip-config.cmake" ] || die "Run hip stage first"
+  [ -d "$TARGET_ROCM/amdgcn/bitcode" ] || die "Missing gfx906 device bitcode: $TARGET_ROCM/amdgcn/bitcode"
+  local gcc_dir="$SYSROOT/usr/lib/gcc/aarch64-linux-gnu/13" wrap_dir="$BLD/blas-cross-bin"
+  local overlay="$BLD/blas-hip-glibc-include" tool
+  [ -d "$gcc_dir" ] || die "Missing target GCC runtime directory: $gcc_dir"
+  prepare_hip_glibc_compat_overlay "$overlay"
+  mkdir -p "$wrap_dir"
+  for tool in clang clang++; do
+    cat > "$wrap_dir/aarch64-hip-$tool" <<EOF_WRAP
+#!/usr/bin/env bash
+exec "$HOST_LLVM/bin/$tool" --target=aarch64-linux-gnu --sysroot="$SYSROOT" --gcc-install-dir="$gcc_dir" -stdlib=libstdc++ --rocm-path="$TARGET_ROCM" -I"$overlay" "\$@"
+EOF_WRAP
+    chmod +x "$wrap_dir/aarch64-hip-$tool"
+  done
+  # Same as clang++ but without -stdlib for C.
+  sed -i 's/ -stdlib=libstdc++//' "$wrap_dir/aarch64-hip-clang"
+  {
+    printf 'include("%s")\n' "$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake"
+    printf 'set(CMAKE_C_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
+    printf 'set(CMAKE_CXX_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang++"
+    printf 'set(CMAKE_ASM_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
+    printf 'list(APPEND CMAKE_FIND_ROOT_PATH "%s")\n' "$MSGPACK_PREFIX"
+    printf 'set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+    printf 'set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+  } > "$BLAS_TOOLCHAIN"
+  export BLAS_CXX="$wrap_dir/aarch64-hip-clang++"
+  # Tensile (host tool): ROCm root, assembler and bundler from the host LLVM;
+  # its kernel compiler resolves to CMAKE_CXX_COMPILER, the wrapper above.
+  export TENSILE_ROCM_PATH="$HOST_ROCM"
+  export TENSILE_ROCM_ASSEMBLER_PATH="$HOST_LLVM/bin/clang++"
+  export TENSILE_ROCM_OFFLOAD_BUNDLER_PATH="$HOST_LLVM/bin/clang-offload-bundler"
+}
+
+blas_cmake_args() {
+  printf '%s\n' \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$BLAS_TOOLCHAIN" \
+    -DCMAKE_INSTALL_PREFIX="$TARGET_ROCM" \
+    -DCMAKE_PREFIX_PATH="$TARGET_ROCM;$MSGPACK_PREFIX" \
+    -DCMAKE_INSTALL_RPATH=/opt/rocm/lib \
+    -DROCM_PATH="$TARGET_ROCM" \
+    -Dhip_DIR="$TARGET_ROCM/lib/cmake/hip" \
+    -DAMDGPU_TARGETS=gfx906 \
+    -DGPU_TARGETS=gfx906
+}
+
+stage_hipblas_common() {
+  log "Cross-installing hipBLAS-common"
+  [ -d "$SRC/hipBLAS-common/.git" ] || die "Run blas_fetch stage first"
+  prepare_blas_toolchain
+  local args; mapfile -t args < <(blas_cmake_args)
+  cmake -S "$SRC/hipBLAS-common" -B "$BLD/hipBLAS-common" -G Ninja "${args[@]}"
+  cmake --build "$BLD/hipBLAS-common" --parallel "$JOBS"
+  cmake --install "$BLD/hipBLAS-common"
+}
+
+stage_rocblas() {
+  log "Cross-building rocBLAS with gfx906 Tensile kernels (long)"
+  [ -d "$SRC/rocBLAS/.git" ] || die "Run blas_fetch stage first"
+  [ -d "$SRC/Tensile/.git" ] || die "Run blas_fetch stage first"
+  [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "Run msgpack stage first"
+  [ -x "$HOST_VENV/bin/python" ] || die "Run host_venv stage first"
+  prepare_blas_toolchain
+  local args; mapfile -t args < <(blas_cmake_args)
+  # Tensile only takes msgpack's include path, not the no-Boost define.
+  PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake -S "$SRC/rocBLAS" -B "$BLD/rocBLAS" -G Ninja "${args[@]}" \
+    -DCMAKE_CXX_FLAGS="-DMSGPACK_NO_BOOST" \
+    -Dmsgpack_DIR="$MSGPACK_PREFIX/lib/cmake/msgpack-cxx" \
+    -DPython3_EXECUTABLE="$HOST_VENV/bin/python" \
+    -DBUILD_WITH_TENSILE=ON -DBUILD_WITH_HIPBLASLT=OFF \
+    -DTensile_TEST_LOCAL_PATH="$SRC/Tensile" \
+    -DTensile_COMPILER=amdclang++ \
+    -DTensile_LIBRARY_FORMAT=msgpack \
+    -DTensile_LOGIC=asm_full \
+    -DTensile_SEPARATE_ARCHITECTURES=ON \
+    -DTensile_LAZY_LIBRARY_LOADING=ON \
+    -DTensile_CPU_THREADS="$JOBS" \
+    -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF \
+    -DBUILD_TESTING=OFF
+  PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
+  cmake --install "$BLD/rocBLAS"
+  [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "rocBLAS did not install librocblas.so"
+  readelf -h "$TARGET_ROCM/lib/librocblas.so" | grep -q 'Machine:.*AArch64' || die "librocblas.so is not AArch64"
+  find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit | grep -q . \
+    || die "rocBLAS installed no gfx906 Tensile kernels under $TARGET_ROCM/lib/rocblas/library"
+}
+
+stage_hipblas() {
+  log "Cross-building hipBLAS"
+  [ -d "$SRC/hipBLAS/.git" ] || die "Run blas_fetch stage first"
+  [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
+  prepare_blas_toolchain
+  local args; mapfile -t args < <(blas_cmake_args)
+  cmake -S "$SRC/hipBLAS" -B "$BLD/hipBLAS" -G Ninja "${args[@]}" \
+    -DBUILD_WITH_SOLVER=OFF \
+    -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF
+  cmake --build "$BLD/hipBLAS" --parallel "$JOBS"
+  cmake --install "$BLD/hipBLAS"
+  [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
+  readelf -h "$TARGET_ROCM/lib/libhipblas.so" | grep -q 'Machine:.*AArch64' || die "libhipblas.so is not AArch64"
+}
+
 stage_verify() {
   log "Verifying ARM64 ELF, dependency closure, Noble ABI ceilings and QEMU startup"
   [ -x "$TARGET_ROCM/bin/rocminfo" ] || die "Missing $TARGET_ROCM/bin/rocminfo"
@@ -2113,6 +2268,11 @@ run_stage() {
     rocminfo) stage_rocminfo ;;
     compiler_rt) stage_compiler_rt ;;
     hip) stage_hip ;;
+    blas_fetch) stage_blas_fetch ;;
+    msgpack) stage_msgpack ;;
+    hipblas_common) stage_hipblas_common ;;
+    rocblas) stage_rocblas ;;
+    hipblas) stage_hipblas ;;
     verify) stage_verify ;;
     *) die "Unknown stage '$1' (valid: ${STAGES[*]})" ;;
   esac
