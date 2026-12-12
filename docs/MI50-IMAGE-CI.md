@@ -87,11 +87,24 @@ defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
 
 The `patch` mode reuses the same pinned Armbian checkout, Docker `.tmp`
 bind-mount compatibility patch, and host tmpfs (`dev,exec,nosuid`) used by
-image mode, but runs only Armbian's `kernel-patch` action. It stages the
-tracked `rockchip-rk3588.conf` family override, then requires the log to
-prove that Linux 6.18.67 was selected, the empty CAN override was skipped,
-and the remaining CAN patch families were retained. It does not compile
-the kernel, rebuild ROCm, assemble an image, or read/write the ROCm prefix.
+image mode, but runs only Armbian's noninteractive `kernel-patches-to-git`
+action. Do not use `kernel-patch` here: that is an interactive patch-authoring
+command and waits for a maintainer to edit the kernel worktree. The automated
+command applies the patch stack and creates local commits only in Armbian's
+isolated cached kernel worktree; the runner explicitly clears both optional
+remote-push settings.
+
+The runner requires the log to prove that the intended RK3588 family override
+and pinned Linux 6.18.67 source were selected, the empty CAN override was
+skipped, the remaining CAN patch families were retained, and Armbian reached
+its `PATCH_ONLY` stop before compilation. A standard-library Python verifier
+strips ANSI sequences and rejects individual patch failures, the failed-patch
+summary, nonzero problem counts, or any return to the interactive authoring
+loop. This is necessary because Armbian's patch-to-Git mode may report patch
+application failures without returning a failing process status.
+
+It does not compile the kernel, rebuild ROCm, assemble an image, or read/write
+the ROCm prefix.
 
 Run from the current Carbide checkout after updating its MI50 gitlink and
 the separate MI50 source checkout to the same exact commit:
@@ -357,11 +370,25 @@ manifest, download instructions, and build log.
 
 The builder also requires a provenance marker in the cache before a
 no-ROCm-rebuild run, so an untracked or mismatched prefix is not reused
-silently. It validates the prefix ROCm version, exact `PREFIX_INPUTS_SHA`, and
-Armbian ref. The prefix may have been built from an earlier MI50 image-builder
-commit if those actual ROCm inputs remain identical; the original prefix
-source commit is retained separately in the final image manifest as
+silently. New prefixes use `PREFIX_INPUTS_SHA_VERSION=2`: the digest hashes
+each source file's SHA-256 together with its repository-relative path, so it
+is independent of the checkout location. The original prefix source commit
+and verified digest version/hash are retained in the final image manifest.
+The original prefix source commit remains recorded as
 `rocm_prefix_source_commit`.
+
+A narrowly scoped compatibility path accepts the existing unversioned v1
+prefix only when all of the following match: ROCm 6.3.3, the pinned Armbian
+framework ref, original MI50 source commit
+`bb2bcf53f050b7adf52b3c5dbab5717b949ca95b`, and the exact legacy v1 digest
+recomputed from the current build script and its referenced patch files using
+the historical absolute path label ending in
+`/Carbide/platform/mi50-arm`. That label is supplied only by the Carbide
+adapter after it confirms the source checkout matches the immutable MI50
+gitlink. Direct MI50 invocations without that adapter context fail closed for
+unversioned manifests. Any changed script/patch byte, source commit, Armbian
+ref, or ROCm version rejects legacy reuse; the existing prefix and manifest
+are not rewritten.
 
 These are build-time and filesystem checks. They do not establish that the
 Orange Pi 5 Plus boots successfully or that the MI50 is detected and executes
@@ -397,3 +424,47 @@ image that a Noble-only check cannot detect.
 This is a filesystem/dependency-presence check. It does not execute the
 AArch64 binaries in Resolute, prove all dynamic-loader search-order behaviour,
 or establish ROCm functionality or physical MI50 operation.
+
+## Patch-validation command correction — 2026-12-11
+
+The first maintainer-host attempt exposed that Armbian's `kernel-patch`
+command is interactive patch authoring, not automated validation. Repeated
+`No changes detected` prompts followed by Ctrl-C are an interrupted
+authoring session, not a patch-stack pass or failure report.
+
+The patch-only runner now uses the pinned Armbian `kernel-patches-to-git`
+command. It creates patch commits in Armbian's isolated kernel worktree and
+uses `PATCH_ONLY=yes` to stop before compilation. Both optional push targets
+are explicitly blank. Because Armbian's patch-to-Git mode records patch
+failures in its output without necessarily returning a nonzero exit status,
+the runner validates the new command's log name, source/family selection,
+required patch-family evidence, patch-only completion markers, and all
+failure indicators with `scripts/verify-armbian-kernel-patch-log.py`.
+
+The verifier has synthetic success, ANSI, failed-patch, nonzero-problem-count,
+incomplete-run and interactive-loop regression fixtures in
+`tests/test-armbian-kernel-patch-log.py`; the existing CI workflow runs them.
+This correction has not yet been exercised against the maintainer's live
+Armbian cache. Keep image assembly blocked until the corrected patch-only
+run passes and the existing ROCm prefix fingerprint is independently
+reproduced and validated.
+
+
+## Prefix fingerprint compatibility correction — 2026-12-11
+
+The earlier prefix digest included absolute source filenames. The existing
+ROCm 6.3.3 prefix was built when its source lived at
+`$VOL/Carbide/platform/mi50-arm`; its recorded v1 digest was reproduced
+exactly from the original source commit and all nine referenced patch files.
+Those ten input blobs are unchanged at the current MI50 PR #9 pin.
+
+New builds write version 2 of the digest using repository-relative path
+labels. The verifier accepts the old unversioned manifest only when the
+recorded source commit is the exact original `bb2bcf5...`, the expected ROCm
+and Armbian versions match, the current script/patch bytes recreate the exact
+historical v1 hash, and the validated Carbide adapter supplies the expected
+historical submodule label. A direct MI50 invocation without this context
+cannot accept the old manifest. The original cache manifest is read-only for
+this compatibility path. Synthetic tests cover path independence, v2
+acceptance, v1 success, missing/wrong legacy label, wrong source/ref, changed
+inputs, duplicate fields, and unsupported digest formats.

@@ -19,9 +19,15 @@ DOC = ROOT / "docs/MI50-IMAGE-CI.md"
 READINESS = ROOT / "docs/RELEASE-READINESS.md"
 ARMBIAN_TMP_PATCH = ROOT / "armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
 KERNEL_FAMILY_CONFIG = ROOT / "armbian/config/sources/families/rockchip-rk3588.conf"
+PATCH_LOG_CHECKER = ROOT / "scripts/verify-armbian-kernel-patch-log.py"
+PATCH_LOG_TEST = ROOT / "tests/test-armbian-kernel-patch-log.py"
+PREFIX_PROVENANCE = ROOT / "scripts/mi50-prefix-provenance.py"
+PREFIX_PROVENANCE_TEST = ROOT / "tests/test-mi50-prefix-provenance.py"
 
 for path in (WORKFLOW, CI_WORKFLOW, BUILDER, LOCAL_RUNNER, STORAGE_CHECKER, VERIFIER,
-             ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG):
+             ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG,
+             PATCH_LOG_CHECKER, PATCH_LOG_TEST, PREFIX_PROVENANCE,
+             PREFIX_PROVENANCE_TEST):
     if not path.is_file():
         raise SystemExit(f"Required MI50 image-build file is missing: {path.relative_to(ROOT)}")
 
@@ -194,7 +200,13 @@ for token in (
 
 for token in (
     "scripts/build-rocm-arm64-cross.sh",
-    "kernel-patch PREFER_DOCKER=yes",
+    "scripts/mi50-prefix-provenance.py",
+    "PREFIX_INPUTS_SHA_VERSION=2",
+    "rocm_prefix_inputs_digest_version",
+    "rocm_prefix_inputs_sha256",
+    "kernel-patches-to-git",
+    "PUSH_TO_GITHUB=",
+    "PUSH_TO_REPO=",
     "KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf",
     "scripts/prepare-mi50-resolute-image.sh",
     "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)",
@@ -224,8 +236,8 @@ for token in (
     'case "$MODE" in rocm|image|patch)',
     "prepare_image_tmpfs()",
     "prepare_image_tmpfs",
-    "log-kernel-patch-*.log.ans",
-    "Skipping empty patch file",
+    "log-kernel-patches-to-git-*.log.ans",
+    "verify-armbian-kernel-patch-log.py",
     "USERPATCH_CAN_DIR",
     "general-can-4",
     "general-can-5",
@@ -257,33 +269,54 @@ patch_validation = builder.split('if [ "$MODE" = patch ]; then\n  FAMILY_CONFIG_
     'if [ "$MODE" = rocm ]; then\n  PREFIX_INPUTS_SHA=', 1
 )[0]
 for token in (
-    "kernel-patch PREFER_DOCKER=yes",
+    "kernel-patches-to-git",
+    "PUSH_TO_GITHUB=",
+    "PUSH_TO_REPO=",
     "KERNEL_SOURCE_REF",
-    "Skipping empty patch file",
     "USERPATCH_CAN_DIR",
     "general-can-4",
     "general-can-5",
     "general-can-6",
-    "log-kernel-patch-*.log.ans",
+    "log-kernel-patches-to-git-*.log.ans",
+    "verify-armbian-kernel-patch-log.py",
     "prepare_image_tmpfs",
     "cleanup_image_tmp_mount",
 ):
     if token not in patch_validation:
         raise SystemExit(f"Patch-only validation is missing a required guard: {token}")
 
+patch_log_checker = PATCH_LOG_CHECKER.read_text()
+for token in (
+    "PATCH_ONLY is set, stopping.",
+    "Skipping empty patch file",
+    "Done patching kernel",
+    "FAILED",
+    "Summary of failed patches",
+    "with problems",
+    "No changes detected!",
+    "Press\\s+<ENTER>",
+):
+    if token not in patch_log_checker:
+        raise SystemExit(f"Armbian patch-log verifier is missing required check: {token}")
+
+
 image_validation = builder.split('PREFIX="$WORK_ROOT/target-rocm"', 1)[1].split(
     "log 'Preparing the isolated Armbian Resolute profile and overlay.'", 1
 )[0]
 for token in (
-    'PREFIX_MI50_REPO_SHA=$(sed -n \'s/^MI50_REPO_SHA=//p\' "$PREFIX_MANIFEST")',
-    '[[ "$PREFIX_MI50_REPO_SHA" =~ ^[0-9a-f]{40}$ ]]',
-    'grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST"',
-    'grep -Fqx "PREFIX_INPUTS_SHA=$CURRENT_PREFIX_INPUTS_SHA" "$PREFIX_MANIFEST"',
+    'verify',
+    '--manifest "$PREFIX_MANIFEST"',
+    '--source-root "$REPO_ROOT"',
+    '--rocm-version "$ROCM_VER"',
+    '--armbian-ref "$ARMBIAN_REF"',
+    '--legacy-source-label "$MI50_PREFIX_LEGACY_SOURCE_LABEL"',
+    'PREFIX_INPUTS_SHA_VERIFIED_VERSION PREFIX_MI50_REPO_SHA PREFIX_INPUTS_SHA_VERIFIED',
+    'MI50_PREFIX_PROVENANCE_ARGS+=(--legacy-source-label',
 ):
     if token not in image_validation:
         raise SystemExit(f"Image mode is missing a cached-prefix provenance check: {token}")
 
-for token in ("MI50_REPO_SHA=%s", "ARMBIAN_REF=%s"):
+for token in ("MI50_REPO_SHA=%s", "ARMBIAN_REF=%s", "PREFIX_INPUTS_SHA_VERSION=2"):
     if token not in builder:
         raise SystemExit(f"ROCm prefix manifest does not record required provenance: {token}")
 
@@ -354,6 +387,7 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
 
 for token in (
     "rockchip-rk3588.conf",
+    "kernel-patches-to-git",
     "Linux 6.18.67",
     "PREFIX_INPUTS_SHA",
     "rocm_prefix_source_commit",
@@ -412,3 +446,15 @@ print("PASS: local builder validates the alpha manifest before optional GitHub p
 print("PASS: included components and image-integrity checks are explicit alpha gates")
 print("PASS: beta and release-candidate promotions require exact-image hardware evidence")
 print("PASS: image integrity, rootfs dependency, and MI50 integration audits are wired")
+prefix_provenance = PREFIX_PROVENANCE.read_text()
+for token in (
+    "LEGACY_MI50_REPO_SHA",
+    "LEGACY_LABEL_SUFFIX",
+    "prefix_inputs_sha_v2",
+    "prefix_inputs_sha_v1",
+    "PREFIX_INPUTS_SHA_VERSION",
+    "legacy prefix requires the validated Carbide historical source-path label",
+):
+    if token not in prefix_provenance:
+        raise SystemExit(f"MI50 prefix provenance checker is missing a required guard: {token}")
+

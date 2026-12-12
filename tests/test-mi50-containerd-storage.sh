@@ -49,8 +49,12 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 log() { :; }
 source "$ROOT/scripts/mi50-docker-storage.sh"
 
+# The containerd store may be non-searchable to the build user; this helper
+# must inspect capacity without changing into the daemon-owned directory.
+cd() { return 97; }
 MI50_CONTAINERD_ROOT=$TEST_CONTAINERD_ROOT
 mi50_check_docker_storage "$TEST_BUILDER_ROOT" image
+unset -f cd
 [ "$DOCKER_ROOT" = "$TEST_DOCKER_ROOT" ] || fail 'DockerRootDir was not retained.'
 [ "$DOCKER_FREE_KB" = "$TEST_CONTAINERD_FREE_KB" ] || fail 'Primary free-space result is not from containerd storage.'
 printf 'PASS: external containerd root carries image/snapshot capacity; Docker metadata root is checked separately.\n'
