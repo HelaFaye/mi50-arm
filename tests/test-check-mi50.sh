@@ -22,6 +22,12 @@ case " $* " in
 esac
 M
 printf '#!/bin/sh\ncat "$MOCK/dmesg"\n' > "$WORK/bin/dmesg"
+cat > "$WORK/bin/rocminfo" <<'M'
+#!/usr/bin/env bash
+printf '%s' "${HSA_USERPTR_FOR_PAGED_MEM:-unset}" > "$MOCK/rocminfo-env"
+cat "$MOCK/rocminfo-output"
+exit "$(cat "$MOCK/rocminfo-status")"
+M
 chmod +x "$WORK/bin/"*
 
 # --- fake root builder -------------------------------------------------------
@@ -67,6 +73,29 @@ mkroot() {
   else
     echo "[    5.1] [drm] Initialized amdgpu 3.59.0 for 0004:41:00.0" > "$r/mock/dmesg"
   fi
+  cat > "$r/mock/rocminfo-output" <<'R'
+*******
+Agent 1
+*******
+  Name:                    AMD Ryzen
+  Device Type:             CPU
+*******
+Agent 2
+*******
+  Name:                    gfx906
+  Marketing Name:          AMD Instinct MI50
+  Device Type:             GPU
+R
+  echo 0 > "$r/mock/rocminfo-status"
+  if [[ $opts == *" rocminfofail "* ]]; then
+    echo 1 > "$r/mock/rocminfo-status"
+    printf 'ROCk module is NOT loaded, possibly no GPU devices\n' > "$r/mock/rocminfo-output"
+  elif [[ $opts == *" rocminfonogpu "* ]]; then
+    printf '*******\nAgent 1\n*******\n  Name: AMD Ryzen\n  Device Type: CPU\n' > "$r/mock/rocminfo-output"
+  elif [[ $opts == *" vfio "* ]]; then
+    echo 1 > "$r/mock/rocminfo-status"
+    printf 'Unable to open /dev/kfd read-write: Permission denied\n' > "$r/mock/rocminfo-output"
+  fi
 }
 
 # expect <name> <expected-exit> <grep-pattern...>  (reads $OUT, $RC)
@@ -88,7 +117,21 @@ check() { # check <root> -> sets OUT, RC
 mkroot "$WORK/healthy"; check "$WORK/healthy"
 run "healthy non-coherent RK3588" 0 '\[PASS\] found .*1002:66a1' 'PASS\] link is Gen3' \
     'BAR0: 0x0000000900000000  256 MiB' 'BAR5: .*512 KiB' 'NOT DMA-coherent' 'PASS\] amdgpu is bound' \
-    'CONFIG_HSA_AMD=y' 'gfx_target_version=90006' 'HSA_USERPTR_FOR_PAGED_MEM=0' 'Done: 0 failure'
+    'CONFIG_HSA_AMD=y' 'gfx_target_version=90006' 'HSA_USERPTR_FOR_PAGED_MEM=0' \
+    'rocminfo reports an MI50-compatible gfx906 GPU agent' 'exit status: 0' 'Done: 0 failure'
+if [ "$(cat "$WORK/healthy/mock/rocminfo-env")" = 0 ]; then
+  echo "ok   - rocminfo probe uses the non-coherent host setting"; T_PASS=$((T_PASS+1))
+else
+  echo "FAIL - rocminfo probe omits HSA_USERPTR_FOR_PAGED_MEM=0"; T_FAIL=$((T_FAIL+1))
+fi
+
+mkroot "$WORK/rocminfofail" rocminfofail; check "$WORK/rocminfofail"
+run "rocminfo nonzero exit and KFD diagnostic are preserved" 1 \
+    'exit status: 1' 'FAIL\] rocminfo exited with status 1' 'ROCk module is NOT loaded'
+
+mkroot "$WORK/rocminfonogpu" rocminfonogpu; check "$WORK/rocminfonogpu"
+run "rocminfo success without a gfx906 GPU agent is rejected" 1 \
+    'exit status: 0' 'FAIL\] rocminfo exited successfully but did not report a gfx906 GPU agent' 'Device Type: CPU'
 
 mkroot "$WORK/bigbar" bigbar; check "$WORK/bigbar"
 run "32 GiB BAR0 unassigned" 1 'FAIL\] BAR0 \(32 GiB\) is NOT assigned' 'resource0_resize exists' 'echo 8 >'
