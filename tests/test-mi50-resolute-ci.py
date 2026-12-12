@@ -230,8 +230,6 @@ for token in (
     "prepare_image_tmpfs()",
     "prepare_image_tmpfs",
     "log-kernel-patches-to-git-*.log.ans",
-    "PATCH_ONLY is set, stopping.",
-    "Done patching kernel",
     "verify-armbian-kernel-patch-log.py",
     "Skipping empty patch file",
     "USERPATCH_CAN_DIR",
@@ -275,14 +273,26 @@ for token in (
     "general-can-5",
     "general-can-6",
     "log-kernel-patches-to-git-*.log.ans",
-    "PATCH_ONLY is set, stopping.",
-    "Done patching kernel",
     "verify-armbian-kernel-patch-log.py",
     "prepare_image_tmpfs",
     "cleanup_image_tmp_mount",
 ):
     if token not in patch_validation:
         raise SystemExit(f"Patch-only validation is missing a required guard: {token}")
+
+patch_log_checker = PATCH_LOG_CHECKER.read_text()
+for token in (
+    "PATCH_ONLY is set, stopping.",
+    "Done patching kernel",
+    "FAILED",
+    "Summary of failed patches",
+    "with problems",
+    "No changes detected!",
+    "Press\\s+<ENTER>",
+):
+    if token not in patch_log_checker:
+        raise SystemExit(f"Armbian patch-log verifier is missing required check: {token}")
+
 
 image_validation = builder.split('PREFIX="$WORK_ROOT/target-rocm"', 1)[1].split(
     "log 'Preparing the isolated Armbian Resolute profile and overlay.'", 1
