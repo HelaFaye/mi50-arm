@@ -374,6 +374,8 @@ silently. New prefixes use `PREFIX_INPUTS_SHA_VERSION=2`: the digest hashes
 each source file's SHA-256 together with its repository-relative path, so it
 is independent of the checkout location. The original prefix source commit
 and verified digest version/hash are retained in the final image manifest.
+The original prefix source commit remains recorded as
+`rocm_prefix_source_commit`.
 
 A narrowly scoped compatibility path accepts the existing unversioned v1
 prefix only when all of the following match: ROCm 6.3.3, the pinned Armbian
