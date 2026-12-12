@@ -304,8 +304,9 @@ image_validation = builder.split('PREFIX="$WORK_ROOT/target-rocm"', 1)[1].split(
     "log 'Preparing the isolated Armbian Resolute profile and overlay.'", 1
 )[0]
 for token in (
-    'PREFIX_MI50_REPO_SHA=$(sed -n \'s/^MI50_REPO_SHA=//p\' "$PREFIX_MANIFEST")',
-    '[[ "$PREFIX_MI50_REPO_SHA" =~ ^[0-9a-f]{40}$ ]]',
+    'verify',
+    '--manifest "$PREFIX_MANIFEST"',
+    '--source-root "$REPO_ROOT"',
     '--rocm-version "$ROCM_VER"',
     '--armbian-ref "$ARMBIAN_REF"',
     '--legacy-source-label "$MI50_PREFIX_LEGACY_SOURCE_LABEL"',
