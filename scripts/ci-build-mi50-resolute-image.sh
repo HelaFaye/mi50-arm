@@ -243,35 +243,27 @@ if [ "$MODE" = patch ]; then
   done
 
   prepare_image_tmpfs
-  log "Running Armbian's kernel-patch action only; this does not compile the kernel or build an image."
+  log "Running Armbian's noninteractive kernel-patches-to-git action only; this does not compile the kernel or build an image."
   (
     cd "$CLEAN"
-    ./compile.sh BOARD=orangepi5-plus BRANCH=current RELEASE=resolute KERNEL_GIT=shallow kernel-patch PREFER_DOCKER=yes
+    ./compile.sh BOARD=orangepi5-plus BRANCH=current RELEASE=resolute KERNEL_GIT=shallow \
+      kernel-patches-to-git PUSH_TO_GITHUB= PUSH_TO_REPO= PREFER_DOCKER=yes
   )
   cleanup_image_tmp_mount
   trap - EXIT
 
-  PATCH_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-kernel-patch-*.log.ans' \
+  PATCH_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-kernel-patches-to-git-*.log.ans' \
     -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
   if [ -z "$PATCH_LOG" ] || [ ! -f "$PATCH_LOG" ]; then
-    fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
+    fail "Armbian kernel-patches-to-git log not found under $CLEAN/output/logs"
   fi
-  grep -F 'Sourcing family configuration' "$PATCH_LOG" | grep -Fq "$FAMILY_CONFIG_REL" \
-    || fail "Armbian did not source the intended RK3588 family override: $FAMILY_CONFIG_REL"
-  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG" \
-    || fail "Armbian patch log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG"; then
-    fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
-  fi
-  for patch_family in general-can-4 general-can-5 general-can-6; do
-    grep -Fq "$patch_family" "$PATCH_LOG" \
-      || fail "Armbian patch log does not retain $patch_family"
-  done
-  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG"; then
-    fail "Armbian patch log contains patch-application failures: $PATCH_LOG"
-  fi
+  python3 "$REPO_ROOT/scripts/verify-armbian-kernel-patch-log.py" \
+    --log "$PATCH_LOG" \
+    --family-config "$FAMILY_CONFIG_REL" \
+    --kernel-source "$KERNEL_SOURCE_REF" \
+    --can-override "$CAN_OVERRIDE_NAME"
 
-  log "PASS: Armbian patch stack applied without compilation or image assembly."
+  log "PASS: Armbian kernel patch stack applied without compilation or image assembly."
   log "Kernel source: $KERNEL_SOURCE_REF"
   log "Family config: $FAMILY_CONFIG_REL ($(sha256sum "$FAMILY_CONFIG" | awk '{print $1}'))"
   log "Empty CAN override skipped: $CAN_OVERRIDE_NAME"

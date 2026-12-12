@@ -91,6 +91,11 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   when reusing a prefix with a matching provenance manifest. The `patch`
   mode must use the same checked Docker `.tmp` bind-mount/tmpfs workaround
   as image mode, and must not compile the kernel or touch the ROCm prefix.
+  It must use Armbian's noninteractive `kernel-patches-to-git` command, not
+  the interactive `kernel-patch` authoring command. Explicitly disable
+  `PUSH_TO_GITHUB` and `PUSH_TO_REPO`, then inspect the log for individual
+  patch errors and the failed-patch summary: patch-to-Git mode can return
+  success even when it reports failed patches.
 - Armbian image assembly must use its supported `PREFER_DOCKER=yes` path.
   Do not bypass Docker host checks with native-host release-check overrides.
 - When Docker uses an external containerd image/snapshot store, pass its

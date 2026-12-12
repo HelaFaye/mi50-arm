@@ -19,9 +19,12 @@ DOC = ROOT / "docs/MI50-IMAGE-CI.md"
 READINESS = ROOT / "docs/RELEASE-READINESS.md"
 ARMBIAN_TMP_PATCH = ROOT / "armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
 KERNEL_FAMILY_CONFIG = ROOT / "armbian/config/sources/families/rockchip-rk3588.conf"
+PATCH_LOG_CHECKER = ROOT / "scripts/verify-armbian-kernel-patch-log.py"
+PATCH_LOG_TEST = ROOT / "tests/test-armbian-kernel-patch-log.py"
 
 for path in (WORKFLOW, CI_WORKFLOW, BUILDER, LOCAL_RUNNER, STORAGE_CHECKER, VERIFIER,
-             ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG):
+             ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG,
+             PATCH_LOG_CHECKER, PATCH_LOG_TEST):
     if not path.is_file():
         raise SystemExit(f"Required MI50 image-build file is missing: {path.relative_to(ROOT)}")
 
@@ -194,7 +197,9 @@ for token in (
 
 for token in (
     "scripts/build-rocm-arm64-cross.sh",
-    "kernel-patch PREFER_DOCKER=yes",
+    "kernel-patches-to-git",
+    "PUSH_TO_GITHUB=",
+    "PUSH_TO_REPO=",
     "KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf",
     "scripts/prepare-mi50-resolute-image.sh",
     "ARMBIAN_BUILD_ARGS=(mi50-resolute PREFER_DOCKER=yes)",
@@ -224,7 +229,10 @@ for token in (
     'case "$MODE" in rocm|image|patch)',
     "prepare_image_tmpfs()",
     "prepare_image_tmpfs",
-    "log-kernel-patch-*.log.ans",
+    "log-kernel-patches-to-git-*.log.ans",
+    "PATCH_ONLY is set, stopping.",
+    "Done patching kernel",
+    "verify-armbian-kernel-patch-log.py",
     "Skipping empty patch file",
     "USERPATCH_CAN_DIR",
     "general-can-4",
@@ -257,14 +265,19 @@ patch_validation = builder.split('if [ "$MODE" = patch ]; then\n  FAMILY_CONFIG_
     'if [ "$MODE" = rocm ]; then\n  PREFIX_INPUTS_SHA=', 1
 )[0]
 for token in (
-    "kernel-patch PREFER_DOCKER=yes",
+    "kernel-patches-to-git",
+    "PUSH_TO_GITHUB=",
+    "PUSH_TO_REPO=",
     "KERNEL_SOURCE_REF",
     "Skipping empty patch file",
     "USERPATCH_CAN_DIR",
     "general-can-4",
     "general-can-5",
     "general-can-6",
-    "log-kernel-patch-*.log.ans",
+    "log-kernel-patches-to-git-*.log.ans",
+    "PATCH_ONLY is set, stopping.",
+    "Done patching kernel",
+    "verify-armbian-kernel-patch-log.py",
     "prepare_image_tmpfs",
     "cleanup_image_tmp_mount",
 ):
@@ -354,6 +367,7 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
 
 for token in (
     "rockchip-rk3588.conf",
+    "kernel-patches-to-git",
     "Linux 6.18.67",
     "PREFIX_INPUTS_SHA",
     "rocm_prefix_source_commit",

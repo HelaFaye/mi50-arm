@@ -87,11 +87,24 @@ defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
 
 The `patch` mode reuses the same pinned Armbian checkout, Docker `.tmp`
 bind-mount compatibility patch, and host tmpfs (`dev,exec,nosuid`) used by
-image mode, but runs only Armbian's `kernel-patch` action. It stages the
-tracked `rockchip-rk3588.conf` family override, then requires the log to
-prove that Linux 6.18.67 was selected, the empty CAN override was skipped,
-and the remaining CAN patch families were retained. It does not compile
-the kernel, rebuild ROCm, assemble an image, or read/write the ROCm prefix.
+image mode, but runs only Armbian's noninteractive `kernel-patches-to-git`
+action. Do not use `kernel-patch` here: that is an interactive patch-authoring
+command and waits for a maintainer to edit the kernel worktree. The automated
+command applies the patch stack and creates local commits only in Armbian's
+isolated cached kernel worktree; the runner explicitly clears both optional
+remote-push settings.
+
+The runner requires the log to prove that the intended RK3588 family override
+and pinned Linux 6.18.67 source were selected, the empty CAN override was
+skipped, the remaining CAN patch families were retained, and Armbian reached
+its `PATCH_ONLY` stop before compilation. A standard-library Python verifier
+strips ANSI sequences and rejects individual patch failures, the failed-patch
+summary, nonzero problem counts, or any return to the interactive authoring
+loop. This is necessary because Armbian's patch-to-Git mode may report patch
+application failures without returning a failing process status.
+
+It does not compile the kernel, rebuild ROCm, assemble an image, or read/write
+the ROCm prefix.
 
 Run from the current Carbide checkout after updating its MI50 gitlink and
 the separate MI50 source checkout to the same exact commit:
@@ -397,3 +410,27 @@ image that a Noble-only check cannot detect.
 This is a filesystem/dependency-presence check. It does not execute the
 AArch64 binaries in Resolute, prove all dynamic-loader search-order behaviour,
 or establish ROCm functionality or physical MI50 operation.
+
+## Patch-validation command correction — 2026-12-11
+
+The first maintainer-host attempt exposed that Armbian's `kernel-patch`
+command is interactive patch authoring, not automated validation. Repeated
+`No changes detected` prompts followed by Ctrl-C are an interrupted
+authoring session, not a patch-stack pass or failure report.
+
+The patch-only runner now uses the pinned Armbian `kernel-patches-to-git`
+command. It creates patch commits in Armbian's isolated kernel worktree and
+uses `PATCH_ONLY=yes` to stop before compilation. Both optional push targets
+are explicitly blank. Because Armbian's patch-to-Git mode records patch
+failures in its output without necessarily returning a nonzero exit status,
+the runner validates the new command's log name, source/family selection,
+required patch-family evidence, patch-only completion markers, and all
+failure indicators with `scripts/verify-armbian-kernel-patch-log.py`.
+
+The verifier has synthetic success, ANSI, failed-patch, nonzero-problem-count,
+incomplete-run and interactive-loop regression fixtures in
+`tests/test-armbian-kernel-patch-log.py`; the existing CI workflow runs them.
+This correction has not yet been exercised against the maintainer's live
+Armbian cache. Keep image assembly blocked until the corrected patch-only
+run passes and the existing ROCm prefix fingerprint is independently
+reproduced and validated.
