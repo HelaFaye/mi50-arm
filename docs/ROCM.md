@@ -138,3 +138,10 @@ The Resolute image workflow has a separate post-packaging dependency check:
 it verifies the staged ROCm ELF objects' direct and transitive `DT_NEEDED`
 dependencies against the actual Ubuntu Resolute 26.04 rootfs. See
 [MI50-IMAGE-CI.md](MI50-IMAGE-CI.md) for the image validation boundary.
+
+
+For physical MI50 inventory, `check-mi50.sh` unsets
+`HSA_OVERRIDE_GFX_VERSION`; do not use a compatibility override to identify
+the card. The diagnostic associates `Name: gfx906` with `Device Type: GPU`
+inside the same rocminfo agent block, avoiding a false positive when separate
+CPU and GPU agents contain those strings.

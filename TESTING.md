@@ -10,7 +10,7 @@ Debian trixie **arm64** chroots under qemu-user.
 | Area | What was done | Result |
 | --- | --- | --- |
 | Shell scripts | `shellcheck` on every script, the tests and the Armbian extension | clean |
-| `check-mi50.sh` | `tests/test-check-mi50.sh`: 11 simulated systems, including rocminfo KFD errors and a successful probe with no gfx906 agent; fake sysfs/devicetree, `lspci`, `dmesg` and `rocminfo` | 11/11 systems plus the non-coherent environment assertion on x86; the earlier first 6/6 cross-architecture results remain, new cases not yet rerun under ARM64 QEMU |
+| `check-mi50.sh` | `tests/test-check-mi50.sh`: 12 simulated systems, including KFD errors, a cross-agent gfx906 false-positive and a successful probe with no gfx906 GPU agent; fake sysfs/devicetree, `lspci`, `dmesg` and `rocminfo` | 12/12 systems plus non-coherent-memory and physical-gfx-identity environment assertions on x86; the earlier first 6/6 cross-architecture results remain, new cases not yet rerun under ARM64 QEMU |
 | `arm-cpu.sh` | `tests/test-arm-cpu.sh`: 9 cases on fake `/proc/cpuinfo` and capacity trees (RK3588, a mixed machine where only the fast cores have i8mm, a uniform Neoverse-V2 server, x86) and fake llama.cpp builds (portable, i8mm, ARMv8.6, native, missing) | 9/9 on x86 |
 | `cpu-threads-bench.sh` | `tests/test-cpu-threads-bench.sh`: a stand-in `llama-bench` whose speed depends on threads, pinning and spin; fake RK3588 and uniform-core trees. Checks the setups, the masks, that the spin goes only to `+spin` runs (`GOMP_SPINCOUNT` for OpenMP builds, `--poll 100` otherwise), the reversed second round, the averages and the named winners, and the failure exits | 9/9 on x86 |
 | `gpu-parity.sh` | `tests/test-gpu-parity.sh`: a stand-in `test-backend-ops` for a matching GPU, a mismatching one and a CPU-only build; plus a real `test-backend-ops` from llama.cpp b12242 on a CPU-only machine (exit 3, "no GPU backend") | 4/4; the real binary behaved as the stand-in |
@@ -82,11 +82,14 @@ could therefore disappear from the report even when the MI50 was visible in
 `lspci`.
 
 The probe now reports the exact exit status, prints stderr/stdout when
-`rocminfo` fails, requires a reported `gfx906` GPU agent for a successful
-MI50 ROCm check, and sets `HSA_USERPTR_FOR_PAGED_MEM=0` for the diagnostic
-process. Regression fixtures cover a successful gfx906 agent, a nonzero KFD
-failure, and a zero-exit result with no GPU agent. These checks test diagnostic
-behaviour only; they do not establish amdgpu/KFD operation on physical hardware.
+`rocminfo` fails, requires a `gfx906` name and `GPU` device type in the same
+agent block, sets `HSA_USERPTR_FOR_PAGED_MEM=0`, and unsets
+`HSA_OVERRIDE_GFX_VERSION` so a compatibility masquerade cannot identify
+the physical card. Regression fixtures cover a healthy gfx906 agent, a
+nonzero KFD failure, a zero-exit/no-GPU result, and a false positive where
+`gfx906` appears in a CPU agent while another agent is a different GPU.
+These checks test diagnostic behavior only; they do not establish physical
+amdgpu/KFD operation.
 
 The underlying host failure is still undiagnosed until the updated script is
 run on the Orange Pi/MI50 host and its complete output is inspected.

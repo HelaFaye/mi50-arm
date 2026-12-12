@@ -25,6 +25,7 @@ printf '#!/bin/sh\ncat "$MOCK/dmesg"\n' > "$WORK/bin/dmesg"
 cat > "$WORK/bin/rocminfo" <<'M'
 #!/usr/bin/env bash
 printf '%s' "${HSA_USERPTR_FOR_PAGED_MEM:-unset}" > "$MOCK/rocminfo-env"
+printf '%s' "${HSA_OVERRIDE_GFX_VERSION-unset}" > "$MOCK/rocminfo-override"
 cat "$MOCK/rocminfo-output"
 exit "$(cat "$MOCK/rocminfo-status")"
 M
@@ -92,6 +93,19 @@ R
     printf 'ROCk module is NOT loaded, possibly no GPU devices\n' > "$r/mock/rocminfo-output"
   elif [[ $opts == *" rocminfonogpu "* ]]; then
     printf '*******\nAgent 1\n*******\n  Name: AMD Ryzen\n  Device Type: CPU\n' > "$r/mock/rocminfo-output"
+  elif [[ $opts == *" rocminfoseparated "* ]]; then
+    cat > "$r/mock/rocminfo-output" <<'R'
+*******
+Agent 1
+*******
+  Name:                    gfx906
+  Device Type:             CPU
+*******
+Agent 2
+*******
+  Name:                    gfx1100
+  Device Type:             GPU
+R
   elif [[ $opts == *" vfio "* ]]; then
     echo 1 > "$r/mock/rocminfo-status"
     printf 'Unable to open /dev/kfd read-write: Permission denied\n' > "$r/mock/rocminfo-output"
@@ -110,7 +124,7 @@ run() {
   else echo "FAIL - $name"; echo "$OUT" | sed 's/^/      | /'; T_FAIL=$((T_FAIL+1)); fi
 }
 check() { # check <root> -> sets OUT, RC
-  OUT=$(env -u HSA_USERPTR_FOR_PAGED_MEM PATH="$WORK/bin:/usr/bin:/bin" MOCK="$1/mock" GPU=$GPU \
+  OUT=$(env -u HSA_USERPTR_FOR_PAGED_MEM PATH="$WORK/bin:/usr/bin:/bin" MOCK="$1/mock" HSA_OVERRIDE_GFX_VERSION=10.3.0 GPU=$GPU \
         CHECK_ROOT="$1" CHECK_ARCH=aarch64 CHECK_KREL=6.12.0-test bash "$CHECK" 2>&1); RC=$?
 }
 
@@ -124,6 +138,11 @@ if [ "$(cat "$WORK/healthy/mock/rocminfo-env")" = 0 ]; then
 else
   echo "FAIL - rocminfo probe omits HSA_USERPTR_FOR_PAGED_MEM=0"; T_FAIL=$((T_FAIL+1))
 fi
+if [ "$(cat "$WORK/healthy/mock/rocminfo-override")" = unset ]; then
+  echo "ok   - rocminfo probe ignores HSA_OVERRIDE_GFX_VERSION for physical inventory"; T_PASS=$((T_PASS+1))
+else
+  echo "FAIL - rocminfo probe retains HSA_OVERRIDE_GFX_VERSION"; T_FAIL=$((T_FAIL+1))
+fi
 
 mkroot "$WORK/rocminfofail" rocminfofail; check "$WORK/rocminfofail"
 run "rocminfo nonzero exit and KFD diagnostic are preserved" 1 \
@@ -133,6 +152,9 @@ mkroot "$WORK/rocminfonogpu" rocminfonogpu; check "$WORK/rocminfonogpu"
 run "rocminfo success without a gfx906 GPU agent is rejected" 1 \
     'exit status: 0' 'FAIL\] rocminfo exited successfully but did not report a gfx906 GPU agent' 'Device Type: CPU'
 
+mkroot "$WORK/rocminfoseparated" rocminfoseparated; check "$WORK/rocminfoseparated"
+run "rocminfo does not combine gfx906 CPU and unrelated GPU agents" 1 \
+    'exit status: 0' 'FAIL\] rocminfo exited successfully but did not report a gfx906 GPU agent'
 mkroot "$WORK/bigbar" bigbar; check "$WORK/bigbar"
 run "32 GiB BAR0 unassigned" 1 'FAIL\] BAR0 \(32 GiB\) is NOT assigned' 'resource0_resize exists' 'echo 8 >'
 
