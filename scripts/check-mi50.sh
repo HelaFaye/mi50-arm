@@ -220,14 +220,14 @@ for t in "$R/opt/rocm/bin/rocminfo" rocminfo; do
     echo "  exit status: $ROCMINFO_STATUS"
     if [ "$ROCMINFO_STATUS" -ne 0 ]; then
       fail "rocminfo exited with status $ROCMINFO_STATUS"
-      [ -n "$ROCMINFO_OUTPUT" ] && printf '%s\\n' "$ROCMINFO_OUTPUT" | sed 's/^/    /'
-    elif printf '%s\\n' "$ROCMINFO_OUTPUT" | grep -qE 'Device Type:[[:space:]]*GPU' \
-      && printf '%s\\n' "$ROCMINFO_OUTPUT" | grep -qiE 'Name:[[:space:]]*gfx906'; then
+      [ -n "$ROCMINFO_OUTPUT" ] && printf '%s\n' "$ROCMINFO_OUTPUT" | sed 's/^/    /'
+    elif printf '%s\n' "$ROCMINFO_OUTPUT" | grep -qE 'Device Type:[[:space:]]*GPU' \
+      && printf '%s\n' "$ROCMINFO_OUTPUT" | grep -qiE 'Name:[[:space:]]*gfx906'; then
       pass "rocminfo reports an MI50-compatible gfx906 GPU agent"
-      printf '%s\\n' "$ROCMINFO_OUTPUT" | grep -iE 'Name:.*gfx906|Marketing Name|Device Type:[[:space:]]*GPU' | sed 's/^/    /'
+      printf '%s\n' "$ROCMINFO_OUTPUT" | grep -iE 'Name:.*gfx906|Marketing Name|Device Type:[[:space:]]*GPU' | sed 's/^/    /'
     else
       fail "rocminfo exited successfully but did not report a gfx906 GPU agent"
-      [ -n "$ROCMINFO_OUTPUT" ] && printf '%s\\n' "$ROCMINFO_OUTPUT" | sed 's/^/    /'
+      [ -n "$ROCMINFO_OUTPUT" ] && printf '%s\n' "$ROCMINFO_OUTPUT" | sed 's/^/    /'
     fi
     break
   fi
