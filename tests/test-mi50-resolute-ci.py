@@ -231,7 +231,6 @@ for token in (
     "prepare_image_tmpfs",
     "log-kernel-patches-to-git-*.log.ans",
     "verify-armbian-kernel-patch-log.py",
-    "Skipping empty patch file",
     "USERPATCH_CAN_DIR",
     "general-can-4",
     "general-can-5",
@@ -267,7 +266,6 @@ for token in (
     "PUSH_TO_GITHUB=",
     "PUSH_TO_REPO=",
     "KERNEL_SOURCE_REF",
-    "Skipping empty patch file",
     "USERPATCH_CAN_DIR",
     "general-can-4",
     "general-can-5",
@@ -283,6 +281,7 @@ for token in (
 patch_log_checker = PATCH_LOG_CHECKER.read_text()
 for token in (
     "PATCH_ONLY is set, stopping.",
+    "Skipping empty patch file",
     "Done patching kernel",
     "FAILED",
     "Summary of failed patches",
