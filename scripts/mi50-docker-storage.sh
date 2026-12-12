@@ -42,7 +42,9 @@ mi50_check_docker_storage() {
   containerd_root=${MI50_CONTAINERD_ROOT:-}
   if [ -n "$containerd_root" ]; then
     [ -d "$containerd_root" ] || fail "MI50_CONTAINERD_ROOT does not exist: $containerd_root"
-    containerd_root=$(cd "$containerd_root" && pwd -P) \
+    # The daemon-owned root may be intentionally non-searchable to the build user.
+    # Canonicalize the path lexically/symlink-wise without chdir; stat/df below use sudo.
+    containerd_root=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$containerd_root") \
       || fail 'Could not resolve MI50_CONTAINERD_ROOT.'
     containerd_fs=$(sudo -n stat -f -c '%d' "$containerd_root") \
       || fail 'Could not identify the containerd storage filesystem; refresh sudo with sudo -v.'
