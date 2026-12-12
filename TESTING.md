@@ -17,7 +17,7 @@ Debian trixie **arm64** chroots under qemu-user.
 | Test suite sensitivity | Mutation test: broke BAR detection on purpose | suite caught it (5/6) |
 | Kernel patch | `patch --dry-run` against `amdgpu_ttm.c` from v6.12, v6.18, v7.3, master (7.4-rc1) | applies to all 4 |
 | Kernel patch | Cross-compiled `amdgpu_ttm.o` for arm64 against v6.12 with `DRM_AMDGPU=m` and `HSA_AMD=y` | compiles |
-| Armbian extension | Applied its options to Armbian's real `linux-rockchip64-current.config`, then ran `olddefconfig` | all options resolve (after adding the memory-hotplug dependencies the first run showed were missing) |
+| Armbian extension | Applied its options to Armbian's real `linux-rockchip64-current.config`, then ran `olddefconfig`; `tests/test-mi50-armbian-image.py` also asserts `HSA_AMD` and `DRM_AMDGPU` are enabled and `prepare-mi50-resolute-image.sh` activates `ENABLE_EXTENSIONS=mi50-amdgpu` | all options resolve (after adding the memory-hotplug dependencies the first run showed were missing); the new kernel/Resolute-profile wiring assertions pass in exact-head CI run [48908693663](https://github.com/HelaFaye/mi50-arm/actions/runs/48908693663) |
 | Package names | Every apt package the scripts install, checked with `apt-cache policy` on arm64 | all exist on Ubuntu 24.04 and Debian trixie (the firmware package differs per distro, as documented) |
 | Firmware | Downloaded Debian trixie's `firmware-amd-graphics` (arm64) | contains 14 `amdgpu/vega20_*` blobs |
 | `build-llamacpp.sh vulkan` | Full build, then inference on Mesa's software Vulkan device (`GGML_VK_VISIBLE_DEVICES=0`, `-ngl 99`, stories15M Q4_0) | builds, and generates coherent text |
