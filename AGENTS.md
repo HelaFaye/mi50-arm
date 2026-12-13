@@ -135,3 +135,13 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
 - Keep publication opt-in. A local build must retain its manifest, source
   revisions, patch/payload hashes, raw and compressed SHA-256 files, split
   reassembly evidence, and Armbian log.
+
+
+## Isolated TheRock ARM64/gfx906 experiment
+
+- Read `experiments/therock/README.md`, its immutable `lock.json`, the source audit, and the native build script before changing this track.
+- Keep TheRock separate from the production ROCm 6.3.3 prefix, image, and builder. Never replace or mutate the production stack from an experimental build.
+- Verify the pinned upstream commit, version, GPU target, component exclusions, dependency closure, and source/submodule provenance. Do not advance the pin without reviewing the exact source changes and support matrix.
+- Treat source audit, host cross-build, native ARM64 build, Resolute ABI compatibility, and physical MI50 runtime as distinct evidence. None implies the next.
+- The expensive native build is manual-only and must use a dedicated Ubuntu 24.04 AArch64 runner and persistent filesystem with at least 240 GiB free. Do not run it in the production image-builder workspace.
+- Migration requires reproducible native ARM64 artifacts, a full dependency/ELF/ABI audit against Resolute, safe separate-prefix image packaging, and physical Orange Pi 5 Plus + MI50 validation. Until then, ROCm 6.3.3 remains the production baseline.

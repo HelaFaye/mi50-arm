@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,10 +36,10 @@ enum {
     HSA_STATUS_ERROR_INVALID_QUEUE_CREATION = 0x1002,
     HSA_STATUS_ERROR_INVALID_ALLOCATION     = 0x1003,
     HSA_STATUS_ERROR_INVALID_AGENT          = 0x1004,
-    HSA_STATUS_ERROR_INVALID_ISA            = 0x1008,
-    HSA_STATUS_ERROR_OUT_OF_RESOURCES       = 0x100E,
-    HSA_STATUS_ERROR_NOT_INITIALIZED        = 0x100F,
-    HSA_STATUS_ERROR_INVALID_SYMBOL_NAME    = 0x1016,
+    HSA_STATUS_ERROR_INVALID_ISA            = 0x100F,
+    HSA_STATUS_ERROR_OUT_OF_RESOURCES       = 0x1008,
+    HSA_STATUS_ERROR_NOT_INITIALIZED        = 0x100B,
+    HSA_STATUS_ERROR_INVALID_SYMBOL_NAME    = 0x1013,
 };
 
 typedef struct { uint64_t handle; } hsa_agent_t;
@@ -76,9 +77,14 @@ typedef enum {
 } hsa_device_type_t;
 
 typedef enum {
-    HSA_QUEUE_TYPE_MULTI  = 0,
-    HSA_QUEUE_TYPE_SINGLE = 1,
-} hsa_queue_type32_t;
+    HSA_QUEUE_TYPE_MULTI        = 0,
+    HSA_QUEUE_TYPE_SINGLE       = 1,
+    HSA_QUEUE_TYPE_COOPERATIVE  = 2,
+} hsa_queue_type_t;
+
+// The public HSA ABI defines the queue type field as a fixed-width uint32_t,
+// not as the implementation-sized C enum type.
+typedef uint32_t hsa_queue_type32_t;
 
 typedef enum {
     HSA_PACKET_TYPE_VENDOR_SPECIFIC = 0,
@@ -126,6 +132,25 @@ typedef struct {
 } hsa_barrier_packet_t;
 
 } // extern "C"
+
+// Guard the locally re-declared HSA ABI subset against drift from the pinned
+// ROCm/ROCR-Runtime rocm-6.3.3 public headers.
+static_assert(HSA_STATUS_ERROR_OUT_OF_RESOURCES == 0x1008);
+static_assert(HSA_STATUS_ERROR_NOT_INITIALIZED == 0x100B);
+static_assert(HSA_STATUS_ERROR_INVALID_ISA == 0x100F);
+static_assert(HSA_STATUS_ERROR_INVALID_SYMBOL_NAME == 0x1013);
+static_assert(HSA_QUEUE_TYPE_MULTI == 0 && HSA_QUEUE_TYPE_SINGLE == 1 &&
+              HSA_QUEUE_TYPE_COOPERATIVE == 2);
+static_assert(sizeof(hsa_queue_type32_t) == 4);
+static_assert(sizeof(hsa_queue_t) == 40);
+static_assert(offsetof(hsa_queue_t, base_address) == 8);
+static_assert(offsetof(hsa_queue_t, doorbell_signal) == 16);
+static_assert(offsetof(hsa_queue_t, id) == 32);
+static_assert(sizeof(hsa_kernel_dispatch_packet_t) == 64);
+static_assert(offsetof(hsa_kernel_dispatch_packet_t, kernel_object) == 32);
+static_assert(offsetof(hsa_kernel_dispatch_packet_t, kernarg_address) == 40);
+static_assert(offsetof(hsa_kernel_dispatch_packet_t, completion_signal) == 56);
+static_assert(sizeof(hsa_barrier_packet_t) == 64);
 
 // ============================================================================
 // GFX9 (Vega 20 / gfx906) Hardware & ELF Constants

@@ -32,15 +32,24 @@ AMD's packages (each one was found by running the build):
 
 ## Why 6.3.3
 
-AMD's support matrix dropped gfx906 after 6.3, which is why the repo pins it,
-but the *code* has not gone away: rocBLAS carries the same 130 gfx906 Tensile
-logic files at `rocm-6.3.3`, `rocm-6.4.0` and `rocm-7.0.0`, and AMD's TheRock
-build system still defines a `gfx906` target family (without hipBLASLt,
-hipSPARSELt, Composable Kernel, rocWMMA and hipTensor). Debian sid's arm64
-`librocblas4` 6.4.4 ships 140 gfx906 kernel files. So newer versions are an
-option (`ROCM_VER=6.4.x`), just an untested one here. Current llama.cpp needs
-ROCm 6.1 or newer. See [PYTORCH-ARM64.md](PYTORCH-ARM64.md) for prebuilt
-arm64 ROCm packages.
+ROCm 6.3.3 is retained as the project's legacy source-build baseline, not as a
+claim that the MI50 remains fully supported. AMD's ROCm 6.3.2 Linux system
+requirements mark Instinct MI50 / GCN 5.1 / gfx906 as **deprecated**; the ROCm
+6.3.3 release notes say its operating-system and hardware support are unchanged
+from 6.3.2. AMD's ROCm 6.4.0 Linux requirements then mark MI50 / gfx906 as
+**not officially supported**. See the versioned
+[6.3.2 system requirements](https://rocm.docs.amd.com/projects/install-on-linux/en/docs-6.3.2/reference/system-requirements.html),
+[6.3.3 release notes](https://rocm.docs.amd.com/en/docs-6.3.3/about/release-notes.html),
+and [6.4.0 system requirements](https://rocm.docs.amd.com/projects/install-on-linux/en/docs-6.4.0/reference/system-requirements.html).
+
+The 6.3.3 Linux installation guide includes the MI50/gfx906 row, but its GPU
+entry must be read together with the deprecation state inherited from 6.3.2.
+This is not a full-support claim. Nor does GPU-level support qualify the
+Orange Pi 5 Plus / RK3588 ARM64 host, Armbian kernel, PCIe topology, or our
+non-coherent GTT workaround; those are outside AMD's validated host platform
+matrix. Each required component must still be checked for actual gfx906 kernels
+and runtime behavior. In particular, do not infer that every rocBLAS/Tensile or
+optional library build contains every gfx906 kernel.
 
 ## Resources
 
@@ -145,3 +154,24 @@ For physical MI50 inventory, `check-mi50.sh` unsets
 the card. The diagnostic associates `Name: gfx906` with `Device Type: GPU`
 inside the same rocminfo agent block, avoiding a false positive when separate
 CPU and GPU agents contain those strings.
+
+
+## Experimental native ARM64 TheRock build
+
+The separate [TheRock ARM64/gfx906 experiment](../experiments/therock/README.md)
+pins ROCm/TheRock 10.3.0 at the exact commit in
+[`experiments/therock/lock.json`](../experiments/therock/lock.json). Its source
+audit inspects upstream gfx906 metadata, exclusions, CI scheduling, and the
+minimal artifact dependency chain. The manual native build targets only the
+declared core compiler/runtime/HIP components and writes beneath a dedicated
+builder root; it does not replace `/opt/rocm`, the ROCm 6.3.3 scripts, or the
+Resolute image prefix.
+
+The build requires native AArch64 Ubuntu 24.04 and at least 240 GiB free on a
+dedicated persistent filesystem, plus the pinned patched `patchelf`. The
+expensive workflow is manual-only and its native build job uses a dedicated
+self-hosted runner. A source audit is not a build; a successful native build
+is not proof of Resolute ABI compatibility or MI50 runtime support. Migration
+requires a dependency/ELF audit against the Ubuntu 26.04 image, separate-prefix
+packaging, and physical Orange Pi 5 Plus + MI50 validation. Until those gates
+pass, production remains on the existing ROCm 6.3.3 baseline.

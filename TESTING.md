@@ -93,3 +93,19 @@ amdgpu/KFD operation.
 
 The underlying host failure is still undiagnosed until the updated script is
 run on the Orange Pi/MI50 host and its complete output is inspected.
+
+
+## 2026-12-13 — selective HSA ABI and TheRock experiment integration
+
+The experimental gfx906 HSA shim now declares the ROCR 6.3.3 status-code values
+and queue enum/field width consistently with the pinned public headers, and
+asserts queue, AQL packet, and descriptor sizes/offsets at compile time. The
+host-side static regression suite checks those declarations and guards the
+TheRock builder against dirty/untracked source before its pinned checkout.
+The TheRock source audit is a separate PR/main workflow; the expensive native
+ARM64 build remains manual-only.
+
+**Not yet performed:** a native TheRock 10.3.0 build, a complete ELF/ABI audit
+against the Resolute rootfs, deployment into the image, or physical Orange Pi
+5 Plus + MI50 runtime validation. The TheRock branch remains experimental and
+must not replace the ROCm 6.3.3 production baseline.
