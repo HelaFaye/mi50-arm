@@ -153,6 +153,17 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+# The long Docker/kernel/rootfs build can outlive sudo's timestamp. Keep the
+# existing authorization fresh without prompting or storing credentials.
+sudo_keepalive() {
+  while kill -0 "$1" 2>/dev/null; do
+    sudo -n -v 2>/dev/null || true
+    sleep 60
+  done
+}
+sudo_keepalive "$$" &
+SUDO_KEEPALIVE_PID=$!
+trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_ID="local-${RUN_STAMP}-$$"
 REPORT_DIR="$BUILDER_ROOT/mi50-image-report-$RUN_ID"
