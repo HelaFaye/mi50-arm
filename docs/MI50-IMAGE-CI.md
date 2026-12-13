@@ -79,11 +79,24 @@ Docker volume. On hosts where Docker's data-root inherits restrictive
 `nodev` or `noexec` flags from an external filesystem, that volume fails
 Armbian's temporary-directory safety check. The MI50 builder applies a small,
 version-checked patch to the isolated Armbian checkout so Linux bind-mounts
-`.tmp` from a dedicated host tmpfs mounted with `dev,exec,nosuid`. The
+`.tmp` from a dedicated host workspace mounted with `dev,exec,nosuid`. The
 external filesystem and Docker data-root retain their original mount flags.
-The temporary tmpfs is unmounted and the Armbian source patch is reversed
-after the compile, including on normal failure cleanup. Its maximum size
-defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
+
+Armbian creates the whole image file in `.tmp`. The Resolute KDE profile's
+image is about 16 GiB (the first local build measured a 9,777 MiB rootfs and a
+15,988 MiB image). A 4 GiB tmpfs filled up there, and the image's ext4 went
+read-only mid-copy. So the default backing (`MI50_ARMBIAN_TMP_BACKING=disk`)
+works like this:
+- a fresh sparse ext4 file, `$MI50_BUILDER_ROOT/ArmbianOPi5P/armbian-tmp.ext4`,
+  sized by `MI50_ARMBIAN_TMP_DISK_SIZE` (default 48G);
+- it is loop-mounted with `dev,exec,nosuid` and mode `1777`;
+- it is deleted after unmounting.
+
+It uses only the space Armbian writes, on the builder filesystem.
+`MI50_ARMBIAN_TMP_BACKING=tmpfs` keeps a RAM tmpfs instead, sized by
+`MI50_ARMBIAN_TMPFS_SIZE` (default 4 GiB), which is enough for `patch` mode.
+The workspace is unmounted and the Armbian source patch is reversed after the
+compile, including on normal failure cleanup.
 
 ## Patch-only kernel validation
 
@@ -344,8 +357,25 @@ fails, the build job fails rather than reporting a downloadable build.
 The shared image builder verifies the raw image checksum, GPT/ext4 layout,
 Resolute release identity, AArch64 ROCm executables, symlink containment,
 MI50 systemd and udev integration, and presence of the built `amdgpu.ko`
-module. It also requires the latest Armbian build log to show both the MI50
-GTT patch and compilation of `amdgpu_ttm.o`.
+module.
+
+It also requires a build log for the exact kernel package installed in the
+image (its version, for example `6.18.67-S1843-…-R448a`, hashes the source,
+config and patch set). That log must show:
+- the pinned Linux 6.18.67 source;
+- the MI50 GTT patch;
+- the skipped CAN override;
+- the rk3588-1301 HDMI build fix;
+- compilation of `amdgpu_ttm.o`.
+
+Armbian reuses an unchanged kernel package from its cache, and that run's log
+then shows no patching or compiling. Armbian also keeps only its latest log.
+So the builder copies each kernel-compiling run's log to
+`$MI50_BUILDER_ROOT/ArmbianOPi5P/kernel-build-logs/kernel-<version>.log.ans`.
+A later run that reuses the package is checked against that copy. If no copy
+exists, the build is refused, and the error names the cached package files to
+remove so the next build compiles the kernel again. The manifest records the
+package version and the log that built it.
 
 For each successful build, the image output directory contains:
 

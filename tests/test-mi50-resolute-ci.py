@@ -264,6 +264,75 @@ for token in (
     if token not in builder:
         raise SystemExit(f"Shared image builder is missing a required operation or manifest field: {token}")
 
+# Armbian builds the ~16 GiB Resolute image inside .tmp; the default 4 GiB tmpfs
+# filled up and turned the image's ext4 read-only. The default backing must be
+# a disk-backed scratch filesystem large enough for the image.
+for token in (
+    "IMAGE_TMP_BACKING=${MI50_ARMBIAN_TMP_BACKING:-disk}",
+    "MI50_ARMBIAN_TMP_DISK_SIZE:-48G",
+    'mkfs.ext4 -q -F -m 0 -L mi50-armbian-tmp "$IMAGE_TMP_DISK"',
+    'sudo -n mount -o loop,dev,exec,nosuid "$IMAGE_TMP_DISK" "$IMAGE_TMP_PATH"',
+    'sudo -n chmod 1777 "$IMAGE_TMP_PATH"',
+    'rm -f -- "$IMAGE_TMP_DISK"',
+    # The .tmp mount holds a loop device; Armbian's container only gets loop
+    # nodes that exist at launch, so a free one must exist before it starts.
+    "free_loop=$(sudo -n losetup -f)",
+    '[ -b "$free_loop" ]',
+):
+    if token not in builder:
+        raise SystemExit(f"Disk-backed Armbian .tmp workspace is missing: {token}")
+if "MI50_ARMBIAN_TMP_BACKING" not in local_runner or "MI50_ARMBIAN_TMP_DISK_SIZE" not in local_runner:
+    raise SystemExit("The local runner must document the Armbian .tmp backing options")
+
+# Armbian's Docker stage outlives sudo's default timestamp; without a keepalive
+# its cleanup and the image audit hit "sudo: a password is required".
+keepalive = local_runner.split("sudo_keepalive() {", 1)
+if len(keepalive) != 2:
+    raise SystemExit("The local runner must keep the operator's sudo timestamp alive during builds")
+if "sudo -n -v" not in keepalive[1].split("}", 1)[0]:
+    raise SystemExit("The sudo keepalive must refresh without prompting (sudo -n -v)")
+check_only_exit = local_runner.index('log "Preflight passed for mode')
+if local_runner.index('sudo_keepalive "$$" &') < check_only_exit:
+    raise SystemExit("The sudo keepalive must start only after the --check-only exit")
+if "trap 'kill \"$SUDO_KEEPALIVE_PID\"" not in local_runner:
+    raise SystemExit("The sudo keepalive must be stopped when the runner exits")
+
+# A reused (cached) kernel package leaves no patch/compile lines in the image
+# run's log. Kernel evidence must come from the retained log that built the
+# exact installed package, and every kernel check must read that log.
+kernel_checks = builder.split('KERNEL_PKG_VERSION=$(grep -o \'linux-image-current-rockchip64 = [^ ]*\' "$BUILD_LOG_TEXT"', 1)
+if len(kernel_checks) != 2:
+    raise SystemExit("The builder must identify the kernel package installed in the image")
+kernel_checks = kernel_checks[1].split("log \"Running read-only image audit", 1)[0]
+for token in (
+    'KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"',
+    "if grep -Fq 'Building kernel' \"$BUILD_LOG_TEXT\"; then",
+    'KERNEL_LOG=$KERNEL_EVIDENCE',
+    'cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"',
+    'grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG_TEXT"',
+):
+    if token not in kernel_checks:
+        raise SystemExit(f"Kernel evidence handling is missing: {token}")
+for marker in ("0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts",
+               "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex",
+               "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector", "amdgpu_ttm.o"):
+    if not re.search(re.escape(marker) + r"'? \"\$KERNEL_LOG_TEXT\"", kernel_checks):
+        raise SystemExit(f"Kernel evidence check must read the kernel build log: {marker}")
+
+# Armbian's .log.ans logs carry ANSI colour codes inside values such as
+# KERNELBRANCH^[[0m=^[[0;34m'..., so no log check may grep a raw .ans log.
+if "sed 's/\\x1b\\[[0-9;]*m//g'" not in builder.split("plain_log() {", 1)[-1].split("}", 1)[0]:
+    raise SystemExit("plain_log must strip ANSI colour codes from Armbian logs")
+for raw in ('"$BUILD_LOG"', '"$KERNEL_LOG"', '"$PATCH_LOG"'):
+    for line in builder.splitlines():
+        if re.search(r"\bgrep\b", line) and raw in line:
+            raise SystemExit(f"Log checks must read the plain-text copy, not {raw}: {line.strip()}")
+if 'cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"' in kernel_checks and \
+        kernel_checks.index('cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"') < kernel_checks.index("amdgpu_ttm.o"):
+    raise SystemExit("A kernel build log may be retained only after its checks pass")
+if '"armbian_kernel_build_log"' not in builder or '"kernel_package_version"' not in builder:
+    raise SystemExit("The manifest must record the kernel package and the log that built it")
+
 
 patch_validation = builder.split('if [ "$MODE" = patch ]; then\n  FAMILY_CONFIG_SOURCE=', 1)[1].split(
     'if [ "$MODE" = rocm ]; then\n  PREFIX_INPUTS_SHA=', 1

@@ -141,16 +141,31 @@ update_armbian_checkout() {
   [ -z "$(git -C "$path" status --porcelain --untracked-files=no)" ] || fail "Tracked Armbian checkout is dirty: $path"
 }
 
+# Armbian's .log.ans files carry ANSI colour codes inside the values the
+# checks look for (for example KERNELBRANCH^[[0m=^[[0;34m'^[[1;34mcommit:...),
+# so every log check reads a plain-text copy written next to the log.
+plain_log() {
+  local text="$1.mi50.txt"
+  sed 's/\x1b\[[0-9;]*m//g' "$1" > "$text" || fail "Could not read Armbian log: $1"
+  printf '%s\n' "$text"
+}
+
 IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
 IMAGE_TMP_PATH="$CLEAN/.tmp"
 IMAGE_TMP_PATCH_APPLIED=0
 IMAGE_TMPFS_MOUNTED=0
+# Backing for Armbian's .tmp. Armbian creates the whole image file there
+# (about 16 GiB for the Resolute KDE profile), so the default is a sparse ext4
+# file on the builder filesystem; a RAM tmpfs of that size does not fit next to
+# Armbian's own in-RAM rootfs on a typical builder. tmpfs remains selectable.
+IMAGE_TMP_BACKING=${MI50_ARMBIAN_TMP_BACKING:-disk}
+IMAGE_TMP_DISK="$AREA/armbian-tmp.ext4"
 
 cleanup_image_tmp_mount() {
   local cleanup_status=0
   if [ "$IMAGE_TMPFS_MOUNTED" -eq 1 ]; then
     if mountpoint -q "$IMAGE_TMP_PATH"; then
-      log "Unmounting the dedicated Armbian .tmp tmpfs."
+      log "Unmounting the dedicated Armbian .tmp $IMAGE_TMP_BACKING workspace."
       if sudo -n umount "$IMAGE_TMP_PATH"; then
         IMAGE_TMPFS_MOUNTED=0
       else
@@ -160,6 +175,11 @@ cleanup_image_tmp_mount() {
     else
       IMAGE_TMPFS_MOUNTED=0
     fi
+  fi
+  # The disk backing holds only scratch data; remove it once nothing mounts it.
+  if [ "$IMAGE_TMPFS_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_BACKING" = disk ] && [ -f "$IMAGE_TMP_DISK" ] \
+    && ! losetup -j "$IMAGE_TMP_DISK" 2>/dev/null | grep -q .; then
+    rm -f -- "$IMAGE_TMP_DISK" || cleanup_status=1
   fi
   if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
     if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
@@ -178,22 +198,58 @@ cleanup_image_tmp_mount() {
 }
 
 prepare_image_tmpfs() {
-  log "Preparing a dedicated executable/device-capable tmpfs for Armbian's .tmp Docker bind mount."
+  log "Preparing a dedicated executable/device-capable $IMAGE_TMP_BACKING workspace for Armbian's .tmp Docker bind mount."
   local tmpfs_size=${MI50_ARMBIAN_TMPFS_SIZE:-4G}
-  [[ "$tmpfs_size" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $tmpfs_size"
+  local disk_size=${MI50_ARMBIAN_TMP_DISK_SIZE:-48G}
+  case "$IMAGE_TMP_BACKING" in
+    tmpfs)
+      [[ "$tmpfs_size" =~ ^[1-9][0-9]*[KMG]$ ]] || fail "MI50_ARMBIAN_TMPFS_SIZE must be a positive integer followed by K, M, or G; found: $tmpfs_size" ;;
+    disk)
+      [[ "$disk_size" =~ ^[1-9][0-9]*G$ ]] || fail "MI50_ARMBIAN_TMP_DISK_SIZE must be a positive integer followed by G; found: $disk_size"
+      command -v mkfs.ext4 >/dev/null 2>&1 || fail 'mkfs.ext4 is required for the disk-backed Armbian .tmp workspace' ;;
+    *) fail "MI50_ARMBIAN_TMP_BACKING must be disk or tmpfs; found: $IMAGE_TMP_BACKING" ;;
+  esac
   mkdir -p "$IMAGE_TMP_PATH"
   mountpoint -q "$IMAGE_TMP_PATH" && fail "Refusing to cover an existing mount at $IMAGE_TMP_PATH"
   local tmp_entry
   tmp_entry=$(find "$IMAGE_TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
   [ -z "$tmp_entry" ] || fail "Refusing to hide existing files in Armbian .tmp: $IMAGE_TMP_PATH"
-  sudo -n mount -t tmpfs -o "size=$tmpfs_size,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
-  IMAGE_TMPFS_MOUNTED=1
+  if [ "$IMAGE_TMP_BACKING" = disk ]; then
+    # A fresh scratch filesystem each run: sparse, so it uses only what Armbian writes.
+    if [ -e "$IMAGE_TMP_DISK" ] || [ -L "$IMAGE_TMP_DISK" ]; then
+      if [ ! -f "$IMAGE_TMP_DISK" ] || [ -L "$IMAGE_TMP_DISK" ]; then
+        fail "Refusing to replace non-regular path: $IMAGE_TMP_DISK"
+      fi
+      if losetup -j "$IMAGE_TMP_DISK" 2>/dev/null | grep -q .; then
+        fail "Scratch image is still attached to a loop device: $IMAGE_TMP_DISK"
+      fi
+      rm -f -- "$IMAGE_TMP_DISK"
+    fi
+    truncate -s "$disk_size" "$IMAGE_TMP_DISK" || fail "Could not create the sparse Armbian .tmp image: $IMAGE_TMP_DISK"
+    mkfs.ext4 -q -F -m 0 -L mi50-armbian-tmp "$IMAGE_TMP_DISK" || fail "Could not format the Armbian .tmp image: $IMAGE_TMP_DISK"
+    sudo -n mount -o loop,dev,exec,nosuid "$IMAGE_TMP_DISK" "$IMAGE_TMP_PATH" || fail "Could not mount the disk-backed Armbian .tmp at $IMAGE_TMP_PATH"
+    IMAGE_TMPFS_MOUNTED=1
+    sudo -n chmod 1777 "$IMAGE_TMP_PATH" || fail "Could not set mode 1777 on the disk-backed Armbian .tmp"
+    # This mount holds a loop device. Armbian's Docker launcher passes through
+    # only the /dev/loop* nodes that exist on the host when the container
+    # starts, and inside it a loop device the kernel creates later has no node
+    # ("device node /dev/loopN is lost"). losetup -f makes the kernel create a
+    # free loop device now, before Armbian launches.
+    local free_loop
+    free_loop=$(sudo -n losetup -f) || fail 'Could not find or create a free loop device for Armbian after mounting .tmp'
+    [ -b "$free_loop" ] || fail "Free loop device has no host node: $free_loop"
+    log "Free loop device for Armbian's image: $free_loop"
+    tmpfs_size=$disk_size
+  else
+    sudo -n mount -t tmpfs -o "size=$tmpfs_size,mode=1777,dev,exec,nosuid" tmpfs "$IMAGE_TMP_PATH" || fail "Could not mount the dedicated Armbian .tmp tmpfs at $IMAGE_TMP_PATH"
+    IMAGE_TMPFS_MOUNTED=1
+  fi
   local tmpfs_options
   tmpfs_options=$(findmnt -T "$IMAGE_TMP_PATH" --output OPTIONS --raw --notruncate --noheadings) || fail "Could not inspect the dedicated Armbian .tmp tmpfs."
   case "$tmpfs_options" in
     *nodev*|*noexec*) fail "Armbian .tmp tmpfs did not retain dev+exec mount options: $tmpfs_options" ;;
   esac
-  log "Armbian .tmp tmpfs mounted with safe isolated options ($tmpfs_size): $tmpfs_options"
+  log "Armbian .tmp $IMAGE_TMP_BACKING workspace mounted with safe isolated options ($tmpfs_size): $tmpfs_options"
 }
 
 update_armbian_checkout "$ARMBIAN_BUILD"
@@ -257,18 +313,19 @@ if [ "$MODE" = patch ]; then
   if [ -z "$PATCH_LOG" ] || [ ! -f "$PATCH_LOG" ]; then
     fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
   fi
-  grep -F 'Sourcing family configuration' "$PATCH_LOG" | grep -Fq "$FAMILY_CONFIG_REL" \
+  PATCH_LOG_TEXT=$(plain_log "$PATCH_LOG")
+  grep -F 'Sourcing family configuration' "$PATCH_LOG_TEXT" | grep -Fq "$FAMILY_CONFIG_REL" \
     || fail "Armbian did not source the intended RK3588 family override: $FAMILY_CONFIG_REL"
-  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG" \
+  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG_TEXT" \
     || fail "Armbian patch log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG"; then
+  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG_TEXT" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG_TEXT"; then
     fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
   fi
   for patch_family in general-can-4 general-can-5 general-can-6; do
-    grep -Fq "$patch_family" "$PATCH_LOG" \
+    grep -Fq "$patch_family" "$PATCH_LOG_TEXT" \
       || fail "Armbian patch log does not retain $patch_family"
   done
-  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG"; then
+  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG_TEXT"; then
     fail "Armbian patch log contains patch-application failures: $PATCH_LOG"
   fi
 
@@ -378,25 +435,60 @@ IMAGE=$(realpath "$IMAGE")
 IMAGE_MTIME=$(stat -c %Y "$IMAGE")
 [ "$IMAGE_MTIME" -ge "$BUILD_STARTED" ] || fail "Newest image predates this build invocation: $IMAGE"
 
-log 'Checking that the latest Armbian build log records the MI50 GTT patch and object compilation.'
+log 'Checking the Armbian build logs for the MI50 kernel patches and object compilation.'
 BUILD_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-build-*.log.ans' \
   -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
 if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
   fail 'Armbian build log not found'
 fi
-grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$BUILD_LOG" \
-  || fail 'Latest Armbian build log does not show the MI50 GTT patch'
-grep -F 'Sourcing family configuration' "$BUILD_LOG" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
+BUILD_LOG_TEXT=$(plain_log "$BUILD_LOG")
+grep -F 'Sourcing family configuration' "$BUILD_LOG_TEXT" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
   || fail "Armbian build log does not show the userpatches family override being sourced: $KERNEL_FAMILY_CONFIG_REL"
-grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG" \
+grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG_TEXT" \
   || fail "Armbian build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-if ! grep -Fq 'Skipping empty patch file' "$BUILD_LOG" \
-  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$BUILD_LOG"; then
-  fail 'Armbian build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
+
+# Armbian reuses a kernel package it already built when its artifact version
+# (which hashes the source, config and the whole patch set, user patches
+# included) is unchanged; that run's log then shows no patching or compiling,
+# and Armbian keeps only the latest log. So the builder retains each kernel
+# build's log under the package version, and checks the kernel evidence in the
+# log that built the exact package installed in this image.
+KERNEL_PKG_VERSION=$(grep -o 'linux-image-current-rockchip64 = [^ ]*' "$BUILD_LOG_TEXT" | tail -n 1 | awk '{print $3}')
+[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.67-[A-Za-z0-9-]+$ ]] \
+  || fail "Could not identify the Linux 6.18.67 kernel package installed in the image from $BUILD_LOG"
+KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"
+KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
+if grep -Fq 'Building kernel' "$BUILD_LOG_TEXT"; then
+  KERNEL_LOG=$BUILD_LOG
+  log "This Armbian run compiled kernel package $KERNEL_PKG_VERSION."
+else
+  if [ ! -f "$KERNEL_EVIDENCE" ]; then
+    fail "Kernel package $KERNEL_PKG_VERSION was reused from Armbian's cache and no retained build log proves its patches ($KERNEL_EVIDENCE). Remove $CLEAN/output/debs/linux-*-current-rockchip64_*__${KERNEL_PKG_VERSION}.deb and $CLEAN/output/packages-hashed/kernel-rockchip64-current_${KERNEL_PKG_VERSION}_arm64.tar so the next image build compiles and records it."
+  fi
+  KERNEL_LOG=$KERNEL_EVIDENCE
+  log "Kernel package $KERNEL_PKG_VERSION was reused; checking the retained log that built it: $KERNEL_LOG"
 fi
-grep -Fq 'amdgpu_ttm.o' "$BUILD_LOG" \
-  || fail 'Latest Armbian build log does not show amdgpu_ttm.o compilation'
-grep -F 'Checked directory OK for mount options' "$BUILD_LOG" \
+KERNEL_LOG_TEXT=$(plain_log "$KERNEL_LOG")
+grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG_TEXT" \
+  || fail "Kernel build log does not name the installed kernel package $KERNEL_PKG_VERSION: $KERNEL_LOG"
+grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$KERNEL_LOG_TEXT" \
+  || fail "Kernel build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
+grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL_LOG_TEXT" \
+  || fail 'Kernel build log does not show the MI50 GTT patch'
+if ! grep -Fq 'Skipping empty patch file' "$KERNEL_LOG_TEXT" \
+  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$KERNEL_LOG_TEXT"; then
+  fail 'Kernel build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
+fi
+grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG_TEXT" \
+  || fail 'Kernel build log does not show the rk3588-1301 HDMI build fix being applied'
+grep -Fq 'amdgpu_ttm.o' "$KERNEL_LOG_TEXT" \
+  || fail 'Kernel build log does not show amdgpu_ttm.o compilation'
+if [ "$KERNEL_LOG" = "$BUILD_LOG" ]; then
+  mkdir -p "$KERNEL_EVIDENCE_DIR"
+  cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"
+  log "Retained this kernel build's log for later reuse: $KERNEL_EVIDENCE"
+fi
+grep -F 'Checked directory OK for mount options' "$BUILD_LOG_TEXT" \
   | grep -Fq "/armbian/.tmp ('main temporary dir')" \
   || fail 'Armbian build log does not show the .tmp mount-option check passing inside Docker'
 
@@ -423,7 +515,7 @@ printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
@@ -533,6 +625,8 @@ manifest = {
     "gtt_kernel_patch_sha256": os.environ["PATCH_SHA"],
     "armbian_tmp_mount_patch_sha256": os.environ["ARMBIAN_TMP_PATCH_SHA"],
     "armbian_build_log": Path(os.environ["BUILD_LOG"]).name,
+    "kernel_package_version": os.environ["KERNEL_PKG_VERSION"],
+    "armbian_kernel_build_log": Path(os.environ["KERNEL_LOG"]).name,
 }
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print(f"Wrote build manifest: {manifest_path}")
@@ -615,6 +709,9 @@ DOWNLOAD
 
 cp -f "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
 cp -f "$BUILD_LOG" "$REPORT_DIR/armbian-build.log.ans"
+if [ "$KERNEL_LOG" != "$BUILD_LOG" ]; then
+  cp -f "$KERNEL_LOG" "$REPORT_DIR/armbian-kernel-build.log.ans"
+fi
 
 log 'Build and audit complete.'
 printf 'Raw image:        %s\n' "$IMAGE"
@@ -623,6 +720,7 @@ printf 'Zstandard image:  %s\n' "$COMPRESSED"
 printf 'Zstandard SHA256: %s\n' "$COMPRESSED_SHA"
 printf 'Manifest:         %s\n' "$MANIFEST"
 printf 'Armbian log:      %s\n' "$BUILD_LOG"
+printf 'Kernel log:       %s\n' "$KERNEL_LOG"
 printf 'Release assets:   %s\n' "$REPORT_DIR"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

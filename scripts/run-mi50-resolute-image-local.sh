@@ -25,7 +25,9 @@ Environment:
   MI50_BUILD_JOBS      ROCm build parallelism (default: 4).
   MI50_LLVM_JOBS       LLVM build parallelism (default: 4).
   MI50_ARMBIAN_REF     Pinned Armbian framework commit/ref.
-  MI50_ARMBIAN_TMPFS_SIZE  Size limit for the isolated Armbian .tmp tmpfs (default: 4G).
+  MI50_ARMBIAN_TMP_BACKING  Armbian .tmp backing: disk (sparse ext4 file on the builder drive, default) or tmpfs.
+  MI50_ARMBIAN_TMP_DISK_SIZE  Sparse size of the disk-backed .tmp (default: 48G; Armbian builds the ~16 GiB image there).
+  MI50_ARMBIAN_TMPFS_SIZE  Size limit for the .tmp tmpfs when MI50_ARMBIAN_TMP_BACKING=tmpfs (default: 4G).
   MI50_CONTAINERD_ROOT    Verified external containerd image/snapshot storage root.
 USAGE
 }
@@ -150,6 +152,22 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   fi
   exit 0
 fi
+
+# The builds call sudo -n (mounts, loop devices, chroots, cleanup) long after
+# the operator's sudo -v: Armbian's Docker image stage alone ran ~17 minutes
+# and outlived sudo's default 15-minute timestamp, so its cleanup and the
+# image audit were refused. Keep the operator's existing sudo timestamp fresh
+# while this runner lives. It never prompts and stores no credential; if sudo
+# was not refreshed, the later sudo -n calls fail with their own messages.
+sudo_keepalive() {
+  while kill -0 "$1" 2>/dev/null; do
+    sudo -n -v 2>/dev/null || true
+    sleep 60
+  done
+}
+sudo_keepalive "$$" &
+SUDO_KEEPALIVE_PID=$!
+trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_ID="local-${RUN_STAMP}-$$"
