@@ -147,6 +147,14 @@ cleanup_image_tmp_mount() {
       log "Unmounting the dedicated Armbian .tmp tmpfs."
       if sudo -n umount "$IMAGE_TMP_PATH"; then
         IMAGE_TMPFS_MOUNTED=0
+      elif [ -t 0 ] && [ -t 2 ] && ! sudo -n true >/dev/null 2>&1; then
+        log "Sudo authorization expired; refreshing it for temporary workspace cleanup."
+        if sudo -v && sudo -n umount "$IMAGE_TMP_PATH"; then
+          IMAGE_TMPFS_MOUNTED=0
+        else
+          printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\n' "$IMAGE_TMP_PATH" >&2
+          cleanup_status=1
+        fi
       else
         printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\n' "$IMAGE_TMP_PATH" >&2
         cleanup_status=1
@@ -155,7 +163,11 @@ cleanup_image_tmp_mount() {
       IMAGE_TMPFS_MOUNTED=0
     fi
   fi
-  if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
+
+  # Do not reverse the Docker bind-mount compatibility patch while the
+  # tmpfs is still mounted. The EXIT trap may retry cleanup; preserving the
+  # source patch keeps that retry and manual recovery safe.
+  if [ "$IMAGE_TMPFS_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
     if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
       if git -C "$CLEAN" apply --unidiff-zero --reverse "$IMAGE_TMP_PATCH"; then
         IMAGE_TMP_PATCH_APPLIED=0
@@ -167,6 +179,9 @@ cleanup_image_tmp_mount() {
       printf '[mi50-ci] WARNING: Armbian mountpoint source no longer matches the applied compatibility patch; leaving it for inspection.\n' >&2
       cleanup_status=1
     fi
+  elif [ "$IMAGE_TMPFS_MOUNTED" -eq 1 ] && [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
+    printf '[mi50-ci] WARNING: Leaving the Armbian .tmp source patch applied because its tmpfs is still mounted.\n' >&2
+    cleanup_status=1
   fi
   return "$cleanup_status"
 }
