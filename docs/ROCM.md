@@ -107,6 +107,41 @@ Details are in [KERNEL.md](KERNEL.md#rocm-needs-one-more-setting).
 
 When diagnosing discovery, do not pipe `rocminfo` directly into `grep`: that can discard its error text and hide the program's exit status. The read-only `scripts/check-mi50.sh` probe now runs it with `HSA_USERPTR_FOR_PAGED_MEM=0`, reports its exit status, and prints the full diagnostic output on failure. A successful probe must report a GPU agent named `gfx906`; PCI visibility in `lspci` alone is not GPU runtime qualification.
 
+## Deferred rocBLAS/hipBLAS cross-build extension
+
+The remote branch
+[`feat/cross-rocblas-hipblas`](https://github.com/HelaFaye/mi50-arm/tree/feat/cross-rocblas-hipblas)
+at `9f914dc40cf9bde2c99e839d32997ca0289c796c` adds five experimental stages
+to `scripts/build-rocm-arm64-cross.sh`: `blas_fetch`, `msgpack`,
+`hipblas_common`, `rocblas`, and `hipblas`. As of 2026-12-13 this branch
+is five commits ahead and forty behind MI50 `main`; its only changed file is
+the cross-build script.
+
+Its generic CI runs
+[48246799072](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799072)
+and gfx906 compile workflow
+[48246799064](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799064)
+passed on that exact branch head. Those workflows do **not** execute the new
+BLAS stages. The branch's `tests/test-rocm-arm64-cross.py` is unchanged and
+contains no regression coverage for `blas_fetch`, msgpack, Tensile, rocBLAS or
+hipBLAS. No completed stage logs, AArch64 `librocblas.so`/`libhipblas.so`,
+or gfx906 Tensile kernel inventory have been provided as build evidence.
+
+Do not confuse the successful native ARM64 `scripts/build-rocm-aarch64.sh`
+build recorded above with the separate x86-64-to-AArch64 cross-build
+experiment. The native build's rocBLAS/hipBLAS result does not qualify the
+cross-build stages. Keep the extension off production `main` and out of the
+Resolute image until all five stages have been run from a clean, pinned source
+state, both installed shared libraries are verified as AArch64, gfx906 Tensile
+kernels are present, and their full dependency closure and symbol-version
+ceilings pass against the actual Resolute rootfs.
+
+Before promotion, rebase/port the experiment onto current `main` without
+replacing its newer production build path, preserve any maintainer-local
+uncommitted fixes, add focused stage/pin/ELF regression tests, and rerun the
+native cross-build sequence. Generic CI, HSACO generation for the small HIP
+smoke, or QEMU startup alone is not proof of rocBLAS/hipBLAS completion.
+
 ## llama.cpp tips for the MI50
 
 - Fully offload with `-ngl 99`. Partial offload over Gen3 x4 is slow.

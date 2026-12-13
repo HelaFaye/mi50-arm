@@ -134,3 +134,20 @@ Resolute rootfs, image packaging, physical Orange Pi 5 Plus boot, and physical
 MI50/KFD/HIP runtime validation have **not** been performed. ROCm 6.3.3
 remains the production image baseline; this merge adds an isolated experiment,
 not a replacement.
+
+
+## Distinguish native ROCm build from experimental cross-BLAS stages — 2026-12-13
+
+The full native ARM64 `scripts/build-rocm-aarch64.sh` result in the table above
+is not evidence for the separate cross-build branch
+`feat/cross-rocblas-hipblas`. Its remote head `9f914dc40cf9bde2c99e839d32997ca0289c796c`
+adds `blas_fetch`, `msgpack`, `hipblas_common`, `rocblas` and `hipblas`,
+but the successful generic CI [48246799072](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799072)
+and gfx906 compile run [48246799064](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799064)
+did not execute those stages. The branch adds no BLAS-specific tests. No
+completed cross-BLAS build, AArch64 rocBLAS/hipBLAS ELF pair, gfx906 Tensile
+kernel inventory, or Resolute dependency-closure report is established.
+
+Keep the branch experimental and separate from production until the real
+cross-build stages, library architecture/kernel checks, and Resolute ABI
+audit pass. See [ROCm build boundaries](docs/ROCM.md#deferred-rocblashipblas-cross-build-extension).
