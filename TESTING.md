@@ -10,14 +10,14 @@ Debian trixie **arm64** chroots under qemu-user.
 | Area | What was done | Result |
 | --- | --- | --- |
 | Shell scripts | `shellcheck` on every script, the tests and the Armbian extension | clean |
-| `check-mi50.sh` | `tests/test-check-mi50.sh`: 9 simulated systems (healthy non-coherent RK3588, unassigned 32 GiB BAR, the fixed-BAR VBIOS 113-D1631711-100, a Resizable BAR VBIOS, an unknown VBIOS, vfio-pci bound, coherent host, ring-test failure, no GPU), with fake sysfs/devicetree trees and mock `lspci`/`dmesg` | the first 6: 6/6 on x86, Ubuntu arm64 and Debian trixie arm64 (mawk). All 9: 9/9 on x86 |
+| `check-mi50.sh` | `tests/test-check-mi50.sh`: 12 simulated systems, including KFD errors, a cross-agent gfx906 false-positive and a successful probe with no gfx906 GPU agent; fake sysfs/devicetree, `lspci`, `dmesg` and `rocminfo` | 12/12 systems plus non-coherent-memory and physical-gfx-identity environment assertions on x86; the earlier first 6/6 cross-architecture results remain, new cases not yet rerun under ARM64 QEMU |
 | `arm-cpu.sh` | `tests/test-arm-cpu.sh`: 9 cases on fake `/proc/cpuinfo` and capacity trees (RK3588, a mixed machine where only the fast cores have i8mm, a uniform Neoverse-V2 server, x86) and fake llama.cpp builds (portable, i8mm, ARMv8.6, native, missing) | 9/9 on x86 |
 | `cpu-threads-bench.sh` | `tests/test-cpu-threads-bench.sh`: a stand-in `llama-bench` whose speed depends on threads, pinning and spin; fake RK3588 and uniform-core trees. Checks the setups, the masks, that the spin goes only to `+spin` runs (`GOMP_SPINCOUNT` for OpenMP builds, `--poll 100` otherwise), the reversed second round, the averages and the named winners, and the failure exits | 9/9 on x86 |
 | `gpu-parity.sh` | `tests/test-gpu-parity.sh`: a stand-in `test-backend-ops` for a matching GPU, a mismatching one and a CPU-only build; plus a real `test-backend-ops` from llama.cpp b12242 on a CPU-only machine (exit 3, "no GPU backend") | 4/4; the real binary behaved as the stand-in |
 | Test suite sensitivity | Mutation test: broke BAR detection on purpose | suite caught it (5/6) |
 | Kernel patch | `patch --dry-run` against `amdgpu_ttm.c` from v6.12, v6.18, v7.3, master (7.4-rc1) | applies to all 4 |
 | Kernel patch | Cross-compiled `amdgpu_ttm.o` for arm64 against v6.12 with `DRM_AMDGPU=m` and `HSA_AMD=y` | compiles |
-| Armbian extension | Applied its options to Armbian's real `linux-rockchip64-current.config`, then ran `olddefconfig` | all options resolve (after adding the memory-hotplug dependencies the first run showed were missing) |
+| Armbian extension | Applied its options to Armbian's real `linux-rockchip64-current.config`, then ran `olddefconfig`; `tests/test-mi50-armbian-image.py` also asserts `HSA_AMD` and `DRM_AMDGPU` are enabled and `prepare-mi50-resolute-image.sh` activates `ENABLE_EXTENSIONS=mi50-amdgpu` | all options resolve (after adding the memory-hotplug dependencies the first run showed were missing); the new kernel/Resolute-profile wiring assertions pass in exact-head CI run [48908693663](https://github.com/HelaFaye/mi50-arm/actions/runs/48908693663) |
 | Package names | Every apt package the scripts install, checked with `apt-cache policy` on arm64 | all exist on Ubuntu 24.04 and Debian trixie (the firmware package differs per distro, as documented) |
 | Firmware | Downloaded Debian trixie's `firmware-amd-graphics` (arm64) | contains 14 `amdgpu/vega20_*` blobs |
 | `build-llamacpp.sh vulkan` | Full build, then inference on Mesa's software Vulkan device (`GGML_VK_VISIBLE_DEVICES=0`, `-ngl 99`, stories15M Q4_0) | builds, and generates coherent text |
@@ -72,3 +72,24 @@ In order:
 
 CI (`.github/workflows/ci.yml`) reruns shellcheck, the fake-sysfs tests and
 the patch-applies check on every push.
+
+
+## 2026-12-11 — preserve rocminfo diagnostics
+
+The read-only `scripts/check-mi50.sh` diagnostic previously piped `rocminfo`
+through `grep | head` without preserving its exit status. A KFD/HSA failure
+could therefore disappear from the report even when the MI50 was visible in
+`lspci`.
+
+The probe now reports the exact exit status, prints stderr/stdout when
+`rocminfo` fails, requires a `gfx906` name and `GPU` device type in the same
+agent block, sets `HSA_USERPTR_FOR_PAGED_MEM=0`, and unsets
+`HSA_OVERRIDE_GFX_VERSION` so a compatibility masquerade cannot identify
+the physical card. Regression fixtures cover a healthy gfx906 agent, a
+nonzero KFD failure, a zero-exit/no-GPU result, and a false positive where
+`gfx906` appears in a CPU agent while another agent is a different GPU.
+These checks test diagnostic behavior only; they do not establish physical
+amdgpu/KFD operation.
+
+The underlying host failure is still undiagnosed until the updated script is
+run on the Orange Pi/MI50 host and its complete output is inspected.

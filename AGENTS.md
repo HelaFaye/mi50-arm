@@ -89,8 +89,15 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   `all` for a complete rebuild, `rocm` for the ARM64 ROCm/HIP core prefix,
   `patch` for Armbian kernel-patch-stack validation only, or `image` only
   when reusing a prefix with a matching provenance manifest. The `patch`
-  mode must use the same checked Docker `.tmp` bind-mount/tmpfs workaround
-  as image mode, and must not compile the kernel or touch the ROCm prefix.
+  mode must use the same checked Docker `.tmp` bind-mount workspace as image
+  mode (sparse ext4 disk-backed by default; `MI50_ARMBIAN_TMP_BACKING=tmpfs`
+  is an explicit RAM-backed override), and must not compile the kernel or
+  touch the ROCm prefix.
+  It must use Armbian's noninteractive `kernel-patches-to-git` command, not
+  the interactive `kernel-patch` authoring command. Explicitly disable
+  `PUSH_TO_GITHUB` and `PUSH_TO_REPO`, then inspect the log for individual
+  patch errors and the failed-patch summary: patch-to-Git mode can return
+  success even when it reports failed patches.
 - Armbian image assembly must use its supported `PREFER_DOCKER=yes` path.
   Do not bypass Docker host checks with native-host release-check overrides.
 - When Docker uses an external containerd image/snapshot store, pass its
@@ -106,11 +113,15 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   `rockchip64.conf`. Keep the Linux 6.18.67 commit pin explicit and verify
   that the Armbian build log records the userpatches family file and selected
   `KERNELBRANCH`.
-- A previously built ROCm prefix may be reused across MI50 image-builder-only
-  source changes when its recorded ROCm version, `PREFIX_INPUTS_SHA`, and
-  Armbian ref still match. Preserve the original prefix source commit in
-  provenance; do not require the entire current MI50 commit to equal it when
-  only image-preparation inputs changed.
+- New ROCm prefixes must use path-independent
+  `PREFIX_INPUTS_SHA_VERSION=2` input digests. Reuse an unversioned legacy
+  prefix only through the validated Carbide adapter, with the exact original
+  MI50 source commit, ROCm version, Armbian ref, historical
+  `/Carbide/platform/mi50-arm` label, and a freshly recomputed legacy digest
+  from current build-script/patch bytes. Do not bypass mismatches, rewrite the
+  old manifest, or require an unrelated whole-repository commit match for
+  versioned v2 prefixes. Preserve the original prefix source commit in the
+  image provenance record.
 - The first core-only Resolute image may be labeled alpha only after the
   included components compile and the complete rootfs/image audit passes.
   It does not include PyTorch, rocBLAS, hipBLAS, or bitsandbytes, and it is

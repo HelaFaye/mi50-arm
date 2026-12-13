@@ -26,6 +26,10 @@ jobs:
         run: python3 tests/test-mi50-resolute-elf-deps.py
       - name: MI50 Resolute preparation fixture and repeat-run test
         run: python3 tests/test-mi50-resolute-prepare.py
+      - name: Armbian kernel patch-log verifier fixtures
+        run: python3 tests/test-armbian-kernel-patch-log.py
+      - name: ROCm prefix provenance and legacy compatibility fixtures
+        run: python3 tests/test-mi50-prefix-provenance.py
       - name: MI50 Resolute rebuild workflow policy checks
         run: python3 tests/test-mi50-resolute-ci.py
       - name: Docker/containerd external-store capacity regression tests

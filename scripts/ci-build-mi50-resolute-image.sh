@@ -8,14 +8,8 @@ fail() { printf '[mi50-ci] ERROR: %s\n' "$*" >&2; exit 1; }
 log()  { printf '\n[mi50-ci] %s\n' "$*"; }
 
 prefix_inputs_sha() {
-  local build_script="$REPO_ROOT/scripts/build-rocm-arm64-cross.sh"
-  {
-    sha256sum "$build_script"
-    while IFS= read -r patch; do
-      [ -f "$REPO_ROOT/$patch" ] || fail "ROCm build references a missing patch: $patch"
-      sha256sum "$REPO_ROOT/$patch"
-    done < <(grep -oE 'patches/[[:alnum:]_.-]+\.patch' "$build_script" | LC_ALL=C sort -u)
-  } | sha256sum | awk '{print $1}'
+  python3 "$REPO_ROOT/scripts/mi50-prefix-provenance.py" digest \
+    --version 2 --source-root "$REPO_ROOT"
 }
 
 MODE=${1:-}
@@ -168,6 +162,14 @@ cleanup_image_tmp_mount() {
       log "Unmounting the dedicated Armbian .tmp $IMAGE_TMP_BACKING workspace."
       if sudo -n umount "$IMAGE_TMP_PATH"; then
         IMAGE_TMPFS_MOUNTED=0
+      elif [ -t 0 ] && [ -t 2 ] && ! sudo -n true >/dev/null 2>&1; then
+        log "Sudo authorization expired; refreshing it for temporary workspace cleanup."
+        if sudo -v && sudo -n umount "$IMAGE_TMP_PATH"; then
+          IMAGE_TMPFS_MOUNTED=0
+        else
+          printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\n' "$IMAGE_TMP_PATH" >&2
+          cleanup_status=1
+        fi
       else
         printf '[mi50-ci] WARNING: Could not unmount temporary Armbian workspace: %s\n' "$IMAGE_TMP_PATH" >&2
         cleanup_status=1
@@ -181,7 +183,10 @@ cleanup_image_tmp_mount() {
     && ! losetup -j "$IMAGE_TMP_DISK" 2>/dev/null | grep -q .; then
     rm -f -- "$IMAGE_TMP_DISK" || cleanup_status=1
   fi
-  if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
+  # Do not reverse the Docker bind-mount compatibility patch while the
+  # tmpfs is still mounted. The EXIT trap may retry cleanup; preserving the
+  # source patch keeps that retry and manual recovery safe.
+  if [ "$IMAGE_TMPFS_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
     if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
       if git -C "$CLEAN" apply --unidiff-zero --reverse "$IMAGE_TMP_PATCH"; then
         IMAGE_TMP_PATCH_APPLIED=0
@@ -193,6 +198,9 @@ cleanup_image_tmp_mount() {
       printf '[mi50-ci] WARNING: Armbian mountpoint source no longer matches the applied compatibility patch; leaving it for inspection.\n' >&2
       cleanup_status=1
     fi
+  elif [ "$IMAGE_TMPFS_MOUNTED" -eq 1 ] && [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
+    printf '[mi50-ci] WARNING: Leaving the Armbian .tmp source patch applied because its tmpfs is still mounted.\n' >&2
+    cleanup_status=1
   fi
   return "$cleanup_status"
 }
@@ -300,36 +308,27 @@ if [ "$MODE" = patch ]; then
   done
 
   prepare_image_tmpfs
-  log "Running Armbian's kernel-patch action only; this does not compile the kernel or build an image."
+  log "Running Armbian's noninteractive kernel-patches-to-git action only; this does not compile the kernel or build an image."
   (
     cd "$CLEAN"
-    ./compile.sh BOARD=orangepi5-plus BRANCH=current RELEASE=resolute KERNEL_GIT=shallow kernel-patch PREFER_DOCKER=yes
+    ./compile.sh BOARD=orangepi5-plus BRANCH=current RELEASE=resolute KERNEL_GIT=shallow \
+      kernel-patches-to-git PUSH_TO_GITHUB= PUSH_TO_REPO= PREFER_DOCKER=yes
   )
   cleanup_image_tmp_mount
   trap - EXIT
 
-  PATCH_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-kernel-patch-*.log.ans' \
+  PATCH_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-kernel-patches-to-git-*.log.ans' \
     -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
   if [ -z "$PATCH_LOG" ] || [ ! -f "$PATCH_LOG" ]; then
-    fail "Armbian kernel-patch log not found under $CLEAN/output/logs"
+    fail "Armbian kernel-patches-to-git log not found under $CLEAN/output/logs"
   fi
-  PATCH_LOG_TEXT=$(plain_log "$PATCH_LOG")
-  grep -F 'Sourcing family configuration' "$PATCH_LOG_TEXT" | grep -Fq "$FAMILY_CONFIG_REL" \
-    || fail "Armbian did not source the intended RK3588 family override: $FAMILY_CONFIG_REL"
-  grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$PATCH_LOG_TEXT" \
-    || fail "Armbian patch log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-  if ! grep -Fq "Skipping empty patch file" "$PATCH_LOG_TEXT" || ! grep -Fq "$CAN_OVERRIDE_NAME" "$PATCH_LOG_TEXT"; then
-    fail "Armbian did not report the empty CAN override as skipped: $CAN_OVERRIDE_NAME"
-  fi
-  for patch_family in general-can-4 general-can-5 general-can-6; do
-    grep -Fq "$patch_family" "$PATCH_LOG_TEXT" \
-      || fail "Armbian patch log does not retain $patch_family"
-  done
-  if grep -Eiq 'FAILED:|Problem with .*patch|Failed to apply [1-9][0-9]* patches' "$PATCH_LOG_TEXT"; then
-    fail "Armbian patch log contains patch-application failures: $PATCH_LOG"
-  fi
+  python3 "$REPO_ROOT/scripts/verify-armbian-kernel-patch-log.py" \
+    --log "$PATCH_LOG" \
+    --family-config "$FAMILY_CONFIG_REL" \
+    --kernel-source "$KERNEL_SOURCE_REF" \
+    --can-override "$CAN_OVERRIDE_NAME"
 
-  log "PASS: Armbian patch stack applied without compilation or image assembly."
+  log "PASS: Armbian kernel patch stack applied without compilation or image assembly."
   log "Kernel source: $KERNEL_SOURCE_REF"
   log "Family config: $FAMILY_CONFIG_REL ($(sha256sum "$FAMILY_CONFIG" | awk '{print $1}'))"
   log "Empty CAN override skipped: $CAN_OVERRIDE_NAME"
@@ -366,7 +365,7 @@ if [ "$MODE" = rocm ]; then
     log "Invalidating stale image staging tree after successful ROCm rebuild: $STAGE"
     rm -rf -- "$STAGE"
   fi
-  printf 'ROCM_VER=%s\nPREFIX_INPUTS_SHA=%s\nMI50_REPO_SHA=%s\nARMBIAN_REF=%s\n' \
+  printf 'ROCM_VER=%s\nPREFIX_INPUTS_SHA_VERSION=2\nPREFIX_INPUTS_SHA=%s\nMI50_REPO_SHA=%s\nARMBIAN_REF=%s\n' \
     "$ROCM_VER" "$PREFIX_INPUTS_SHA" "$(git -C "$REPO_ROOT" rev-parse HEAD)" "$ARMBIAN_REF" \
     > "$WORK_ROOT/.mi50-ci-prefix-manifest"
   log "ROCm ARM64 core prefix verified at $WORK_ROOT/target-rocm"
@@ -387,16 +386,24 @@ PREFIX="$WORK_ROOT/target-rocm"
 [ -x "$PREFIX/bin/rocminfo" ] || fail "Cached ROCm prefix missing: $PREFIX/bin/rocminfo; run workflow with rebuild_rocm=true"
 PREFIX_MANIFEST="$WORK_ROOT/.mi50-ci-prefix-manifest"
 [ -s "$PREFIX_MANIFEST" ] || fail "ROCm prefix provenance manifest missing: $PREFIX_MANIFEST; run workflow with rebuild_rocm=true"
-grep -Fqx "ROCM_VER=$ROCM_VER" "$PREFIX_MANIFEST" || fail "Cached ROCm prefix version differs from requested $ROCM_VER; rebuild it first"
-CURRENT_PREFIX_INPUTS_SHA=$(prefix_inputs_sha)
-grep -Fqx "PREFIX_INPUTS_SHA=$CURRENT_PREFIX_INPUTS_SHA" "$PREFIX_MANIFEST" \
-  || fail 'Cached ROCm prefix was built from different cross-build inputs; run workflow with rebuild_rocm=true'
-PREFIX_MI50_REPO_SHA=$(sed -n 's/^MI50_REPO_SHA=//p' "$PREFIX_MANIFEST")
-[[ "$PREFIX_MI50_REPO_SHA" =~ ^[0-9a-f]{40}$ ]] \
-  || fail 'Cached ROCm prefix manifest has no valid MI50 source commit'
-log "Reusing ROCm prefix from MI50 source $PREFIX_MI50_REPO_SHA; its exact build-input hash matches this checkout."
-grep -Fqx "ARMBIAN_REF=$ARMBIAN_REF" "$PREFIX_MANIFEST" \
-  || fail "Cached ROCm prefix was built for a different Armbian framework ref (expected $ARMBIAN_REF); run workflow with rebuild_rocm=true"
+MI50_PREFIX_PROVENANCE_ARGS=(
+  verify
+  --manifest "$PREFIX_MANIFEST"
+  --source-root "$REPO_ROOT"
+  --rocm-version "$ROCM_VER"
+  --armbian-ref "$ARMBIAN_REF"
+)
+if [ -n "${MI50_PREFIX_LEGACY_SOURCE_LABEL:-}" ]; then
+  MI50_PREFIX_PROVENANCE_ARGS+=(--legacy-source-label "$MI50_PREFIX_LEGACY_SOURCE_LABEL")
+fi
+if ! PREFIX_PROVENANCE_RESULT=$(python3 "$REPO_ROOT/scripts/mi50-prefix-provenance.py" "${MI50_PREFIX_PROVENANCE_ARGS[@]}"); then
+  fail 'Cached ROCm prefix provenance validation failed; refusing image assembly.'
+fi
+IFS='|' read -r PREFIX_INPUTS_SHA_VERIFIED_VERSION PREFIX_MI50_REPO_SHA PREFIX_INPUTS_SHA_VERIFIED \
+  <<< "$PREFIX_PROVENANCE_RESULT"
+[[ "$PREFIX_INPUTS_SHA_VERIFIED_VERSION" == v2 || "$PREFIX_INPUTS_SHA_VERIFIED_VERSION" == legacy-v1 ]] \
+  || fail 'Prefix provenance verifier returned an invalid digest version.'
+log "Reusing ROCm prefix from MI50 source $PREFIX_MI50_REPO_SHA; ${PREFIX_INPUTS_SHA_VERIFIED_VERSION} input digest matched."
 
 log 'Preparing the isolated Armbian Resolute profile and overlay.'
 MI50_REPO="$REPO_ROOT" \
@@ -515,7 +522,7 @@ printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA PREFIX_INPUTS_SHA_VERIFIED_VERSION PREFIX_INPUTS_SHA_VERIFIED
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
@@ -535,6 +542,8 @@ manifest = {
     "created_utc": datetime.now(timezone.utc).isoformat(),
     "mi50_arm_commit": git_value(os.environ["REPO_ROOT"], "rev-parse", "HEAD"),
     "rocm_prefix_source_commit": os.environ["PREFIX_MI50_REPO_SHA"],
+    "rocm_prefix_inputs_digest_version": os.environ["PREFIX_INPUTS_SHA_VERIFIED_VERSION"],
+    "rocm_prefix_inputs_sha256": os.environ["PREFIX_INPUTS_SHA_VERIFIED"],
     "armbian_build_ref_requested": os.environ["ARMBIAN_REF"],
     "armbian_build_commit": git_value(os.environ["CLEAN"], "rev-parse", "HEAD"),
     "board": "orangepi5-plus",
