@@ -157,8 +157,15 @@ marked untested. See [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md).
 
 ## Experimental native ARM64 TheRock track
 
-TheRock 10.3.0 is evaluated in a separate, pinned ARM64/gfx906 experiment; it
-does not replace the ROCm 6.3.3 production baseline or enter the Resolute image.
+TheRock 10.3.0 is evaluated in a separate, pinned ARM64/gfx906 experiment,
+merged in PR [#10](https://github.com/HelaFaye/mi50-arm/pull/10) at
+[`c45306f`](https://github.com/HelaFaye/mi50-arm/commit/c45306f63cab68b2b09ef789f3333641fde55dc7).
+Exact-head standard CI [49094953971](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953971),
+gfx906 compile/HSACO/bitsandbytes [49094953950](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953950),
+and TheRock source audit [49094953897](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953897)
+all passed. The physical MI50 job was skipped, and the native TheRock build has
+not been performed. This experiment does not replace the ROCm 6.3.3 production
+baseline or enter the Resolute image.
 The PR/main source-audit workflow checks the pinned upstream metadata. The
 native build is manual-only and requires a dedicated Ubuntu 24.04 AArch64
 runner with at least 240 GiB free on a separate persistent filesystem. Its
