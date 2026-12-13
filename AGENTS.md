@@ -89,8 +89,10 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   `all` for a complete rebuild, `rocm` for the ARM64 ROCm/HIP core prefix,
   `patch` for Armbian kernel-patch-stack validation only, or `image` only
   when reusing a prefix with a matching provenance manifest. The `patch`
-  mode must use the same checked Docker `.tmp` bind-mount/tmpfs workaround
-  as image mode, and must not compile the kernel or touch the ROCm prefix.
+  mode must use the same checked Docker `.tmp` bind-mount workspace as image
+  mode (sparse ext4 disk-backed by default; `MI50_ARMBIAN_TMP_BACKING=tmpfs`
+  is an explicit RAM-backed override), and must not compile the kernel or
+  touch the ROCm prefix.
   It must use Armbian's noninteractive `kernel-patches-to-git` command, not
   the interactive `kernel-patch` authoring command. Explicitly disable
   `PUSH_TO_GITHUB` and `PUSH_TO_REPO`, then inspect the log for individual
