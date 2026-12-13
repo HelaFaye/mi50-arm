@@ -333,8 +333,10 @@ if 'GIT_BRANCH="detached-${GIT_SHA:0:12}"' not in local_runner:
 if "Detached HEAD is not accepted" in local_runner:
     raise SystemExit("Local image runner must not require a branch inside a pinned submodule.")
 
-image_sudo_refresh = local_runner.split('if [ "$MODE" = all ] || [ "$MODE" = image ]; then', 1)[1].split("\nfi", 1)[0]
-if "sudo -v" not in runner_check:
+image_sudo_refresh = local_runner.split(
+    'if [ "$MODE" = all ] || [ "$MODE" = image ]; then', 1
+)[1].split("\nfi", 1)[0]
+if "sudo -v" not in image_sudo_refresh:
     raise SystemExit("Interactive all/image builds must refresh sudo before the Armbian image stage")
 
 if LOCAL_RUNNER.stat().st_mode & 0o111 == 0:
