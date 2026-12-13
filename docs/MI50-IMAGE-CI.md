@@ -80,8 +80,13 @@ version-checked patch to the isolated Armbian checkout so Linux bind-mounts
 `.tmp` from a dedicated host tmpfs mounted with `dev,exec,nosuid`. The
 external filesystem and Docker data-root retain their original mount flags.
 The temporary tmpfs is unmounted and the Armbian source patch is reversed
-after the compile, including on normal failure cleanup. Its maximum size
-defaults to 4 GiB and can be changed with `MI50_ARMBIAN_TMPFS_SIZE`.
+after the compile, including on normal failure cleanup. Interactive local
+builds refresh sudo before image assembly and can refresh an expired sudo
+ticket during cleanup; noninteractive runners remain fail-closed. If the
+tmpfs cannot be unmounted, the source compatibility patch is deliberately
+left in place for safe diagnosis/retry rather than reversed under a live mount.
+Its maximum size defaults to 4 GiB and can be changed with
+`MI50_ARMBIAN_TMPFS_SIZE`.
 
 ## Patch-only kernel validation
 
