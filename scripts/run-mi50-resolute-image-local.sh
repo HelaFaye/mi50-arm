@@ -183,7 +183,7 @@ if [ "$MODE" = rocm ]; then
   exit 0
 fi
 
-if [ "$MODE" = all ]; then
+if [ "$MODE" = all ] || [ "$MODE" = image ]; then
   log 'Refreshing sudo authorization before the Armbian Docker image stage.'
   sudo -v
 fi
