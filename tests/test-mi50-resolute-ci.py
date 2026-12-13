@@ -257,6 +257,10 @@ for token in (
     'findmnt -T "$IMAGE_TMP_PATH"',
     'cleanup_image_tmp_mount',
     'sudo -n umount "$IMAGE_TMP_PATH"',
+    '[ -t 0 ] && [ -t 2 ] && ! sudo -n true',
+    'Sudo authorization expired; refreshing it for temporary workspace cleanup.',
+    'if [ "$IMAGE_TMPFS_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then',
+    'Leaving the Armbian .tmp source patch applied because its tmpfs is still mounted.',
     'armbian_tmp_mount_patch_sha256',
     'Checked directory OK for mount options',
     "/armbian/.tmp ('main temporary dir')",
@@ -328,6 +332,10 @@ if 'GIT_BRANCH="detached-${GIT_SHA:0:12}"' not in local_runner:
     raise SystemExit("Local image runner must support a clean detached submodule pin.")
 if "Detached HEAD is not accepted" in local_runner:
     raise SystemExit("Local image runner must not require a branch inside a pinned submodule.")
+
+image_sudo_refresh = local_runner.split('if [ "$MODE" = all ] || [ "$MODE" = image ]; then', 1)[1].split("\nfi", 1)[0]
+if "sudo -v" not in runner_check:
+    raise SystemExit("Interactive all/image builds must refresh sudo before the Armbian image stage")
 
 if LOCAL_RUNNER.stat().st_mode & 0o111 == 0:
     raise SystemExit("Local image builder must be executable because the workflow and README invoke it directly.")
