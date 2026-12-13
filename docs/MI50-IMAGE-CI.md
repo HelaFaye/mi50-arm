@@ -99,17 +99,20 @@ works like this:
 - it is deleted after unmounting.
 
 It uses only the space Armbian writes, on the builder filesystem.
-`MI50_ARMBIAN_TMP_BACKING=tmpfs` keeps a RAM tmpfs instead, sized by
-`MI50_ARMBIAN_TMPFS_SIZE` (default 4 GiB), which is enough for `patch` mode.
+`MI50_ARMBIAN_TMP_BACKING=tmpfs` opts back into a RAM tmpfs, sized by
+`MI50_ARMBIAN_TMPFS_SIZE` (default 4 GiB). Use that override only when the
+selected operation fits the available RAM; the full image stage needs the
+disk-backed default.
 The workspace is unmounted and the Armbian source patch is reversed after the
 compile, including on normal failure cleanup.
 
 ## Patch-only kernel validation
 
 The `patch` mode reuses the same pinned Armbian checkout, Docker `.tmp`
-bind-mount compatibility patch, and host tmpfs (`dev,exec,nosuid`) used by
-image mode, but runs only Armbian's noninteractive `kernel-patches-to-git`
-action. Do not use `kernel-patch` here: that is an interactive patch-authoring
+bind-mount compatibility patch, and dedicated `.tmp` workspace mounted with
+`dev,exec,nosuid` (sparse ext4 disk backing by default; `tmpfs` remains an
+explicit override). It runs only Armbian's noninteractive
+`kernel-patches-to-git` action. Do not use `kernel-patch` here: that is an interactive patch-authoring
 command and waits for a maintainer to edit the kernel worktree. The automated
 command applies the patch stack and creates local commits only in Armbian's
 isolated cached kernel worktree; the runner explicitly clears both optional
