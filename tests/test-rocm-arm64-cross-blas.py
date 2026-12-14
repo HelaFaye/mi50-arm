@@ -86,10 +86,20 @@ class CrossBlasTests(unittest.TestCase):
             'TENSILE_ROCM_PATH="$HOST_ROCM"',
             'TENSILE_ROCM_ASSEMBLER_PATH="$HOST_LLVM/bin/clang++"',
             'TENSILE_ROCM_OFFLOAD_BUNDLER_PATH="$HOST_LLVM/bin/clang-offload-bundler"',
+            'set(CMAKE_Fortran_COMPILER "%s")',
+            '"$wrap_dir/aarch64-hip-gfortran"',
+            '--sysroot="$SYSROOT"',
         ):
             self.assertIn(token, stage)
         self.assertIn('export BLAS_CXX="$wrap_dir/aarch64-hip-clang++"', stage)
         self.assertIn('list(APPEND CMAKE_FIND_ROOT_PATH "%s")', stage)
+
+    def test_preflight_requires_aarch64_gfortran(self):
+        stage = function_body("stage_preflight", "verify_sysroot_contents")
+        self.assertIn('FORTRAN_COMPILER=${FORTRAN_COMPILER:-aarch64-linux-gnu-gfortran}', TEXT)
+        self.assertIn('command -v "$FORTRAN_COMPILER"', stage)
+        self.assertIn('"$FORTRAN_COMPILER" -dumpmachine', stage)
+        self.assertIn('aarch64*)', stage)
 
     def test_blas_cmake_configuration_is_limited_to_gfx906(self):
         args = function_body("blas_cmake_args", "stage_hipblas_common")
@@ -100,6 +110,7 @@ class CrossBlasTests(unittest.TestCase):
             "-DAMDGPU_TARGETS=gfx906",
             "-DGPU_TARGETS=gfx906",
             "-DCMAKE_INSTALL_RPATH=/opt/rocm/lib",
+            "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
         ):
             self.assertIn(token, args)
 
