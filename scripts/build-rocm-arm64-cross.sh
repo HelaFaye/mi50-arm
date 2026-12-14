@@ -2176,7 +2176,7 @@ stage_rocblas() {
   # TensileConfig.cmake directly.
   pyver=$("$HOST_VENV/bin/python" -c 'import sys; print(f"python{sys.version_info[0]}.{sys.version_info[1]}")')
   # Tensile only takes msgpack's include path, not the no-Boost define.
-  PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake -S "$SRC/rocBLAS" -B "$BLD/rocBLAS" -G Ninja "${args[@]}" \
+  PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake -S "$SRC/rocBLAS" -B "$BLD/rocBLAS" -G Ninja "${args[@]}" \
     -DCMAKE_CXX_FLAGS="-DMSGPACK_NO_BOOST" \
     -Dmsgpack_DIR="$MSGPACK_PREFIX/lib/cmake/msgpack-cxx" \
     -DPython3_EXECUTABLE="$HOST_VENV/bin/python" \
@@ -2192,7 +2192,7 @@ stage_rocblas() {
     -DTensile_CPU_THREADS="$JOBS" \
     -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF \
     -DBUILD_TESTING=OFF
-  PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
+  PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
   cmake --install "$BLD/rocBLAS"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "rocBLAS did not install librocblas.so"
   readelf -h "$TARGET_ROCM/lib/librocblas.so" | grep -q 'Machine:.*AArch64' || die "librocblas.so is not AArch64"
