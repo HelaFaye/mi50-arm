@@ -104,12 +104,18 @@ class CrossBlasTests(unittest.TestCase):
         self.assertIn('export BLAS_CXX="$wrap_dir/aarch64-hip-clang++"', stage)
         self.assertIn('list(APPEND CMAKE_FIND_ROOT_PATH "%s")', stage)
 
-    def test_preflight_requires_aarch64_gfortran(self):
-        stage = function_body("stage_preflight", "verify_sysroot_contents")
+    def test_preflight_and_resume_toolchain_require_aarch64_gfortran(self):
+        preflight = function_body("stage_preflight", "verify_sysroot_contents")
+        toolchain = function_body("prepare_blas_toolchain", "blas_cmake_args")
         self.assertIn('FORTRAN_COMPILER=${FORTRAN_COMPILER:-aarch64-linux-gnu-gfortran}', TEXT)
-        self.assertIn('command -v "$FORTRAN_COMPILER"', stage)
-        self.assertIn('"$FORTRAN_COMPILER" -dumpmachine', stage)
-        self.assertIn('aarch64*)', stage)
+        self.assertIn('command -v "$FORTRAN_COMPILER"', preflight)
+        self.assertIn('"$FORTRAN_COMPILER" -dumpmachine', preflight)
+        self.assertIn('aarch64*)', preflight)
+        # Resume mode starts at blas_fetch and bypasses preflight, so enforce
+        # the target-triple check again before generating the BLAS toolchain.
+        self.assertIn('command -v "$FORTRAN_COMPILER"', toolchain)
+        self.assertIn('"$fortran_path" -dumpmachine', toolchain)
+        self.assertIn('aarch64*)', toolchain)
 
     def test_blas_cmake_configuration_is_limited_to_gfx906(self):
         args = function_body("blas_cmake_args", "stage_hipblas_common")
