@@ -154,6 +154,14 @@ class CrossBlasTests(unittest.TestCase):
         self.assertIn("lib/rocblas/library", stage)
         self.assertIn("gfx906", stage)
         self.assertIn("find", stage)
+        self.assertIn("readelf", stage)
+        self.assertIn("gfx906_objects", stage)
+        self.assertIn("AMD:AMDGPU:9:0:[67]", stage)
+
+        checker = function_body("check_elf_tree", "prepare_hip_glibc_compat_overlay")
+        self.assertIn("device_candidates", checker)
+        self.assertIn("AMD GPU|AMDGPU", checker)
+        self.assertIn("AArch64 host ELF or AMDGPU code object", checker)
 
         verify = function_body("stage_verify", "run_stage")
         self.assertIn('check_elf_tree "$TARGET_ROCM"', verify)
