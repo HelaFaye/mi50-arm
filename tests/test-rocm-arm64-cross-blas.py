@@ -52,10 +52,11 @@ class CrossBlasTests(unittest.TestCase):
                 self.assertRegex(TEXT, rf"(?m)^{name}={sha}$")
 
         fetch = function_body("stage_blas_fetch", "stage_msgpack")
-        for name in ("rocBLAS", "Tensile", "hipBLAS-common", "hipBLAS"):
+        for name in ("rocBLAS", "Tensile", "hipBLAS-common", "hipBLAS", "msgpack-c"):
             self.assertIn(f"verify_blas_repo_pin {name}", fetch)
         self.assertIn('git clone --depth 1 --branch "$MSGPACK_TAG"', fetch)
-        self.assertIn('[ "$actual" = "$MSGPACK_COMMIT" ]', fetch)
+        self.assertIn("status --porcelain --untracked-files=all", TEXT)
+        self.assertIn("source checkout is dirty", TEXT)
         self.assertIn('[ "$tensile_pin" = "$TENSILE_COMMIT" ]', fetch)
 
     def test_msgpack_is_host_only_pinned_and_header_only(self):
