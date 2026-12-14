@@ -2067,7 +2067,7 @@ stage_blas_fetch() {
   local tensile_pin
   tensile_pin=$(tr -d '[:space:]' < "$SRC/rocBLAS/tensile_tag.txt")
   [ "$tensile_pin" = "$TENSILE_COMMIT" ] || die "rocBLAS tensile_tag.txt pins $tensile_pin, expected $TENSILE_COMMIT"
-  local dir="$SRC/msgpack-c" actual
+  local dir="$SRC/msgpack-c"
   if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$MSGPACK_TAG" https://github.com/msgpack/msgpack-c.git "$dir"
