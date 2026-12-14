@@ -11,6 +11,7 @@ TAG="rocm-$ROCM_VER"
 MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"
 WORK_ROOT=${WORK_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/mi50-arm64-cross}
 CROSS_COMPILER=${CROSS_COMPILER:-clang} # clang | gcc
+FORTRAN_COMPILER=${FORTRAN_COMPILER:-aarch64-linux-gnu-gfortran}
 JOBS=${JOBS:-$(nproc)}
 LLVM_JOBS=${LLVM_JOBS:-$(( JOBS > 4 ? 4 : JOBS ))}
 LINK_JOBS=${LINK_JOBS:-1}
@@ -44,6 +45,7 @@ Stages: ${STAGES[*]}
 Environment:
   WORK_ROOT                 Workspace root (default: ~/.cache/mi50-arm64-cross)
   CROSS_COMPILER            clang (default) or gcc
+  FORTRAN_COMPILER          AArch64 GNU Fortran cross-compiler (default: aarch64-linux-gnu-gfortran)
   ROCM_VER                  ROCm source tag version (default: 6.3.3)
   SYSROOT_TAR               Optional prebuilt Noble ARM64 sysroot tar archive
   SYSROOT_SOURCE_IMG        Optional read-only Noble ARM64 .img to copy and complete with -dev .debs
@@ -371,6 +373,14 @@ stage_preflight() {
       command -v aarch64-linux-gnu-g++ >/dev/null 2>&1 || die "Missing aarch64-linux-gnu-g++"
       ;;
     *) die "CROSS_COMPILER must be clang or gcc" ;;
+  esac
+
+  command -v "$FORTRAN_COMPILER" >/dev/null 2>&1 || die "Missing AArch64 Fortran cross-compiler: $FORTRAN_COMPILER"
+  local fortran_target
+  fortran_target=$("$FORTRAN_COMPILER" -dumpmachine) || die "Could not identify target for $FORTRAN_COMPILER"
+  case "$fortran_target" in
+    aarch64*) ;;
+    *) die "Fortran compiler targets '$fortran_target', expected AArch64" ;;
   esac
 
   if [ ! -f "$SYSROOT/.mi50-sysroot-complete" ]; then
@@ -2090,8 +2100,9 @@ prepare_blas_toolchain() {
   [ -f "$TARGET_ROCM/lib/cmake/hip/hip-config.cmake" ] || die "Run hip stage first"
   [ -d "$TARGET_ROCM/amdgcn/bitcode" ] || die "Missing gfx906 device bitcode: $TARGET_ROCM/amdgcn/bitcode"
   local gcc_dir="$SYSROOT/usr/lib/gcc/aarch64-linux-gnu/13" wrap_dir="$BLD/blas-cross-bin"
-  local overlay="$BLD/blas-hip-glibc-include" tool
+  local overlay="$BLD/blas-hip-glibc-include" fortran_path fortran_wrap tool
   [ -d "$gcc_dir" ] || die "Missing target GCC runtime directory: $gcc_dir"
+  fortran_path=$(command -v "$FORTRAN_COMPILER") || die "Missing AArch64 Fortran cross-compiler: $FORTRAN_COMPILER"
   prepare_hip_glibc_compat_overlay "$overlay"
   mkdir -p "$wrap_dir"
   for tool in clang clang++; do
@@ -2103,11 +2114,18 @@ EOF_WRAP
   done
   # Same as clang++ but without -stdlib for C.
   sed -i 's/ -stdlib=libstdc++//' "$wrap_dir/aarch64-hip-clang"
+  fortran_wrap="$wrap_dir/aarch64-hip-gfortran"
+  cat > "$fortran_wrap" <<EOF_FORTRAN
+#!/usr/bin/env bash
+exec "$fortran_path" --sysroot="$SYSROOT" "\$@"
+EOF_FORTRAN
+  chmod +x "$fortran_wrap"
   {
     printf 'include("%s")\n' "$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake"
     printf 'set(CMAKE_C_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
     printf 'set(CMAKE_CXX_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang++"
     printf 'set(CMAKE_ASM_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
+    printf 'set(CMAKE_Fortran_COMPILER "%s")\n' "$fortran_wrap"
     printf 'list(APPEND CMAKE_FIND_ROOT_PATH "%s")\n' "$MSGPACK_PREFIX"
     printf 'set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
     printf 'set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
@@ -2124,6 +2142,7 @@ blas_cmake_args() {
   printf '%s\n' \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$BLAS_TOOLCHAIN" \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_INSTALL_PREFIX="$TARGET_ROCM" \
     -DCMAKE_PREFIX_PATH="$TARGET_ROCM;$MSGPACK_PREFIX" \
     -DCMAKE_INSTALL_RPATH=/opt/rocm/lib \
