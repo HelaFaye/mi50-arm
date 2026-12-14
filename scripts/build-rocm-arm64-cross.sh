@@ -1990,7 +1990,7 @@ host_candidates = []
 device_candidates = []
 for path in candidates:
     header = readelf('-h', path)
-    if re.search(r'Machine:\\s*(?:AMD GPU|AMDGPU)\\b', header, re.IGNORECASE):
+    if re.search(r'Machine:\s*(?:AMD GPU|AMDGPU)\b', header, re.IGNORECASE):
         # Tensile/AMDGPU code objects are ELF files too, but are not host
         # libraries and must not enter the AArch64 DT_NEEDED dependency walk.
         device_candidates.append(path)
@@ -2267,12 +2267,12 @@ for path in root.rglob("*"):
         continue
     try:
         with path.open("rb") as stream:
-            if stream.read(4) != b"\\x7fELF":
+            if stream.read(4) != b"\x7fELF":
                 continue
         header = subprocess.check_output(
             ["readelf", "-h", str(path)], text=True, stderr=subprocess.STDOUT
         )
-        if not re.search(r"Machine:\\s*(?:AMD GPU|AMDGPU)\\b", header, re.IGNORECASE):
+        if not re.search(r"Machine:\s*(?:AMD GPU|AMDGPU)\b", header, re.IGNORECASE):
             continue
         device_objects.append(path)
         notes = subprocess.check_output(
@@ -2281,7 +2281,7 @@ for path in root.rglob("*"):
         if (
             "gfx906" in str(path).lower()
             or "gfx906" in notes.lower()
-            or re.search(r"AMD:AMDGPU:9:0:[67]\\b", notes)
+            or re.search(r"AMD:AMDGPU:9:0:[67]\b", notes)
         ):
             gfx906_objects.append(path)
     except (OSError, subprocess.CalledProcessError) as error:
