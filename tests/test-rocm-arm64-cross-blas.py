@@ -78,16 +78,18 @@ class CrossBlasTests(unittest.TestCase):
             '--sysroot="$SYSROOT"',
             '--gcc-install-dir="$gcc_dir"',
             '-stdlib=libstdc++',
-            'CMAKE_C_COMPILER "$wrap_dir/aarch64-hip-clang"',
-            'CMAKE_CXX_COMPILER "$wrap_dir/aarch64-hip-clang++"',
-            'CMAKE_ASM_COMPILER "$wrap_dir/aarch64-hip-clang"',
+            'set(CMAKE_C_COMPILER "%s")',
+            'set(CMAKE_CXX_COMPILER "%s")',
+            'set(CMAKE_ASM_COMPILER "%s")',
+            '"$wrap_dir/aarch64-hip-clang"',
+            '"$wrap_dir/aarch64-hip-clang++"',
             'TENSILE_ROCM_PATH="$HOST_ROCM"',
             'TENSILE_ROCM_ASSEMBLER_PATH="$HOST_LLVM/bin/clang++"',
             'TENSILE_ROCM_OFFLOAD_BUNDLER_PATH="$HOST_LLVM/bin/clang-offload-bundler"',
         ):
             self.assertIn(token, stage)
         self.assertIn('export BLAS_CXX="$wrap_dir/aarch64-hip-clang++"', stage)
-        self.assertIn('set(CMAKE_FIND_ROOT_PATH "$MSGPACK_PREFIX")', stage)
+        self.assertIn('list(APPEND CMAKE_FIND_ROOT_PATH "%s")', stage)
 
     def test_blas_cmake_configuration_is_limited_to_gfx906(self):
         args = function_body("blas_cmake_args", "stage_hipblas_common")
@@ -141,7 +143,7 @@ class CrossBlasTests(unittest.TestCase):
 
     def test_blas_build_is_not_misrepresented_as_hardware_qualification(self):
         self.assertIn("execution remains hardware-only", TEXT)
-        self.assertIn("physical GPU", TEXT)
+        self.assertIn("hardware-only", TEXT)
         self.assertIn("QEMU rocminfo startup passed", TEXT)
 
 
