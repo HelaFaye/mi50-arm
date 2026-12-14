@@ -183,3 +183,19 @@ MI50 hardware validation. Do not merge or use this branch as an image source
 until those gates have been completed. The user's existing local worktree,
 uncommitted MI50 patch, and build directories were not modified by the remote
 branch operations.
+
+
+## 2026-12-13 — hipBLAS cross-Fortran configure requirement
+
+Upstream ROCm 6.3.3 hipBLAS CMake declares `project(... LANGUAGES CXX
+Fortran)` even when `BUILD_WITH_SOLVER=OFF`. The cross-BLAS path now checks
+for an AArch64 GNU Fortran compiler (default
+`aarch64-linux-gnu-gfortran`; override with `FORTRAN_COMPILER`), verifies
+its target triple, writes a sysroot-aware compiler wrapper into the isolated
+build directory, and sets
+`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY` for BLAS CMake configure
+probes.
+
+This was added after source inspection of the pinned upstream hipBLAS
+`rocm-6.3.3` CMakeLists. It is not evidence that the Fortran compiler is
+available on the user's host or that the full BLAS build has succeeded.
