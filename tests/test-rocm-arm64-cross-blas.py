@@ -129,8 +129,8 @@ class CrossBlasTests(unittest.TestCase):
 
     def test_final_blas_gate_requires_aarch64_libraries_and_gfx906_kernel_inventory(self):
         stage = function_body("stage_blas_verify", "stage_verify")
-        self.assertIn("librocblas.so", stage)
-        self.assertIn("libhipblas.so", stage)
+        self.assertIn("for library in rocblas hipblas", stage)
+        self.assertIn('"$TARGET_ROCM/lib/lib${library}.so"', stage)
         self.assertIn("Machine:.*AArch64", stage)
         self.assertIn("lib/rocblas/library", stage)
         self.assertIn("gfx906", stage)
