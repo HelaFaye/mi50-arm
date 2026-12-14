@@ -151,3 +151,35 @@ kernel inventory, or Resolute dependency-closure report is established.
 Keep the branch experimental and separate from production until the real
 cross-build stages, library architecture/kernel checks, and Resolute ABI
 audit pass. See [ROCm build boundaries](docs/ROCM.md#deferred-rocblashipblas-cross-build-extension).
+
+
+
+## 2026-12-13 — port pinned rocBLAS/hipBLAS cross-build stages
+
+The stale `feat/cross-rocblas-hipblas` branch was not merged: it was 5 commits
+ahead and 41 behind the current production `main`. Its five stage additions
+were ported onto a separate branch created from MI50 `main` at
+`6ed2dbdbda47881e738deb297fdfb44a66a46d2f`:
+
+- Branch: `work/rocblas-hipblas-cross-validation`.
+- Initial implementation commit: `a0ff1850c2470055bf8903afaccd9b9b03045d8f`.
+- Regression test: `tests/test-rocm-arm64-cross-blas.py`.
+- CI: the new test is added to the existing ROCm ARM64 cross-build regression
+  step; the existing workflow is reused rather than duplicated.
+- Source pins: rocBLAS `8ebd6c11c40b7cd785c78d8d5a032e37dc913924`,
+  Tensile `aca95d1743c243dd0dd0c8b924608bc915ce1ae7`,
+  hipBLAS-common `c0815cfbff6aa29d2640a624db5175c36e00b046`,
+  hipBLAS `e75831fa5e92638c8473bd01aea65a3df181d041`, and msgpack-c
+  `8c602e8579c7e7d65d6f9c6703c9699db3fb0488`.
+
+The `blas_verify` stage now requires AArch64 `librocblas.so` and
+`libhipblas.so`, plus a gfx906-named Tensile library entry. The subsequent
+existing `verify` stage audits recursive ELF dependencies and Noble symbol
+version ceilings.
+
+**Not yet run:** the static suite and CI for this branch, the full cross-BLAS
+build, output ELF/ABI audit against the Resolute 26.04 rootfs, or physical
+MI50 hardware validation. Do not merge or use this branch as an image source
+until those gates have been completed. The user's existing local worktree,
+uncommitted MI50 patch, and build directories were not modified by the remote
+branch operations.
