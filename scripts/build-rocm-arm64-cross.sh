@@ -1425,13 +1425,18 @@ EOF_CPP
 }
 
 clone_rocm_repo() {
-  local repo=$1 dir="$SRC/$2" actual
+  local repo=$1 dir="$SRC/$2" expected_commit=${3:-} actual
   if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$TAG" "https://github.com/ROCm/$repo.git" "$dir"
   fi
-  actual=$(git -C "$dir" describe --tags --exact-match 2>/dev/null || true)
-  [ "$actual" = "$TAG" ] || die "$dir is at tag '$actual', expected '$TAG'; refusing to build an unpinned source tree"
+  if [ -n "$expected_commit" ]; then
+    actual=$(git -C "$dir" rev-parse HEAD) || die "Cannot resolve $repo source commit"
+    [ "$actual" = "$expected_commit" ] || die "$dir is at commit $actual, expected pinned commit $expected_commit"
+  else
+    actual=$(git -C "$dir" describe --tags --exact-match 2>/dev/null || true)
+    [ "$actual" = "$TAG" ] || die "$dir is at tag '$actual', expected '$TAG'; refusing to build an unpinned source tree"
+  fi
 }
 
 apply_patch_idempotent() {
@@ -2076,10 +2081,10 @@ verify_blas_repo_pin() {
 stage_blas_fetch() {
   log "Fetching pinned rocBLAS, Tensile, hipBLAS-common, hipBLAS ($TAG) and msgpack-c ($MSGPACK_TAG)"
   ensure_work_root_safe
-  clone_rocm_repo rocBLAS rocBLAS
-  clone_rocm_repo Tensile Tensile
-  clone_rocm_repo hipBLAS-common hipBLAS-common
-  clone_rocm_repo hipBLAS hipBLAS
+  clone_rocm_repo rocBLAS rocBLAS "$ROCBLAS_COMMIT"
+  clone_rocm_repo Tensile Tensile "$TENSILE_COMMIT"
+  clone_rocm_repo hipBLAS-common hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
+  clone_rocm_repo hipBLAS hipBLAS "$HIPBLAS_COMMIT"
   verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"
   verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
   verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
