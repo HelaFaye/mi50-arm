@@ -54,6 +54,15 @@ class CrossBlasTests(unittest.TestCase):
         fetch = function_body("stage_blas_fetch", "stage_msgpack")
         for name in ("rocBLAS", "Tensile", "hipBLAS-common", "hipBLAS", "msgpack-c"):
             self.assertIn(f"verify_blas_repo_pin {name}", fetch)
+        for repo, directory, commit in (
+            ("rocBLAS", "rocBLAS", "ROCBLAS_COMMIT"),
+            ("Tensile", "Tensile", "TENSILE_COMMIT"),
+            ("hipBLAS-common", "hipBLAS-common", "HIPBLAS_COMMON_COMMIT"),
+            ("hipBLAS", "hipBLAS", "HIPBLAS_COMMIT"),
+        ):
+            self.assertIn(f'clone_rocm_repo {repo} {directory} "${commit}"', fetch)
+        self.assertIn('local repo=$1 dir="$SRC/$2" expected_commit=${3:-} actual', TEXT)
+        self.assertIn('git -C "$dir" rev-parse HEAD', TEXT)
         self.assertIn('git clone --depth 1 --branch "$MSGPACK_TAG"', fetch)
         self.assertIn("status --porcelain --untracked-files=all", TEXT)
         self.assertIn("source checkout is dirty", TEXT)
