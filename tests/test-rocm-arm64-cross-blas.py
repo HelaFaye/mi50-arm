@@ -132,6 +132,13 @@ class CrossBlasTests(unittest.TestCase):
         self.assertIn("verify_blas_repo_pin rocBLAS", TEXT)
         self.assertIn("verify_blas_repo_pin Tensile", TEXT)
 
+    def test_rocblas_exposes_host_amdclang_tools_to_tensile(self):
+        stage = function_body("stage_rocblas", "stage_hipblas")
+        path_prefix = 'PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH"'
+        self.assertEqual(stage.count(path_prefix), 2)
+        self.assertIn("Tensile_COMPILER=amdclang++", stage)
+        self.assertIn('ln -sf "$HOST_LLVM/bin/$t" "$HOST_ROCM/bin/amd$t"', TEXT)
+
     def test_hipblas_build_uses_rocblas_and_disables_solver(self):
         stage = function_body("stage_hipblas", "stage_blas_verify")
         self.assertIn('"$TARGET_ROCM/lib/librocblas.so"', stage)
