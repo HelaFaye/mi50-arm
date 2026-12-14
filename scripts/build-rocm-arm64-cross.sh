@@ -1985,11 +1985,32 @@ else:
                 pass
 if not candidates:
     raise RuntimeError(f'no ELF files found under {scan}')
-seen = set(os.path.realpath(path) for path in candidates)
-allow_top = os.path.isfile(scan)
+
+host_candidates = []
+device_candidates = []
 for path in candidates:
+    header = readelf('-h', path)
+    if re.search(r'Machine:\\s*(?:AMD GPU|AMDGPU)\\b', header, re.IGNORECASE):
+        # Tensile/AMDGPU code objects are ELF files too, but are not host
+        # libraries and must not enter the AArch64 DT_NEEDED dependency walk.
+        device_candidates.append(path)
+    elif 'ELF64' in header and 'AArch64' in header:
+        host_candidates.append(path)
+    else:
+        machine = next((line.strip() for line in header.splitlines() if 'Machine:' in line), 'unknown machine')
+        raise RuntimeError(f'{path}: unexpected ELF object ({machine}); expected AArch64 host ELF or AMDGPU code object')
+
+if not host_candidates:
+    raise RuntimeError(f'no ELF64 AArch64 host objects found under {scan}')
+seen = set(os.path.realpath(path) for path in host_candidates)
+allow_top = os.path.isfile(scan)
+for path in host_candidates:
     check_one(path, seen, allow_entry=allow_top)
-print(f'ELF verification passed: {len(candidates)} installed ELF object(s); {len(seen)} total ELF objects including recursively resolved dependencies')
+print(
+    f'ELF verification passed: {len(host_candidates)} AArch64 host ELF object(s), '
+    f'{len(device_candidates)} AMDGPU device code object(s); '
+    f'{len(seen)} host ELF objects including recursively resolved dependencies'
+)
 PY
 }
 
@@ -2230,7 +2251,58 @@ stage_blas_verify() {
   [ -d "$tensile_dir" ] || die "Missing rocBLAS Tensile library directory: $tensile_dir"
   gfx906_entry=$(find "$tensile_dir" -type f -iname '*gfx906*' -print -quit)
   [ -n "$gfx906_entry" ] || die "No gfx906 Tensile library entry found under $tensile_dir"
-  log "Verified gfx906 Tensile entry: $gfx906_entry"
+
+  python3 - "$tensile_dir" <<'PY_TENSILE'
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+root = Path(sys.argv[1])
+device_objects = []
+gfx906_objects = []
+
+for path in root.rglob("*"):
+    if not path.is_file() or path.is_symlink():
+        continue
+    try:
+        with path.open("rb") as stream:
+            if stream.read(4) != b"\\x7fELF":
+                continue
+        header = subprocess.check_output(
+            ["readelf", "-h", str(path)], text=True, stderr=subprocess.STDOUT
+        )
+        if not re.search(r"Machine:\\s*(?:AMD GPU|AMDGPU)\\b", header, re.IGNORECASE):
+            continue
+        device_objects.append(path)
+        notes = subprocess.check_output(
+            ["readelf", "-n", str(path)], text=True, stderr=subprocess.STDOUT
+        )
+        if (
+            "gfx906" in str(path).lower()
+            or "gfx906" in notes.lower()
+            or re.search(r"AMD:AMDGPU:9:0:[67]\\b", notes)
+        ):
+            gfx906_objects.append(path)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"Could not inspect Tensile object {path}: {error}")
+
+if not device_objects:
+    raise SystemExit(f"No AMDGPU ELF code objects found under {root}")
+if not gfx906_objects:
+    raise SystemExit(
+        "Tensile has a gfx906 manifest entry but no AMDGPU code object "
+        "identifies gfx906 by filename or ISA note"
+    )
+
+print(
+    f"Verified {len(device_objects)} AMDGPU ELF code object(s); "
+    f"{len(gfx906_objects)} identify gfx906"
+)
+for path in gfx906_objects[:5]:
+    print(f"[mi50-cross] gfx906 code object: {path}")
+PY_TENSILE
+  log "Verified gfx906 Tensile manifest: $gfx906_entry"
 }
 
 stage_verify() {
