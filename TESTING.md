@@ -185,6 +185,15 @@ uncommitted MI50 patch, and build directories were not modified by the remote
 branch operations.
 
 
+
+The final prefix audit classifies ELF64 AArch64 host objects separately from
+AMDGPU code objects. The latter are excluded from the host `DT_NEEDED` walk;
+the BLAS gate separately requires a gfx906 Tensile manifest and at least one
+AMDGPU ELF code object identified by its filename or ISA note. LLVM's AMDGPU
+ISA note mapping identifies `AMD:AMDGPU:9:0:6` and `9:0:7` as gfx906
+variants. This prevents valid GPU kernels from being mistaken for
+non-AArch64 host libraries while retaining strict host-library ABI checks.
+
 ## 2026-12-13 — hipBLAS cross-Fortran configure requirement
 
 Upstream ROCm 6.3.3 hipBLAS CMake declares `project(... LANGUAGES CXX
