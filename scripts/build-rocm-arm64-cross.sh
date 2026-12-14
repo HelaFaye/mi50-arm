@@ -2128,9 +2128,14 @@ prepare_blas_toolchain() {
   [ -f "$TARGET_ROCM/lib/cmake/hip/hip-config.cmake" ] || die "Run hip stage first"
   [ -d "$TARGET_ROCM/amdgcn/bitcode" ] || die "Missing gfx906 device bitcode: $TARGET_ROCM/amdgcn/bitcode"
   local gcc_dir="$SYSROOT/usr/lib/gcc/aarch64-linux-gnu/13" wrap_dir="$BLD/blas-cross-bin"
-  local overlay="$BLD/blas-hip-glibc-include" fortran_path fortran_wrap tool
+  local overlay="$BLD/blas-hip-glibc-include" fortran_path fortran_target fortran_wrap tool
   [ -d "$gcc_dir" ] || die "Missing target GCC runtime directory: $gcc_dir"
   fortran_path=$(command -v "$FORTRAN_COMPILER") || die "Missing AArch64 Fortran cross-compiler: $FORTRAN_COMPILER"
+  fortran_target=$("$fortran_path" -dumpmachine) || die "Could not identify target for $FORTRAN_COMPILER"
+  case "$fortran_target" in
+    aarch64*) ;;
+    *) die "Fortran compiler targets '$fortran_target', expected AArch64" ;;
+  esac
   prepare_hip_glibc_compat_overlay "$overlay"
   mkdir -p "$wrap_dir"
   for tool in clang clang++; do
