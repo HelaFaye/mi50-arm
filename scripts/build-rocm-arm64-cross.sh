@@ -2176,8 +2176,9 @@ stage_hipblas() {
   [ -d "$SRC/hipBLAS/.git" ] || die "Run blas_fetch stage first"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
   # hipBLAS 6.3.3 always enables Fortran on Linux for its standalone
-  # hipblas_fortran module library. Nothing in libhipblas.so links it and the
-  # clients are off, so compile-only compiler checks are sufficient.
+  # hipblas_fortran module library. Nothing in libhipblas.so links it, the
+  # clients are off and it is not an install target (only the .f90 source is
+  # installed), so use compile-only compiler checks and build just hipblas.
   local fortran
   fortran=$(command -v aarch64-linux-gnu-gfortran) \
     || die "hipBLAS needs aarch64-linux-gnu-gfortran (Ubuntu: gfortran-aarch64-linux-gnu)"
@@ -2188,7 +2189,7 @@ stage_hipblas() {
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DBUILD_WITH_SOLVER=OFF \
     -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF
-  cmake --build "$BLD/hipBLAS" --parallel "$JOBS"
+  cmake --build "$BLD/hipBLAS" --parallel "$JOBS" --target hipblas
   cmake --install "$BLD/hipBLAS"
   [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
   readelf -h "$TARGET_ROCM/lib/libhipblas.so" | grep -q 'Machine:.*AArch64' || die "libhipblas.so is not AArch64"
