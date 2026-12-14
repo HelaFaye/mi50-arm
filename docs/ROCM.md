@@ -133,6 +133,14 @@ its resolved commit. The cross-toolchain keeps host-runnable LLVM/Tensile
 tools separate from the AArch64 sysroot and target ROCm prefix, and limits
 generated device kernels to `gfx906`.
 
+The ROCm 6.3.3 hipBLAS CMake project enables the Fortran language even when
+`BUILD_WITH_SOLVER=OFF`. The cross-build therefore requires an
+AArch64-targeting GNU Fortran compiler (default:
+`aarch64-linux-gnu-gfortran`, configurable with `FORTRAN_COMPILER`). The
+script checks its target triple, wraps it with the Noble sysroot, and sets
+`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY` for BLAS CMake
+configuration so cross-compiler probes do not try to link host executables.
+
 The default build sequence now includes `blas_fetch`, `msgpack`,
 `hipblas_common`, `rocblas`, `hipblas`, and `blas_verify`. The BLAS
 verification stage requires both `librocblas.so` and `libhipblas.so` to be
