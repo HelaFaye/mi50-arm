@@ -152,12 +152,15 @@ binaries. The subsequent `verify` stage checks the full installed target
 prefix, recursive `DT_NEEDED` dependency closure, build-host path leakage,
 and Noble `GLIBC`/`GLIBCXX`/`CXXABI` symbol-version ceilings.
 
-The new static regression suite
+The regression suite
 [`tests/test-rocm-arm64-cross-blas.py`](../tests/test-rocm-arm64-cross-blas.py)
 is wired into the existing `.github/workflows/ci.yml` cross-build regression
 step. It tests source pins, stage ordering and dispatch, the host/target
-toolchain split, gfx906 CMake options, and the artifact verification gates.
-Static tests and generic CI do not execute rocBLAS, Tensile or hipBLAS.
+toolchain split, AArch64 Fortran setup, gfx906 CMake options, and the artifact
+verification gates. CI also executes the actual `blas_fetch` and `msgpack`
+stages on a clean hosted x86-64 runner, verifying the upstream source pins and
+installing the header-only msgpack dependency. This does not execute the
+large rocBLAS/Tensile or hipBLAS cross-build.
 
 **Build qualification remains outstanding.** No actual cross-BLAS build,
 AArch64 rocBLAS/hipBLAS library pair, gfx906 Tensile inventory, or final
