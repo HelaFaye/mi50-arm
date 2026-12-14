@@ -144,10 +144,13 @@ configuration so cross-compiler probes do not try to link host executables.
 The default build sequence now includes `blas_fetch`, `msgpack`,
 `hipblas_common`, `rocblas`, `hipblas`, and `blas_verify`. The BLAS
 verification stage requires both `librocblas.so` and `libhipblas.so` to be
-AArch64 and requires a gfx906-named Tensile library entry. The subsequent
-`verify` stage checks the full installed target prefix, recursive
-`DT_NEEDED` dependency closure, build-host path leakage, and Noble
-`GLIBC`/`GLIBCXX`/`CXXABI` symbol-version ceilings.
+AArch64, requires a gfx906-named Tensile library entry, and inspects the
+Tensile directory for AMDGPU ELF code objects whose ISA note or name identifies
+gfx906. The general ELF audit distinguishes AMDGPU code objects from AArch64
+host libraries rather than incorrectly applying host ABI checks to GPU
+binaries. The subsequent `verify` stage checks the full installed target
+prefix, recursive `DT_NEEDED` dependency closure, build-host path leakage,
+and Noble `GLIBC`/`GLIBCXX`/`CXXABI` symbol-version ceilings.
 
 The new static regression suite
 [`tests/test-rocm-arm64-cross-blas.py`](../tests/test-rocm-arm64-cross-blas.py)
