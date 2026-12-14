@@ -2044,9 +2044,12 @@ BLAS_TOOLCHAIN="$TOOLCHAIN_DIR/aarch64-noble-hip-toolchain.cmake"
 MSGPACK_PREFIX="$TOOLCHAIN_DIR/msgpack-cxx"
 
 verify_blas_repo_pin() {
-  local name=$1 expected=$2 actual
+  local name=$1 expected=$2 actual status
+  [ -d "$SRC/$name/.git" ] || die "Missing pinned source checkout: $SRC/$name"
   actual=$(git -C "$SRC/$name" rev-parse HEAD) || die "Cannot resolve $name source commit"
   [ "$actual" = "$expected" ] || die "$name source is $actual, expected pinned commit $expected"
+  status=$(git -C "$SRC/$name" status --porcelain --untracked-files=all) || die "Cannot inspect $name source status"
+  [ -z "$status" ] || die "$name source checkout is dirty; refusing to build from an unpinned working tree"
 }
 
 stage_blas_fetch() {
@@ -2069,8 +2072,7 @@ stage_blas_fetch() {
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$MSGPACK_TAG" https://github.com/msgpack/msgpack-c.git "$dir"
   fi
-  actual=$(git -C "$dir" rev-parse HEAD)
-  [ "$actual" = "$MSGPACK_COMMIT" ] || die "$dir is at $actual, expected $MSGPACK_TAG ($MSGPACK_COMMIT)"
+  verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"
 }
 
 stage_msgpack() {
