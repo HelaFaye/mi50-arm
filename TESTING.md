@@ -194,6 +194,13 @@ ISA note mapping identifies `AMD:AMDGPU:9:0:6` and `9:0:7` as gfx906
 variants. This prevents valid GPU kernels from being mistaken for
 non-AArch64 host libraries while retaining strict host-library ABI checks.
 
+
+The standard CI also executes the real pinned BLAS `blas_fetch` and
+`msgpack` stages on a clean hosted x86-64 runner. This verifies all five
+source checkouts and installs the header-only msgpack dependency without
+requiring the target sysroot or GPU. It does **not** run the rocBLAS/Tensile
+or hipBLAS cross-build; those still require the persistent external builder.
+
 ## 2026-12-13 — hipBLAS cross-Fortran configure requirement
 
 Upstream ROCm 6.3.3 hipBLAS CMake declares `project(... LANGUAGES CXX
