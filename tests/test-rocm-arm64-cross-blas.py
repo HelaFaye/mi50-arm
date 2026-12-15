@@ -78,6 +78,9 @@ checks = {
     "hipBLAS install is checked for AArch64": (
         """grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/libhipblas.so")""" in HIPBLAS
     ),
+    "preflight fails early when the hipblas stage's cross gfortran is missing": (
+        "command -v aarch64-linux-gnu-gfortran" in function_body("stage_preflight")
+    ),
     "hipBLAS refuses to start before rocBLAS is installed": '[ -e "$TARGET_ROCM/lib/librocblas.so" ] || die' in HIPBLAS,
     "rocm mode requires both AArch64 BLAS libraries and gfx906 kernels": (
         "for rel in lib/librocblas.so lib/libhipblas.so; do" in CI_BUILD

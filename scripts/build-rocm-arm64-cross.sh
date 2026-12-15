@@ -372,6 +372,9 @@ stage_preflight() {
       ;;
     *) die "CROSS_COMPILER must be clang or gcc" ;;
   esac
+  # The hipblas stage runs hours after preflight; fail now if its Fortran compiler is absent.
+  command -v aarch64-linux-gnu-gfortran >/dev/null 2>&1 \
+    || die "Missing aarch64-linux-gnu-gfortran (needed by the hipblas stage; Ubuntu: gfortran-aarch64-linux-gnu)"
 
   if [ ! -f "$SYSROOT/.mi50-sysroot-complete" ]; then
     if [ -n "$SYSROOT_SOURCE_IMG" ]; then
