@@ -142,6 +142,27 @@ uncommitted fixes, add focused stage/pin/ELF regression tests, and rerun the
 native cross-build sequence. Generic CI, HSACO generation for the small HIP
 smoke, or QEMU startup alone is not proof of rocBLAS/hipBLAS completion.
 
+### Port and partial evidence — 2026-12-15
+
+The branch was ported by merging current `main` plus the SC2337 pipefail fix
+([PR #12](https://github.com/HelaFaye/mi50-arm/pull/12)) without conflicts; the
+production build path is unchanged apart from the five appended stages and the
+post-`rocm` library checks. `tests/test-rocm-arm64-cross-blas.py` (CI, with the
+other cross-build suites) now pins the stage order, ROCm-tag and Tensile/msgpack
+pins, gfx906-only Tensile configuration, the hipBLAS target-only build and the
+AArch64/gfx906 install checks. hipBLAS's top-level CMake always enables
+Fortran, so the `hipblas` stage requires `aarch64-linux-gnu-gfortran` (Ubuntu:
+`gfortran-aarch64-linux-gnu`); only the installed `hipblas` target is built.
+
+Partial, non-qualifying observations from an earlier maintainer-host run
+(2026-12-09, x86-64 Arch, build tree since deleted): the `rocblas` stage completed
+and installed an AArch64 `librocblas.so` with 156 gfx906 files (129 MB) under
+`lib/rocblas/library`; the `hipblas` stage configured and compiled, but linking
+the uninstalled `hipblas_fortran` module failed before the target-only fix.
+Those logs were not retained. The promotion conditions above still apply: a
+clean pinned run of all five stages through `verify`, both libraries AArch64,
+gfx906 kernels present, and the Resolute dependency-closure/symbol-version audit.
+
 ## llama.cpp tips for the MI50
 
 - Fully offload with `-ngl 99`. Partial offload over Gen3 x4 is slow.

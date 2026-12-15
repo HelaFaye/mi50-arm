@@ -356,7 +356,7 @@ if [ "$MODE" = rocm ]; then
   for rel in lib/librocblas.so lib/libhipblas.so; do
     path="$WORK_ROOT/target-rocm/$rel"
     [ -e "$path" ] || fail "Cross-build did not produce library: $path"
-    readelf -h "$path" | grep -q 'Machine:.*AArch64' || fail "Cross-build library is not AArch64: $path"
+    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || fail "Cross-build library is not AArch64: $path"
   done
   if ! compgen -G "$WORK_ROOT/target-rocm/lib/rocblas/library/*gfx906*" >/dev/null; then
     fail "Cross-build rocBLAS has no gfx906 Tensile kernels"

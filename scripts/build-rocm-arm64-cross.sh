@@ -1423,7 +1423,7 @@ clone_rocm_repo() {
   # Several tags can name one commit (rocBLAS's rocm-6.3.0 and rocm-6.3.3 do),
   # and describe reports only one of them; require TAG among HEAD's tags.
   actual=$(git -C "$dir" tag --points-at HEAD 2>/dev/null | tr '\n' ' ')
-  git -C "$dir" tag --points-at HEAD 2>/dev/null | grep -Fxq "$TAG" \
+  grep -Fxq "$TAG" < <(git -C "$dir" tag --points-at HEAD 2>/dev/null) \
     || die "$dir is at tag(s) '${actual% }', expected '$TAG'; refusing to build an unpinned source tree"
 }
 
@@ -2166,8 +2166,8 @@ stage_rocblas() {
   PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
   cmake --install "$BLD/rocBLAS"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "rocBLAS did not install librocblas.so"
-  readelf -h "$TARGET_ROCM/lib/librocblas.so" | grep -q 'Machine:.*AArch64' || die "librocblas.so is not AArch64"
-  find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit | grep -q . \
+  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/librocblas.so") || die "librocblas.so is not AArch64"
+  grep -q . < <(find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit) \
     || die "rocBLAS installed no gfx906 Tensile kernels under $TARGET_ROCM/lib/rocblas/library"
 }
 
@@ -2192,7 +2192,7 @@ stage_hipblas() {
   cmake --build "$BLD/hipBLAS" --parallel "$JOBS" --target hipblas
   cmake --install "$BLD/hipBLAS"
   [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
-  readelf -h "$TARGET_ROCM/lib/libhipblas.so" | grep -q 'Machine:.*AArch64' || die "libhipblas.so is not AArch64"
+  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/libhipblas.so") || die "libhipblas.so is not AArch64"
 }
 
 stage_verify() {
