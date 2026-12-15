@@ -355,7 +355,7 @@ stage_preflight() {
   command -v clang >/dev/null 2>&1 || die "Host clang is required for AMDGPU shader assembly"
   command -v llvm-objcopy >/dev/null 2>&1 || die "Host llvm-objcopy is required for shader extraction"
   command -v llvm-strip >/dev/null 2>&1 || die "Host llvm-strip is required for cross-built Release stripping"
-  clang --print-targets 2>/dev/null | grep -qi amdgpu || die "Host clang has no AMDGPU backend"
+  grep -qi amdgpu < <(clang --print-targets 2>/dev/null) || die "Host clang has no AMDGPU backend"
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || die "Host clang cannot assemble gfx906 AMDGPU input"
 
@@ -1720,7 +1720,7 @@ EOF_HOST_HIPCC_PROBE
   cmake --build "$host_hipcc_build" --parallel "$JOBS"
   cmake --install "$host_hipcc_build"
   [ -x "$HOST_ROCM/bin/hipcc" ] || die "Host-native HIPCC driver was not installed"
-  readelf -h "$HOST_ROCM/bin/hipcc" | grep -q 'Machine:.*X86-64' \
+  grep -q 'Machine:.*X86-64' < <(readelf -h "$HOST_ROCM/bin/hipcc") \
     || die "Host HIPCC driver is not an x86_64 executable: $HOST_ROCM/bin/hipcc"
 }
 
@@ -1870,11 +1870,11 @@ EOF_CMAKE
 
   local hiprtc_obj="$BLD/clr/hipamd/src/hiprtc/hip_rtc_gen/hipRTC_header.o"
   [ -f "$hiprtc_obj" ] || die "Missing generated HIPRTC object: $hiprtc_obj"
-  readelf -h "$hiprtc_obj" | grep -q "AArch64" || die "HIPRTC object is not AArch64: $hiprtc_obj"
+  grep -q "AArch64" < <(readelf -h "$hiprtc_obj") || die "HIPRTC object is not AArch64: $hiprtc_obj"
   [ -s "$BLD/clr/hipamd/new_header.h.i" ] || die "HIP profiling API preprocessed header was not generated"
   prof_commands=$(ninja -C "$BLD/clr" -t commands gen-prof-api-str-header)
-  printf "%s\n" "$prof_commands" | grep -Fq -- "--target=aarch64-linux-gnu" || die "Profiling-header preprocessing command lacks the AArch64 target flag"
-  printf "%s\n" "$prof_commands" | grep -Fq -- "--sysroot=$SYSROOT" || die "Profiling-header preprocessing command lacks the Noble sysroot flag"
+  grep -Fq -- "--target=aarch64-linux-gnu" <<<"$prof_commands" || die "Profiling-header preprocessing command lacks the AArch64 target flag"
+  grep -Fq -- "--sysroot=$SYSROOT" <<<"$prof_commands" || die "Profiling-header preprocessing command lacks the Noble sysroot flag"
 
   PATH="$HOST_VENV/bin:$PATH" cmake --install "$BLD/clr"
 }
@@ -2228,9 +2228,9 @@ stage_verify() {
   HIPCC_LINK_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -fuse-ld=lld -Wl,-rpath,/opt/rocm/lib -Wl,-rpath-link,$rpath_link" \
     "$HOST_ROCM/bin/hipcc" --offload-arch=gfx906 \
       "$REPO_ROOT/tests/hip-smoke.hip" -o "$smoke_bin"
-  readelf -h "$smoke_bin" | grep -q 'Machine:.*AArch64' \
+  grep -q 'Machine:.*AArch64' < <(readelf -h "$smoke_bin") \
     || die "HIP smoke executable is not AArch64: $smoke_bin"
-  readelf -d "$smoke_bin" | grep -q 'libamdhip64\.so' \
+  grep -q 'libamdhip64\.so' < <(readelf -d "$smoke_bin") \
     || die "HIP smoke executable is not linked against libamdhip64.so"
   check_elf_tree "$smoke_bin"
 
@@ -2247,22 +2247,22 @@ stage_verify() {
   rc=$?
   set -e
   printf '%s\n' "$output"
-  if printf '%s\n' "$output" | grep -qiE 'error while loading shared libraries|cannot open shared object file|version .*(GLIBC|GLIBCXX)_'; then
+  if grep -qiE 'error while loading shared libraries|cannot open shared object file|version .*(GLIBC|GLIBCXX)_' <<<"$output"; then
     die "QEMU reported a target dynamic-loader or symbol-version failure"
   fi
   [ "$rc" -lt 128 ] || die "QEMU rocminfo crashed (exit $rc)"
-  if [ "$rc" -eq 0 ] && printf '%s\n' "$output" | grep -q 'HSA Agents'; then
+  if [ "$rc" -eq 0 ] && grep -q 'HSA Agents' <<<"$output"; then
     log "QEMU rocminfo startup passed (HSA Agents reported)"
-  elif [ "$rc" -eq 1 ] && printf '%s\n' "$output" | grep -qE 'Unable to open /dev/kfd read-write:|ROCk module is NOT loaded'; then
+  elif [ "$rc" -eq 1 ] && grep -qE 'Unable to open /dev/kfd read-write:|ROCk module is NOT loaded' <<<"$output"; then
     log "QEMU rocminfo startup passed; expected no-KFD diagnostic received"
   elif [ "$rc" -eq 8 ] \
     && [ -r /dev/kfd ] && [ -w /dev/kfd ] && [ -e /sys/module/amdgpu/initstate ] \
-    && printf '%s\n' "$output" | grep -q 'ROCk module is loaded' \
-    && printf '%s\n' "$output" | grep -q 'HSA_STATUS_ERROR_OUT_OF_RESOURCES'; then
+    && grep -q 'ROCk module is loaded' <<<"$output" \
+    && grep -q 'HSA_STATUS_ERROR_OUT_OF_RESOURCES' <<<"$output"; then
     local strace_out
     strace_out=$(env -u LD_PRELOAD QEMU_LD_PREFIX="$SYSROOT" LD_LIBRARY_PATH="$ldpath" "$qemu" -strace "$TARGET_ROCM/bin/rocminfo" 2>&1 || true)
-    if printf '%s\n' "$strace_out" | grep -qE 'openat\(.*"/dev/kfd",.*\) = [0-9]+' \
-      && printf '%s\n' "$strace_out" | grep -qE 'ioctl\([0-9]+,\s*(0x80084b01|AMDKFD_IOC_GET_VERSION),.*\) = -1 errno=25\b'; then
+    if grep -qE 'openat\(.*"/dev/kfd",.*\) = [0-9]+' <<<"$strace_out" \
+      && grep -qE 'ioctl\([0-9]+,\s*(0x80084b01|AMDKFD_IOC_GET_VERSION),.*\) = -1 errno=25\b' <<<"$strace_out"; then
       log "QEMU rocminfo startup passed (reached HSA/libhsakmt KFD init; AMDKFD_IOC_GET_VERSION ioctl 0x80084b01 is unemulated by qemu-user: ENOTTY)"
     else
       die "QEMU rocminfo failed with HSA_STATUS_ERROR_OUT_OF_RESOURCES without matching unemulated KFD ioctl ENOTTY"

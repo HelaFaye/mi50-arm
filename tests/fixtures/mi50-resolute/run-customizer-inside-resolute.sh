@@ -54,7 +54,7 @@ grep -Fq -- '--root=/ enable mi50-power-cap.service mi50-device-access.timer' \
 
 for package in libdrm2 libdrm-amdgpu1 libelf1t64 libnuma1 libzstd1 zlib1g; do
   # shellcheck disable=SC2016 # dpkg-query needs its own format variable expansion.
-  dpkg-query -W -f='${db:Status-Status}' "$package" | grep -qx installed
+  [ "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed ]
 done
 
 # A payload containing anything outside opt/rocm must be rejected before use.

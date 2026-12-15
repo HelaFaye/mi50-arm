@@ -204,15 +204,63 @@ for n in "$R"/sys/class/kfd/kfd/topology/nodes/*; do
   [ -n "$v" ] && [ "$v" != 0 ] && echo "  KFD node $(basename "$n"): gfx_target_version=$v (90006 = gfx906)"
 done
 
+rocminfo_has_gfx906_gpu() {
+  printf '%s\n' "$1" | awk '
+    /^[[:space:]]*Agent[[:space:]]+[0-9]+[[:space:]]*$/ {
+      if (active && agent_name == "gfx906" && agent_type == "gpu") found = 1
+      active = 1
+      agent_name = ""
+      agent_type = ""
+      next
+    }
+    active && /^[[:space:]]*Name:/ {
+      value = $0
+      sub(/^[[:space:]]*Name:[[:space:]]*/, "", value)
+      agent_name = tolower(value)
+      next
+    }
+    active && /^[[:space:]]*Device Type:/ {
+      value = $0
+      sub(/^[[:space:]]*Device Type:[[:space:]]*/, "", value)
+      agent_type = tolower(value)
+    }
+    END {
+      if (active && agent_name == "gfx906" && agent_type == "gpu") found = 1
+      exit !found
+    }
+  '
+}
+
 hdr "User-space tools (optional)"
 if command -v vulkaninfo >/dev/null; then
   vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverName' | sed 's/^/  /'
 else
   echo "  vulkaninfo not installed (apt install vulkan-tools mesa-vulkan-drivers)"
 fi
+ROCMINFO_FOUND=0
 for t in "$R/opt/rocm/bin/rocminfo" rocminfo; do
-  if command -v "$t" >/dev/null; then "$t" 2>&1 | grep -E 'Name:.*gfx|Marketing' | head -n 4 | sed 's/^/  /'; break; fi
+  if command -v "$t" >/dev/null 2>&1; then
+    ROCMINFO_FOUND=1
+    echo "  command: $t"
+    ROCMINFO_OUTPUT=$(unset HSA_OVERRIDE_GFX_VERSION; HSA_USERPTR_FOR_PAGED_MEM=0 "$t" 2>&1)
+    ROCMINFO_STATUS=$?
+    echo "  exit status: $ROCMINFO_STATUS"
+    if [ "$ROCMINFO_STATUS" -ne 0 ]; then
+      fail "rocminfo exited with status $ROCMINFO_STATUS"
+      [ -n "$ROCMINFO_OUTPUT" ] && printf '%s\n' "$ROCMINFO_OUTPUT" | sed 's/^/    /'
+    elif rocminfo_has_gfx906_gpu "$ROCMINFO_OUTPUT"; then
+      pass "rocminfo reports an MI50-compatible gfx906 GPU agent"
+      printf '%s\n' "$ROCMINFO_OUTPUT" | grep -iE 'Name:.*gfx906|Marketing Name|Device Type:[[:space:]]*GPU' | sed 's/^/    /'
+    else
+      fail "rocminfo exited successfully but did not report a gfx906 GPU agent"
+      [ -n "$ROCMINFO_OUTPUT" ] && printf '%s\n' "$ROCMINFO_OUTPUT" | sed 's/^/    /'
+    fi
+    break
+  fi
 done
+if [ "$ROCMINFO_FOUND" -eq 0 ]; then
+  echo "  rocminfo not found (install the ROCm userspace stack to verify HIP discovery)"
+fi
 if [ "$COH" = no ] && [ "${HSA_USERPTR_FOR_PAGED_MEM:-1}" != 0 ]; then
   warn "non-coherent host: export HSA_USERPTR_FOR_PAGED_MEM=0 before running ROCm (scripts/rocm-env.sh)"
 fi

@@ -4,6 +4,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "scripts/build-rocm-arm64-cross.sh").read_text()
+HSA_SHIM = (ROOT / "experiments/gfx906/hsa_drm_shim.cpp").read_text()
+GFX_DISPATCH = (ROOT / "experiments/gfx906/dispatch_gfx906.cpp").read_text()
+THEROCK_BUILD = (ROOT / "scripts/build-therock-arm64-gfx906.sh").read_text()
 PATCH = (ROOT / "patches/0001-rocminfo-cross-system-processor.patch").read_text()
 ROCR_PATCH = (ROOT / "patches/0002-rocr-runtime-aarch64-intrinsics.patch").read_text()
 DEVICELIBS_PATCH = (ROOT / "patches/0003-device-libs-cmake4-cmp0053.patch").read_text()
@@ -226,6 +229,46 @@ checks = {
         and "Unexpected QEMU result" in SCRIPT
     ),
 }
+
+
+checks.update({
+    "experimental HSA status values match the pinned ROCR 6.3.3 public ABI": all(
+        token in HSA_SHIM
+        for token in (
+            "HSA_STATUS_ERROR_OUT_OF_RESOURCES       = 0x1008",
+            "HSA_STATUS_ERROR_NOT_INITIALIZED        = 0x100B",
+            "HSA_STATUS_ERROR_INVALID_ISA            = 0x100F",
+            "HSA_STATUS_ERROR_INVALID_SYMBOL_NAME    = 0x1013",
+            "static_assert(HSA_STATUS_ERROR_OUT_OF_RESOURCES == 0x1008)",
+            "static_assert(HSA_STATUS_ERROR_INVALID_SYMBOL_NAME == 0x1013)",
+        )
+    ),
+    "experimental HSA queue and AQL packet layouts are fixed-width and asserted": all(
+        token in HSA_SHIM
+        for token in (
+            "typedef uint32_t hsa_queue_type32_t;",
+            "HSA_QUEUE_TYPE_COOPERATIVE  = 2",
+            "static_assert(sizeof(hsa_queue_type32_t) == 4);",
+            "static_assert(sizeof(hsa_queue_t) == 40);",
+            "static_assert(sizeof(hsa_kernel_dispatch_packet_t) == 64);",
+            "static_assert(sizeof(hsa_barrier_packet_t) == 64);",
+        )
+    ),
+    "experimental gfx906 kernel descriptor size and offsets are statically asserted": all(
+        token in GFX_DISPATCH
+        for token in (
+            "static_assert(sizeof(amd_kernel_descriptor_t) == 64);",
+            "static_assert(offsetof(amd_kernel_descriptor_t, kernarg_size) == 8);",
+            "static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_entry_byte_offset) == 16);",
+            "static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_properties) == 56);",
+        )
+    ),
+    "TheRock builder refuses dirty or untracked source and never force-checks out": (
+        'git -C "$SOURCE" status --porcelain --untracked-files=all' in THEROCK_BUILD
+        and 'git -C "$SOURCE" checkout --detach FETCH_HEAD' in THEROCK_BUILD
+        and "checkout --detach --force" not in THEROCK_BUILD
+    ),
+})
 
 failed = []
 for label, passed in checks.items():

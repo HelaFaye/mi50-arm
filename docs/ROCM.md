@@ -32,15 +32,24 @@ AMD's packages (each one was found by running the build):
 
 ## Why 6.3.3
 
-AMD's support matrix dropped gfx906 after 6.3, which is why the repo pins it,
-but the *code* has not gone away: rocBLAS carries the same 130 gfx906 Tensile
-logic files at `rocm-6.3.3`, `rocm-6.4.0` and `rocm-7.0.0`, and AMD's TheRock
-build system still defines a `gfx906` target family (without hipBLASLt,
-hipSPARSELt, Composable Kernel, rocWMMA and hipTensor). Debian sid's arm64
-`librocblas4` 6.4.4 ships 140 gfx906 kernel files. So newer versions are an
-option (`ROCM_VER=6.4.x`), just an untested one here. Current llama.cpp needs
-ROCm 6.1 or newer. See [PYTORCH-ARM64.md](PYTORCH-ARM64.md) for prebuilt
-arm64 ROCm packages.
+ROCm 6.3.3 is retained as the project's legacy source-build baseline, not as a
+claim that the MI50 remains fully supported. AMD's ROCm 6.3.2 Linux system
+requirements mark Instinct MI50 / GCN 5.1 / gfx906 as **deprecated**; the ROCm
+6.3.3 release notes say its operating-system and hardware support are unchanged
+from 6.3.2. AMD's ROCm 6.4.0 Linux requirements then mark MI50 / gfx906 as
+**not officially supported**. See the versioned
+[6.3.2 system requirements](https://rocm.docs.amd.com/projects/install-on-linux/en/docs-6.3.2/reference/system-requirements.html),
+[6.3.3 release notes](https://rocm.docs.amd.com/en/docs-6.3.3/about/release-notes.html),
+and [6.4.0 system requirements](https://rocm.docs.amd.com/projects/install-on-linux/en/docs-6.4.0/reference/system-requirements.html).
+
+The 6.3.3 Linux installation guide includes the MI50/gfx906 row, but its GPU
+entry must be read together with the deprecation state inherited from 6.3.2.
+This is not a full-support claim. Nor does GPU-level support qualify the
+Orange Pi 5 Plus / RK3588 ARM64 host, Armbian kernel, PCIe topology, or our
+non-coherent GTT workaround; those are outside AMD's validated host platform
+matrix. Each required component must still be checked for actual gfx906 kernels
+and runtime behavior. In particular, do not infer that every rocBLAS/Tensile or
+optional library build contains every gfx906 kernel.
 
 ## Resources
 
@@ -88,12 +97,50 @@ Details are in [KERNEL.md](KERNEL.md#rocm-needs-one-more-setting).
 | Symptom | Try |
 | --- | --- |
 | `ROCk module is NOT loaded, possibly no GPU devices` (rocminfo) or `no ROCm-capable device is detected` (HIP) | `/dev/kfd` is missing (`CONFIG_HSA_AMD`), or your user isn't in the `render` and `video` groups |
+| `rocminfo` exits but does not show the MI50 | Run `sudo ./scripts/check-mi50.sh`: it reports the command exit status and retains error output. `lspci` confirms PCI enumeration only; verify amdgpu binding, `/dev/kfd`, render nodes, KFD topology and kernel logs separately |
 | `hipcc`: `/opt/rocm/lib/llvm/bin/clang++: not found` | Rerun the `llvm` stage, which creates the `lib/llvm` link |
 | `hip-smoke` prints `FAIL: h[...]` or hangs | Check that `HSA_USERPTR_FOR_PAGED_MEM=0` is set and that the kernel patch is applied, then try `HSA_DISABLE_CACHE=1` and `HSA_ENABLE_SDMA=0` |
 | rocBLAS: `Cannot read TensileLibrary.dat ... for GPU arch : gfx906` | rocBLAS was built without gfx906. Rerun the `rocblas` stage |
 | Tensile: `No assembler available` | Rerun the `llvm` stage, which creates the `amdclang++` link |
 | Tensile stage runs out of memory | Lower `JOBS` (it's passed as `Tensile_CPU_THREADS`) |
 | `Memory access fault by GPU` | Run with `AMD_LOG_LEVEL=3` and capture `dmesg`. This is usually coherency or the BAR, not ROCm |
+
+When diagnosing discovery, do not pipe `rocminfo` directly into `grep`: that can discard its error text and hide the program's exit status. The read-only `scripts/check-mi50.sh` probe now runs it with `HSA_USERPTR_FOR_PAGED_MEM=0`, reports its exit status, and prints the full diagnostic output on failure. A successful probe must report a GPU agent named `gfx906`; PCI visibility in `lspci` alone is not GPU runtime qualification.
+
+## Deferred rocBLAS/hipBLAS cross-build extension
+
+The remote branch
+[`feat/cross-rocblas-hipblas`](https://github.com/HelaFaye/mi50-arm/tree/feat/cross-rocblas-hipblas)
+at `9f914dc40cf9bde2c99e839d32997ca0289c796c` adds five experimental stages
+to `scripts/build-rocm-arm64-cross.sh`: `blas_fetch`, `msgpack`,
+`hipblas_common`, `rocblas`, and `hipblas`. As of 2026-12-13 this branch
+is five commits ahead and forty behind MI50 `main`; its only changed file is
+the cross-build script.
+
+Its generic CI runs
+[48246799072](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799072)
+and gfx906 compile workflow
+[48246799064](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799064)
+passed on that exact branch head. Those workflows do **not** execute the new
+BLAS stages. The branch's `tests/test-rocm-arm64-cross.py` is unchanged and
+contains no regression coverage for `blas_fetch`, msgpack, Tensile, rocBLAS or
+hipBLAS. No completed stage logs, AArch64 `librocblas.so`/`libhipblas.so`,
+or gfx906 Tensile kernel inventory have been provided as build evidence.
+
+Do not confuse the successful native ARM64 `scripts/build-rocm-aarch64.sh`
+build recorded above with the separate x86-64-to-AArch64 cross-build
+experiment. The native build's rocBLAS/hipBLAS result does not qualify the
+cross-build stages. Keep the extension off production `main` and out of the
+Resolute image until all five stages have been run from a clean, pinned source
+state, both installed shared libraries are verified as AArch64, gfx906 Tensile
+kernels are present, and their full dependency closure and symbol-version
+ceilings pass against the actual Resolute rootfs.
+
+Before promotion, rebase/port the experiment onto current `main` without
+replacing its newer production build path, preserve any maintainer-local
+uncommitted fixes, add focused stage/pin/ELF regression tests, and rerun the
+native cross-build sequence. Generic CI, HSACO generation for the small HIP
+smoke, or QEMU startup alone is not proof of rocBLAS/hipBLAS completion.
 
 ## llama.cpp tips for the MI50
 
@@ -135,3 +182,31 @@ The Resolute image workflow has a separate post-packaging dependency check:
 it verifies the staged ROCm ELF objects' direct and transitive `DT_NEEDED`
 dependencies against the actual Ubuntu Resolute 26.04 rootfs. See
 [MI50-IMAGE-CI.md](MI50-IMAGE-CI.md) for the image validation boundary.
+
+
+For physical MI50 inventory, `check-mi50.sh` unsets
+`HSA_OVERRIDE_GFX_VERSION`; do not use a compatibility override to identify
+the card. The diagnostic associates `Name: gfx906` with `Device Type: GPU`
+inside the same rocminfo agent block, avoiding a false positive when separate
+CPU and GPU agents contain those strings.
+
+
+## Experimental native ARM64 TheRock build
+
+The separate [TheRock ARM64/gfx906 experiment](../experiments/therock/README.md)
+pins ROCm/TheRock 10.3.0 at the exact commit in
+[`experiments/therock/lock.json`](../experiments/therock/lock.json). Its source
+audit inspects upstream gfx906 metadata, exclusions, CI scheduling, and the
+minimal artifact dependency chain. The manual native build targets only the
+declared core compiler/runtime/HIP components and writes beneath a dedicated
+builder root; it does not replace `/opt/rocm`, the ROCm 6.3.3 scripts, or the
+Resolute image prefix.
+
+The build requires native AArch64 Ubuntu 24.04 and at least 240 GiB free on a
+dedicated persistent filesystem, plus the pinned patched `patchelf`. The
+expensive workflow is manual-only and its native build job uses a dedicated
+self-hosted runner. A source audit is not a build; a successful native build
+is not proof of Resolute ABI compatibility or MI50 runtime support. Migration
+requires a dependency/ELF audit against the Ubuntu 26.04 image, separate-prefix
+packaging, and physical Orange Pi 5 Plus + MI50 validation. Until those gates
+pass, production remains on the existing ROCm 6.3.3 baseline.

@@ -13,6 +13,8 @@ GROUPS = (IMAGE / "overlay/usr/local/sbin/mi50-add-users-to-gpu-groups").read_te
 POWER_UNIT = (IMAGE / "overlay/etc/systemd/system/mi50-power-cap.service").read_text()
 GROUP_TIMER = (IMAGE / "overlay/etc/systemd/system/mi50-device-access.timer").read_text()
 UDEV = (IMAGE / "overlay/etc/udev/rules.d/70-mi50-rocm.rules").read_text()
+KERNEL_EXTENSION = (ROOT / "armbian/extensions/mi50-amdgpu.sh").read_text()
+IMAGE_PREPARATION = (ROOT / "scripts/prepare-mi50-resolute-image.sh").read_text()
 
 checks = {
     "image customizer requires ARM64 target": 'dpkg --print-architecture' in CUSTOMIZER and '= arm64' in CUSTOMIZER,
@@ -33,6 +35,14 @@ checks = {
     "power service uses systemd EnvironmentFile": 'EnvironmentFile=-/etc/mi50-rocm.env' in POWER_UNIT,
     "GPU user groups are assigned after first-boot accounts exist": 'OnUnitActiveSec=60s' in GROUP_TIMER and '[ "$uid" -ge 1000 ]' in GROUPS,
     "udev grants KFD and render node group access": 'KERNEL=="kfd"' in UDEV and 'KERNEL=="renderD[0-9]*"' in UDEV,
+    "Armbian kernel extension enables AMDGPU, userptr and KFD": (
+        'opts_m+=("DRM_AMDGPU")' in KERNEL_EXTENSION
+        and 'opts_y+=("DRM_AMDGPU_USERPTR" "HSA_AMD")' in KERNEL_EXTENSION
+    ),
+    "Resolute image profile activates the MI50 kernel extension": (
+        'ENABLE_EXTENSIONS="mi50-amdgpu"' in IMAGE_PREPARATION
+        and 'grep -Fqx \'ENABLE_EXTENSIONS="mi50-amdgpu"\' "$CONFIG"' in IMAGE_PREPARATION
+    ),
     "Armbian installer copies the expected kernel version patch": 'archive/rockchip64-$KERNEL_MM' in INSTALLER,
     "Armbian installer does not overwrite an existing customizer": 'BEGIN mi50-arm image integration' in INSTALLER and 'cat >> "$CUSTOMIZE"' in INSTALLER,
 }

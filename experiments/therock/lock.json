@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/ROCm/TheRock.git",
+  "commit": "b5dc19e3c7ac260a5f179ac2b68b87951ec5bf14",
+  "version": "10.3.0",
+  "gpu_target": "gfx906"
+}

@@ -90,3 +90,12 @@ On ARM64, upstream `drm_arch_can_wc_memory()` can cause amdgpu to strip
 barrier, not a PCIe coherency mechanism. CPU-mapped GTT rings, kernargs and
 staging buffers rely on this repository's experimental non-coherent TTM patch;
 without a validated equivalent, don't run the dispatch path on RK3588.
+
+
+## ABI references
+
+The partial HSA declarations are compared with the public
+[ROCR-Runtime rocm-6.3.3 headers](https://github.com/ROCm/ROCR-Runtime/tree/rocm-6.3.3/runtime/hsa-runtime/inc).
+The project does not vendor those headers. ABI source references, authorship,
+and limitations are recorded in
+[docs/PATCH-PROVENANCE.md](../../docs/PATCH-PROVENANCE.md).
