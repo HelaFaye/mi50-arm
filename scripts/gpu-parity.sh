@@ -48,7 +48,7 @@ echo "running: $TBO test ${ARGS[*]}  (log: $LOG)"
 RC=${PIPESTATUS[0]}
 echo
 # With no GPU backend, test-backend-ops skips the CPU and still reports success: that tested nothing.
-if ! grep -E "^Backend [0-9]+/[0-9]+: " "$LOG" | grep -qv ": CPU$"; then
+if ! grep -qv ": CPU$" < <(grep -E "^Backend [0-9]+/[0-9]+: " "$LOG"); then
   echo "NO GPU BACKEND: llama.cpp saw only the CPU, so nothing was compared. Build with Vulkan or HIP"
   echo "(scripts/build-llamacpp.sh) and check the driver (scripts/check-mi50.sh)."
   exit 3

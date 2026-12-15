@@ -207,14 +207,14 @@ ARTIFACT_COUNT=$(find "$BUILD/artifacts" -name artifact_manifest.txt -type f | w
 
 ROCINFO=$(find -L "$BUILD/dist" -type f -name rocminfo -print -quit)
 [ -n "$ROCINFO" ] || fail 'Built distribution does not contain rocminfo'
-readelf -h "$ROCINFO" | grep -q 'Machine:.*AArch64' \
+grep -q 'Machine:.*AArch64' < <(readelf -h "$ROCINFO") \
   || fail "rocminfo is not an AArch64 executable: $ROCINFO"
 
 HIPCC=$(find -L "$BUILD/dist" -type f -name hipcc -print -quit)
 [ -n "$HIPCC" ] || fail 'Built distribution does not contain hipcc'
 CLANG=$(find -L "$BUILD/dist" -type f -name clang -print -quit)
 [ -n "$CLANG" ] || fail 'Built distribution does not contain the AMD LLVM clang executable'
-readelf -h "$CLANG" | grep -q 'Machine:.*AArch64' \
+grep -q 'Machine:.*AArch64' < <(readelf -h "$CLANG") \
   || fail "TheRock clang executable is not AArch64: $CLANG"
 
 log 'Generating pinned source/submodule provenance manifest.'
