@@ -163,6 +163,31 @@ Those logs were not retained. The promotion conditions above still apply: a
 clean pinned run of all five stages through `verify`, both libraries AArch64,
 gfx906 kernels present, and the Resolute dependency-closure/symbol-version audit.
 
+### Completed cross-build run — 2026-12-15
+
+A full `run-mi50-resolute-image-local.sh rocm` run from the clean branch head
+`05128d80d8967e26476ce21b70e8893e807d5675` (x86-64 Arch host, Clang/LLD
+23.1.7, ShellCheck 0.12.0) completed all five BLAS stages and `verify`, and
+wrote a v2 prefix manifest (`ROCM_VER=6.3.3`,
+`PREFIX_INPUTS_SHA=bc2aaf19257225b5b8d20c038a8f5ee114475ff3d1ced886e23c85ff667eedb7`,
+`ARMBIAN_REF=db15c9ea657a9723dfb62d0c862d17a33987d12a`). Measured results:
+
+| Output | Result |
+| --- | --- |
+| `lib/librocblas.so.4.3` | ELF64 AArch64; SHA-256 `dd7c99805c1391e4ca694dc70aa68ad4e85721bc04a8716133017c4b31c61327`; RUNPATH `/opt/rocm/lib:$ORIGIN/../lib:$ORIGIN/../lib/rocblas/lib`; needs `libamdhip64.so.6`, libstdc++, libm, libgcc_s, libc |
+| `lib/libhipblas.so.2.3` | ELF64 AArch64; SHA-256 `f1584ecda693d735ac7bc48f3ba8f88bae0e7dc6a48ba745337030dc92f0ea29`; RUNPATH `/opt/rocm/lib:$ORIGIN/../lib:$ORIGIN/../lib/hipblas/lib`; needs `librocblas.so.4`, `libamdhip64.so.6`, libstdc++, libm, libgcc_s, libc |
+| `lib/rocblas/library` | 211 files (129 MB): 71 `.hsaco`, 42 `.co`, 97 `.dat`, 1 `.txt`; 156 file names carry `gfx906` |
+| `verify` ELF audit | 113 AMDGPU code objects, all `EF_AMDGPU_MACH` gfx906 (0x02f); 101 installed host ELF objects (112 with dependencies) passed AArch64, dependency-closure and Noble symbol-version ceilings (GLIBC ≤ 2.39, GLIBCXX ≤ 3.4.32, CXXABI ≤ 1.3.14) |
+| HIP smoke / QEMU | HIP smoke executable passed the ELF audit; QEMU `rocminfo` reached HSA/libhsakmt KFD init (`AMDKFD_IOC_GET_VERSION` unemulated by qemu-user, as for the base prefix) |
+
+Two fixes came from this run: preflight now requires
+`aarch64-linux-gnu-gfortran` (the host had lost it), and the `verify` ELF audit
+sets aside AMDGPU code objects (requiring gfx906) instead of rejecting them as
+non-AArch64 host ELF. The audit above is against the Noble sysroot. The
+remaining promotion condition is the Resolute image's rootfs
+dependency-closure/symbol-version audit, run by `image` mode; no MI50 hardware
+execution of rocBLAS/hipBLAS is claimed.
+
 ## llama.cpp tips for the MI50
 
 - Fully offload with `-ngl 99`. Partial offload over Gen3 x4 is slow.
