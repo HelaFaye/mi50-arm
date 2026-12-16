@@ -107,86 +107,58 @@ Details are in [KERNEL.md](KERNEL.md#rocm-needs-one-more-setting).
 
 When diagnosing discovery, do not pipe `rocminfo` directly into `grep`: that can discard its error text and hide the program's exit status. The read-only `scripts/check-mi50.sh` probe now runs it with `HSA_USERPTR_FOR_PAGED_MEM=0`, reports its exit status, and prints the full diagnostic output on failure. A successful probe must report a GPU agent named `gfx906`; PCI visibility in `lspci` alone is not GPU runtime qualification.
 
-## Deferred rocBLAS/hipBLAS cross-build extension
+## Experimental x86_64-to-AArch64 rocBLAS/hipBLAS cross-build
 
-The remote branch
-[`feat/cross-rocblas-hipblas`](https://github.com/HelaFaye/mi50-arm/tree/feat/cross-rocblas-hipblas)
-at `9f914dc40cf9bde2c99e839d32997ca0289c796c` adds five experimental stages
-to `scripts/build-rocm-arm64-cross.sh`: `blas_fetch`, `msgpack`,
-`hipblas_common`, `rocblas`, and `hipblas`. As of 2026-12-13 this branch
-is five commits ahead and forty behind MI50 `main`; its only changed file is
-the cross-build script.
+The separate `scripts/build-rocm-arm64-cross.sh` path cross-builds ROCm 6.3.3
+for an Ubuntu Noble AArch64 sysroot from an x86-64 host. Its five experimental
+BLAS stages are `blas_fetch`, `msgpack`, `hipblas_common`, `rocblas`, and
+`hipblas`. This is not the native ARM64 build and does not qualify a physical
+MI50 runtime.
 
-Its generic CI runs
-[48246799072](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799072)
-and gfx906 compile workflow
-[48246799064](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799064)
-passed on that exact branch head. Those workflows do **not** execute the new
-BLAS stages. The branch's `tests/test-rocm-arm64-cross.py` is unchanged and
-contains no regression coverage for `blas_fetch`, msgpack, Tensile, rocBLAS or
-hipBLAS. No completed stage logs, AArch64 `librocblas.so`/`libhipblas.so`,
-or gfx906 Tensile kernel inventory have been provided as build evidence.
+### Completed cross-build evidence — 2026-12-15
 
-Do not confuse the successful native ARM64 `scripts/build-rocm-aarch64.sh`
-build recorded above with the separate x86-64-to-AArch64 cross-build
-experiment. The native build's rocBLAS/hipBLAS result does not qualify the
-cross-build stages. Keep the extension off production `main` and out of the
-Resolute image until all five stages have been run from a clean, pinned source
-state, both installed shared libraries are verified as AArch64, gfx906 Tensile
-kernels are present, and their full dependency closure and symbol-version
-ceilings pass against the actual Resolute rootfs.
-
-Before promotion, rebase/port the experiment onto current `main` without
-replacing its newer production build path, preserve any maintainer-local
-uncommitted fixes, add focused stage/pin/ELF regression tests, and rerun the
-native cross-build sequence. Generic CI, HSACO generation for the small HIP
-smoke, or QEMU startup alone is not proof of rocBLAS/hipBLAS completion.
-
-### Port and partial evidence — 2026-12-15
-
-The branch was ported by merging current `main` plus the SC2337 pipefail fix
-([PR #12](https://github.com/HelaFaye/mi50-arm/pull/12)) without conflicts; the
-production build path is unchanged apart from the five appended stages and the
-post-`rocm` library checks. `tests/test-rocm-arm64-cross-blas.py` (CI, with the
-other cross-build suites) now pins the stage order, ROCm-tag and Tensile/msgpack
-pins, gfx906-only Tensile configuration, the hipBLAS target-only build and the
-AArch64/gfx906 install checks. hipBLAS's top-level CMake always enables
-Fortran, so the `hipblas` stage requires `aarch64-linux-gnu-gfortran` (Ubuntu:
-`gfortran-aarch64-linux-gnu`); only the installed `hipblas` target is built.
-
-Partial, non-qualifying observations from an earlier maintainer-host run
-(2026-12-09, x86-64 Arch, build tree since deleted): the `rocblas` stage completed
-and installed an AArch64 `librocblas.so` with 156 gfx906 files (129 MB) under
-`lib/rocblas/library`; the `hipblas` stage configured and compiled, but linking
-the uninstalled `hipblas_fortran` module failed before the target-only fix.
-Those logs were not retained. The promotion conditions above still apply: a
-clean pinned run of all five stages through `verify`, both libraries AArch64,
-gfx906 kernels present, and the Resolute dependency-closure/symbol-version audit.
-
-### Completed cross-build run — 2026-12-15
-
-A full `run-mi50-resolute-image-local.sh rocm` run from the clean branch head
+A full `run-mi50-resolute-image-local.sh rocm` run from clean source commit
 `05128d80d8967e26476ce21b70e8893e807d5675` (x86-64 Arch host, Clang/LLD
 23.1.7, ShellCheck 0.12.0) completed all five BLAS stages and `verify`, and
 wrote a v2 prefix manifest (`ROCM_VER=6.3.3`,
 `PREFIX_INPUTS_SHA=bc2aaf19257225b5b8d20c038a8f5ee114475ff3d1ced886e23c85ff667eedb7`,
-`ARMBIAN_REF=db15c9ea657a9723dfb62d0c862d17a33987d12a`). Measured results:
+`ARMBIAN_REF=db15c9ea657a9723dfb62d0c862d17a33987d12a`).
 
 | Output | Result |
 | --- | --- |
-| `lib/librocblas.so.4.3` | ELF64 AArch64; SHA-256 `dd7c99805c1391e4ca694dc70aa68ad4e85721bc04a8716133017c4b31c61327`; RUNPATH `/opt/rocm/lib:$ORIGIN/../lib:$ORIGIN/../lib/rocblas/lib`; needs `libamdhip64.so.6`, libstdc++, libm, libgcc_s, libc |
-| `lib/libhipblas.so.2.3` | ELF64 AArch64; SHA-256 `f1584ecda693d735ac7bc48f3ba8f88bae0e7dc6a48ba745337030dc92f0ea29`; RUNPATH `/opt/rocm/lib:$ORIGIN/../lib:$ORIGIN/../lib/hipblas/lib`; needs `librocblas.so.4`, `libamdhip64.so.6`, libstdc++, libm, libgcc_s, libc |
-| `lib/rocblas/library` | 211 files (129 MB): 71 `.hsaco`, 42 `.co`, 97 `.dat`, 1 `.txt`; 156 file names carry `gfx906` |
+| `lib/librocblas.so.4.3` | ELF64 AArch64; SHA-256 `dd7c99805c1391e4ca694dc70aa68ad4e85721bc04a8716133017c4b31c61327`; RUNPATH `/opt/rocm/lib:$ORIGIN/../lib:$ORIGIN/../lib/rocblas/lib` |
+| `lib/libhipblas.so.2.3` | ELF64 AArch64; SHA-256 `f1584ecda693d735ac7bc48f3ba8f88bae0e7dc6a48ba745337030dc92f0ea29`; RUNPATH `/opt/rocm/lib:$ORIGIN/../lib:$ORIGIN/../lib/hipblas/lib`; needs `librocblas.so.4` and `libamdhip64.so.6` |
+| `lib/rocblas/library` | 211 files (129 MB): 71 `.hsaco`, 42 `.co`, 97 `.dat`, 1 `.txt`; 156 filenames carry `gfx906` |
 | `verify` ELF audit | 113 AMDGPU code objects, all `EF_AMDGPU_MACH` gfx906 (0x02f); 101 installed host ELF objects (112 with dependencies) passed AArch64, dependency-closure and Noble symbol-version ceilings (GLIBC ≤ 2.39, GLIBCXX ≤ 3.4.32, CXXABI ≤ 1.3.14) |
-| HIP smoke / QEMU | HIP smoke executable passed the ELF audit; QEMU `rocminfo` reached HSA/libhsakmt KFD init (`AMDKFD_IOC_GET_VERSION` unemulated by qemu-user, as for the base prefix) |
+| HIP smoke / QEMU | HIP smoke executable passed the ELF audit; QEMU `rocminfo` reached HSA/libhsakmt KFD init (`AMDKFD_IOC_GET_VERSION` is not emulated by qemu-user) |
 
-Two fixes came from this run: preflight now requires
-`aarch64-linux-gnu-gfortran` (the host had lost it), and the `verify` ELF audit
-sets aside AMDGPU code objects (requiring gfx906) instead of rejecting them as
-non-AArch64 host ELF. The audit above is against the Noble sysroot. The
-remaining promotion condition is the Resolute image's rootfs
-dependency-closure/symbol-version audit, run by `image` mode; no MI50 hardware
-execution of rocBLAS/hipBLAS is claimed.
+These measurements document the 2026-12-15 build at the stated commit; they are
+not evidence that a later source revision was rebuilt. The source-pin hardening
+in the current PR changes `build-rocm-arm64-cross.sh`, which is part of the
+prefix input digest. It therefore invalidates reuse of the earlier prefix
+manifest for the updated source: rerun `rocm` mode from the current clean head
+before treating the output as the current branch's build result.
+
+### Source integrity and Resolute image ABI gate
+
+The BLAS fetch and consuming stages lock rocBLAS, Tensile, hipBLAS-common,
+hipBLAS, and msgpack-c to reviewed commit IDs. They reject both modified
+tracked files and untracked files before building, and recheck the source pins
+when resumed at a later stage. rocBLAS's `tensile_tag.txt` must also match the
+locked Tensile commit.
+
+The image verifier mounts the generated image read-only and checks the staged
+ROCm dependency closure against the actual Resolute rootfs. The checker follows
+`DT_NEEDED`, `RPATH`/`RUNPATH`, and in-root symlinks, then compares each
+consumer's GNU version requirements with the version definitions exported by
+the exact resolved library in that rootfs. A synthetic fixture covers both a
+matching provider and a same-SONAME provider missing a required version.
+
+**Still required before this PR leaves draft:** rerun the full cross-build from
+the source-hardened head, then run image verification against the resulting
+Resolute image and retain its log/report. The fixture proves the checker's
+logic, not the compatibility of an uninspected image. No physical Orange Pi 5
+Plus / MI50 execution of rocBLAS or hipBLAS is claimed.
 
 ## llama.cpp tips for the MI50
 

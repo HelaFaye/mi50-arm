@@ -136,18 +136,34 @@ remains the production image baseline; this merge adds an isolated experiment,
 not a replacement.
 
 
-## Distinguish native ROCm build from experimental cross-BLAS stages — 2026-12-13
+## Experimental cross-BLAS evidence — 2026-12-16
 
-The full native ARM64 `scripts/build-rocm-aarch64.sh` result in the table above
-is not evidence for the separate cross-build branch
-`feat/cross-rocblas-hipblas`. Its remote head `9f914dc40cf9bde2c99e839d32997ca0289c796c`
-adds `blas_fetch`, `msgpack`, `hipblas_common`, `rocblas` and `hipblas`,
-but the successful generic CI [48246799072](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799072)
-and gfx906 compile run [48246799064](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799064)
-did not execute those stages. The branch adds no BLAS-specific tests. No
-completed cross-BLAS build, AArch64 rocBLAS/hipBLAS ELF pair, gfx906 Tensile
-kernel inventory, or Resolute dependency-closure report is established.
+The native ARM64 `scripts/build-rocm-aarch64.sh` result recorded above is
+separate from the x86-64-to-AArch64 cross-build in PR
+[#13](https://github.com/HelaFaye/mi50-arm/pull/13). The latter adds
+`blas_fetch`, `msgpack`, `hipblas_common`, `rocblas`, and `hipblas` to
+`scripts/build-rocm-arm64-cross.sh`.
 
-Keep the branch experimental and separate from production until the real
-cross-build stages, library architecture/kernel checks, and Resolute ABI
-audit pass. See [ROCm build boundaries](docs/ROCM.md#deferred-rocblashipblas-cross-build-extension).
+A full maintainer-host run on 2026-12-15 from commit
+`05128d80d8967e26476ce21b70e8893e807d5675` completed all five stages and the
+cross-build `verify` stage. It produced AArch64 `librocblas.so.4.3` and
+`libhipblas.so.2.3`, 156 gfx906-named Tensile files, 113 gfx906 AMDGPU code
+objects, and passed the ELF/dependency/Noble symbol-version checks against the
+Noble sysroot. Full output hashes and counts are recorded in
+[docs/ROCM.md](docs/ROCM.md#completed-cross-build-evidence--2026-12-15).
+
+The current PR adds stricter source commit and clean-tree guards. Because the
+build script contributes to the prefix provenance digest, the 2026-12-15
+prefix cannot be reused as evidence for that changed source revision. Repeat
+the complete `rocm` build from the updated clean head.
+
+The Resolute image checker now validates both the recursive `DT_NEEDED`
+closure and GNU version requirements against the exact libraries in the
+mounted rootfs. Its synthetic fixture checks matching and missing version
+names. **A pass against an actual generated Resolute image is still required**;
+the fixture and Noble sysroot audit do not replace it.
+
+No physical Orange Pi 5 Plus / MI50 rocBLAS or hipBLAS execution has been
+performed. Keep PR #13 in draft until the updated cross-build and image audit
+are recorded. The native build result above does not qualify this separate
+cross-build path.
