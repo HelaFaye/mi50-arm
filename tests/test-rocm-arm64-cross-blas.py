@@ -27,6 +27,8 @@ HIPBLAS = function_body("stage_hipblas")
 FETCH = function_body("stage_blas_fetch")
 MSGPACK = function_body("stage_msgpack")
 CLONE = function_body("clone_rocm_repo")
+VERIFY_PIN = function_body("verify_blas_repo_pin")
+HIPBLAS_COMMON = function_body("stage_hipblas_common")
 
 checks = {
     "BLAS stages run in dependency order after hip and before verify": (
@@ -43,8 +45,32 @@ checks = {
         'grep -Fxq "$TAG" < <(git -C "$dir" tag --points-at HEAD 2>/dev/null)' in CLONE
         and "--branch \"$TAG\"" in CLONE
     ),
+    "all upstream BLAS repositories are locked to reviewed immutable commits": (
+        all(
+            re.search(rf"(?m)^{name}={sha}$", SCRIPT)
+            for name, sha in {
+                "ROCBLAS_COMMIT": "8ebd6c11c40b7cd785c78d8d5a032e37dc913924",
+                "TENSILE_COMMIT": "aca95d1743c243dd0dd0c8b924608bc915ce1ae7",
+                "HIPBLAS_COMMON_COMMIT": "c0815cfbff6aa29d2640a624db5175c36e00b046",
+                "HIPBLAS_COMMIT": "e75831fa5e92638c8473bd01aea65a3df181d041",
+            }.items()
+        )
+    ),
+    "BLAS source pins reject tracked modifications and untracked files": (
+        "git status --porcelain --untracked-files=all" in VERIFY_PIN
+        and "source checkout is dirty" in VERIFY_PIN
+        and 'git -C "$dir" status --porcelain --untracked-files=all' in CLONE
+        and "expected_commit" in CLONE
+    ),
+    "each source-consuming BLAS stage rechecks its immutable clean checkout": (
+        'verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"' in MSGPACK
+        and 'verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"' in HIPBLAS_COMMON
+        and 'verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"' in ROCBLAS
+        and 'verify_blas_repo_pin Tensile "$TENSILE_COMMIT"' in ROCBLAS
+        and 'verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"' in HIPBLAS
+    ),
     "Tensile HEAD must equal the commit rocBLAS pins in tensile_tag.txt": (
-        'tensile_tag.txt' in FETCH and '[ "$tensile_head" = "$tensile_pin" ] || die' in FETCH
+        'tensile_tag.txt' in FETCH and '[ "$tensile_pin" = "$TENSILE_COMMIT" ] || die' in FETCH
     ),
     "msgpack-c is pinned by tag and verified commit": (
         "MSGPACK_TAG=cpp-6.1.0" in SCRIPT

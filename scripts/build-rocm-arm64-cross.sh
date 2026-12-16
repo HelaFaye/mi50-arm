@@ -1418,7 +1418,7 @@ EOF_CPP
 }
 
 clone_rocm_repo() {
-  local repo=$1 dir="$SRC/$2" actual
+  local repo=$1 dir="$SRC/$2" expected_commit=${3:-} actual status
   if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$TAG" "https://github.com/ROCm/$repo.git" "$dir"
@@ -1428,6 +1428,21 @@ clone_rocm_repo() {
   actual=$(git -C "$dir" tag --points-at HEAD 2>/dev/null | tr '\n' ' ')
   grep -Fxq "$TAG" < <(git -C "$dir" tag --points-at HEAD 2>/dev/null) \
     || die "$dir is at tag(s) '${actual% }', expected '$TAG'; refusing to build an unpinned source tree"
+  if [ -n "$expected_commit" ]; then
+    actual=$(git -C "$dir" rev-parse HEAD) || die "Cannot resolve $repo source commit"
+    [ "$actual" = "$expected_commit" ] || die "$repo source is $actual, expected pinned commit $expected_commit"
+    status=$(git -C "$dir" status --porcelain --untracked-files=all) || die "Cannot inspect $repo source status"
+    [ -z "$status" ] || die "$repo source checkout is dirty; refusing to build from an unpinned working tree"
+  fi
+}
+
+verify_blas_repo_pin() {
+  local name=$1 expected=$2 actual status
+  [ -d "$SRC/$name/.git" ] || die "Missing pinned source checkout: $SRC/$name"
+  actual=$(git -C "$SRC/$name" rev-parse HEAD) || die "Cannot resolve $name source commit"
+  [ "$actual" = "$expected" ] || die "$name source is $actual, expected pinned commit $expected"
+  status=$(git -C "$SRC/$name" status --porcelain --untracked-files=all) || die "Cannot inspect $name source status"
+  [ -z "$status" ] || die "$name source checkout is dirty; refusing to build from an unpinned working tree"
 }
 
 apply_patch_idempotent() {
@@ -2050,33 +2065,40 @@ PY_HIP_GLIBC
 # the same compiler wrapper, the host LLVM assembler and the offload bundler.
 MSGPACK_TAG=cpp-6.1.0
 MSGPACK_COMMIT=8c602e8579c7e7d65d6f9c6703c9699db3fb0488
+ROCBLAS_COMMIT=8ebd6c11c40b7cd785c78d8d5a032e37dc913924
+TENSILE_COMMIT=aca95d1743c243dd0dd0c8b924608bc915ce1ae7
+HIPBLAS_COMMON_COMMIT=c0815cfbff6aa29d2640a624db5175c36e00b046
+HIPBLAS_COMMIT=e75831fa5e92638c8473bd01aea65a3df181d041
 BLAS_TOOLCHAIN="$TOOLCHAIN_DIR/aarch64-noble-hip-toolchain.cmake"
 MSGPACK_PREFIX="$TOOLCHAIN_DIR/msgpack-cxx"
 
 stage_blas_fetch() {
   log "Fetching pinned rocBLAS, Tensile, hipBLAS-common, hipBLAS ($TAG) and msgpack-c ($MSGPACK_TAG)"
   ensure_work_root_safe
-  clone_rocm_repo rocBLAS rocBLAS
-  clone_rocm_repo Tensile Tensile
-  clone_rocm_repo hipBLAS-common hipBLAS-common
-  clone_rocm_repo hipBLAS hipBLAS
-  # rocBLAS pins its Tensile by commit; the rocm tag must be that commit.
-  local tensile_pin tensile_head
-  tensile_pin=$(tr -d '[:space:]' < "$SRC/rocBLAS/tensile_tag.txt")
-  tensile_head=$(git -C "$SRC/Tensile" rev-parse HEAD)
-  [ "$tensile_head" = "$tensile_pin" ] || die "Tensile $TAG is $tensile_head, but rocBLAS pins $tensile_pin"
-  local dir="$SRC/msgpack-c" actual
+  clone_rocm_repo rocBLAS rocBLAS "$ROCBLAS_COMMIT"
+  clone_rocm_repo Tensile Tensile "$TENSILE_COMMIT"
+  clone_rocm_repo hipBLAS-common hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
+  clone_rocm_repo hipBLAS hipBLAS "$HIPBLAS_COMMIT"
+  verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"
+  verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
+  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
+  verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
+  # rocBLAS pins the exact Tensile commit; verify the manifest against the lock.
+  local tensile_pin
+  tensile_pin=$(tr -d '[:space:]' < "$SRC/rocBLAS/tensile_tag.txt") || die "Cannot read rocBLAS tensile_tag.txt"
+  [ "$tensile_pin" = "$TENSILE_COMMIT" ] || die "rocBLAS tensile_tag.txt pins $tensile_pin, expected $TENSILE_COMMIT"
+  local dir="$SRC/msgpack-c"
   if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$MSGPACK_TAG" https://github.com/msgpack/msgpack-c.git "$dir"
   fi
-  actual=$(git -C "$dir" rev-parse HEAD)
-  [ "$actual" = "$MSGPACK_COMMIT" ] || die "$dir is at $actual, expected $MSGPACK_TAG ($MSGPACK_COMMIT)"
+  verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"
 }
 
 stage_msgpack() {
   log "Installing header-only msgpack-cxx $MSGPACK_TAG (no Boost) for Tensile's host library"
   [ -d "$SRC/msgpack-c/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"
   cmake -S "$SRC/msgpack-c" -B "$BLD/msgpack-c" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$MSGPACK_PREFIX" \
@@ -2148,6 +2170,7 @@ blas_cmake_args() {
 stage_hipblas_common() {
   log "Cross-installing hipBLAS-common"
   [ -d "$SRC/hipBLAS-common/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   prepare_blas_toolchain
   local args; mapfile -t args < <(blas_cmake_args)
   cmake -S "$SRC/hipBLAS-common" -B "$BLD/hipBLAS-common" -G Ninja "${args[@]}"
@@ -2159,6 +2182,8 @@ stage_rocblas() {
   log "Cross-building rocBLAS with gfx906 Tensile kernels (long)"
   [ -d "$SRC/rocBLAS/.git" ] || die "Run blas_fetch stage first"
   [ -d "$SRC/Tensile/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"
+  verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
   [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "Run msgpack stage first"
   [ -x "$HOST_VENV/bin/python" ] || die "Run host_venv stage first"
   prepare_blas_toolchain
@@ -2195,6 +2220,8 @@ stage_rocblas() {
 stage_hipblas() {
   log "Cross-building hipBLAS"
   [ -d "$SRC/hipBLAS/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
+  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
   # hipBLAS 6.3.3 always enables Fortran on Linux for its standalone
   # hipblas_fortran module library. Nothing in libhipblas.so links it, the
