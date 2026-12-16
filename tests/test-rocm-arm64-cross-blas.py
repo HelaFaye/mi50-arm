@@ -57,7 +57,7 @@ checks = {
         )
     ),
     "BLAS source pins reject tracked modifications and untracked files": (
-        "git status --porcelain --untracked-files=all" in VERIFY_PIN
+        'git -C "$SRC/$name" status --porcelain --untracked-files=all' in VERIFY_PIN
         and "source checkout is dirty" in VERIFY_PIN
         and 'git -C "$dir" status --porcelain --untracked-files=all' in CLONE
         and "expected_commit" in CLONE
