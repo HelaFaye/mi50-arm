@@ -95,7 +95,7 @@ def main() -> None:
             raise AssertionError(
                 f"Expected dependency closure to pass:\n{passed.stdout}\n{passed.stderr}"
             )
-        if "DT_NEEDED closure resolved" not in passed.stdout:
+        if "DT_NEEDED closure and GNU symbol-version requirements resolved" not in passed.stdout:
             raise AssertionError(f"Missing success summary:\n{passed.stdout}")
 
         system_real.unlink()
@@ -166,7 +166,7 @@ def main() -> None:
                 f"{failed_versions.stderr}"
             )
 
-    print("PASS: Resolute DT_NEEDED checker follows $ORIGIN and \${ORIGIN} paths plus rootfs symlinks")
+    print("PASS: Resolute DT_NEEDED checker follows $ORIGIN and ${ORIGIN} paths plus rootfs symlinks")
     print("PASS: missing rootfs SONAME is rejected with a specific diagnostic")
     print("PASS: matching GNU symbol versions pass and missing versions fail")
 
