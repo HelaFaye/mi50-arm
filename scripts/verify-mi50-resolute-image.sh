@@ -29,7 +29,7 @@ fi
 log 'Checking GPT and protective MBR.'
 FDISK=$(fdisk -l "$IMAGE")
 printf '%s\n' "$FDISK"
-printf '%s\n' "$FDISK" | grep -Fq 'Disklabel type: gpt' || fail 'Image partition table is not GPT'
+grep -Fq 'Disklabel type: gpt' <<<"$FDISK" || fail 'Image partition table is not GPT'
 
 LOOP=''
 MNT=''
@@ -56,7 +56,7 @@ PART="${LOOP}p1"
 [ -b "$PART" ] || fail "Expected root partition device missing: $PART"
 BLKID=$(sudo -n blkid "$PART")
 printf '%s\n' "$BLKID"
-printf '%s\n' "$BLKID" | grep -q 'TYPE="ext4"' || fail 'Root partition is not ext4'
+grep -q 'TYPE="ext4"' <<<"$BLKID" || fail 'Root partition is not ext4'
 
 MNT=$(mktemp -d /tmp/mi50-image-verify.XXXXXX)
 sudo -n mount -o ro,noload "$PART" "$MNT"
@@ -86,8 +86,8 @@ done
 
 for rel in bin/hipcc bin/rocminfo llvm/bin/clang llvm/bin/clang++; do
   header=$(readelf -h "$ROCM/$rel") || fail "Cannot read ELF header: $rel"
-  printf '%s\n' "$header" | grep -q 'Class:.*ELF64' || fail "$rel is not ELF64"
-  printf '%s\n' "$header" | grep -q 'Machine:.*AArch64' || fail "$rel is not AArch64"
+  grep -q 'Class:.*ELF64' <<<"$header" || fail "$rel is not ELF64"
+  grep -q 'Machine:.*AArch64' <<<"$header" || fail "$rel is not AArch64"
 done
 
 log 'Checking the installed ROCm DT_NEEDED closure against the actual Resolute rootfs.'
