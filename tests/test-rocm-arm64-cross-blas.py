@@ -87,6 +87,11 @@ checks = {
         and "Cross-build library is not AArch64" in CI_BUILD
         and 'compgen -G "$WORK_ROOT/target-rocm/lib/rocblas/library/*gfx906*"' in CI_BUILD
     ),
+    "ELF audit sets aside only gfx906 AMDGPU code objects and still checks host ELF": (
+        "EM_AMDGPU, ELFOSABI_AMDGPU_HSA, EF_AMDGPU_MACH_GFX906 = 224, 64, 0x02f" in function_body("check_elf_tree")
+        and "expected gfx906 (0x02f)" in function_body("check_elf_tree")
+        and "raise RuntimeError(f'{path}: expected ELF64 AArch64')" in function_body("check_elf_tree")
+    ),
     "the final verify stage still audits the whole target prefix ELF tree": (
         'check_elf_tree "$TARGET_ROCM"' in function_body("stage_verify")
     ),

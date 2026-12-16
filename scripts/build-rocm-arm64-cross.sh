@@ -1964,6 +1964,14 @@ def check_one(path, seen, allow_entry=False):
                     seen.add(dep)
                     check_one(dep, seen)
 
+EM_AMDGPU, ELFOSABI_AMDGPU_HSA, EF_AMDGPU_MACH_GFX906 = 224, 64, 0x02f
+
+def amdgpu_code_object(head):
+    # GPU kernels (e.g. rocBLAS's Tensile .hsaco/.co) are AMDGPU ELF by design, not host objects.
+    return (len(head) >= 52 and head[4] == 2 and head[5] == 1 and head[7] == ELFOSABI_AMDGPU_HSA
+            and int.from_bytes(head[18:20], 'little') == EM_AMDGPU)
+
+device_objects = []
 if os.path.isfile(scan):
     candidates = [scan]
 else:
@@ -1975,10 +1983,20 @@ else:
                 continue
             try:
                 with open(path, 'rb') as stream:
-                    if stream.read(4) == b'\x7fELF':
-                        candidates.append(path)
+                    head = stream.read(64)
             except OSError:
-                pass
+                continue
+            if head[:4] != b'\x7fELF':
+                continue
+            if amdgpu_code_object(head):
+                mach = int.from_bytes(head[48:52], 'little') & 0xff
+                if mach != EF_AMDGPU_MACH_GFX906:
+                    raise RuntimeError(f'{path}: AMDGPU code object for mach 0x{mach:03x}, expected gfx906 (0x02f)')
+                device_objects.append(path)
+                continue
+            candidates.append(path)
+if device_objects:
+    print(f'AMDGPU device code objects: {len(device_objects)}, all gfx906 (not host ELF; skipped from host checks)')
 if not candidates:
     raise RuntimeError(f'no ELF files found under {scan}')
 seen = set(os.path.realpath(path) for path in candidates)
