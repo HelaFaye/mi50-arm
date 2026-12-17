@@ -1,4 +1,4 @@
-From: mi50-arm <noreply@example.invalid>
+From: Alisha Faye <1487129+HelaFaye@users.noreply.github.com>
 Subject: [PATCH] drm/amdgpu: map GTT write-combined when the device is not DMA-coherent
 
 EXPERIMENTAL, untested on hardware. On arm64 hosts whose PCIe does not snoop
