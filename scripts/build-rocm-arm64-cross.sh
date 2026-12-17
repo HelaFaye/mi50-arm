@@ -8,6 +8,14 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 ROCM_VER=${ROCM_VER:-6.3.3}
 TAG="rocm-$ROCM_VER"
+# Immutable commits resolved from the ROCm 6.3.3 release tag. Keep the
+# release tag for human-readable provenance, but reject a moved tag.
+ROCM_CMAKE_COMMIT=d70c538dd6897b7a4d6006a625cc7cb51d7cbfcd
+LLVM_PROJECT_COMMIT=e5bf7e55c91490b07c49d8960fa7983d864936c4
+ROCR_RUNTIME_COMMIT=637eaec61186cc1f73480d99095ac4a3b2597242
+ROCMINFO_COMMIT=245f5e7d21f7a49c89a2ff304eaa80131c33dbf9
+HIP_COMMIT=4f263b6e90770c55c694af6beb0924db084b952f
+CLR_COMMIT=a9a80e791da96df2abca177321d11a0af5f1064a
 MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"
 WORK_ROOT=${WORK_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/mi50-arm64-cross}
 CROSS_COMPILER=${CROSS_COMPILER:-clang} # clang | gcc
@@ -409,7 +417,9 @@ verify_sysroot_contents() {
     usr/include/c++/13/vector \
     usr/lib/gcc/aarch64-linux-gnu/13/crtbeginS.o \
     usr/lib/aarch64-linux-gnu/pkgconfig/libdrm.pc \
-    usr/lib/aarch64-linux-gnu/pkgconfig/libdrm_amdgpu.pc; do
+    usr/lib/aarch64-linux-gnu/pkgconfig/libdrm_amdgpu.pc \
+    lib/ld-linux-aarch64.so.1 \
+    usr/lib/aarch64-linux-gnu/libc.so; do
     [ -e "$root/$rel" ] || die "Sysroot is missing $rel"
   done
   grep -q 'VERSION_CODENAME=noble' "$root/etc/os-release" || die "Sysroot is not Ubuntu Noble"
@@ -1484,12 +1494,12 @@ stage_host_venv() {
 stage_fetch() {
   log "Fetching pinned ROCm $TAG source trees"
   ensure_work_root_safe
-  clone_rocm_repo rocm-cmake rocm-cmake
-  clone_rocm_repo llvm-project llvm-project
-  clone_rocm_repo ROCR-Runtime ROCR-Runtime
-  clone_rocm_repo rocminfo rocminfo
-  clone_rocm_repo HIP HIP
-  clone_rocm_repo clr clr
+  clone_rocm_repo rocm-cmake rocm-cmake "$ROCM_CMAKE_COMMIT"
+  clone_rocm_repo llvm-project llvm-project "$LLVM_PROJECT_COMMIT"
+  clone_rocm_repo ROCR-Runtime ROCR-Runtime "$ROCR_RUNTIME_COMMIT"
+  clone_rocm_repo rocminfo rocminfo "$ROCMINFO_COMMIT"
+  clone_rocm_repo HIP HIP "$HIP_COMMIT"
+  clone_rocm_repo clr clr "$CLR_COMMIT"
   apply_patch_idempotent "$SRC/rocminfo" "$REPO_ROOT/patches/0001-rocminfo-cross-system-processor.patch"
   apply_patch_idempotent "$SRC/ROCR-Runtime" "$REPO_ROOT/patches/0002-rocr-runtime-aarch64-intrinsics.patch"
   apply_patch_idempotent "$SRC/llvm-project" "$REPO_ROOT/patches/0003-device-libs-cmake4-cmp0053.patch"
@@ -2161,8 +2171,9 @@ EOF_FORTRAN
     printf 'set(CMAKE_ASM_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
     printf 'set(CMAKE_Fortran_COMPILER "%s")\n' "$fortran_wrap"
     printf 'list(APPEND CMAKE_FIND_ROOT_PATH "%s")\n' "$MSGPACK_PREFIX"
-    printf 'set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
-    printf 'set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+    printf 'set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,--sysroot=%s -Wl,-rpath-link,%s")\n' "$SYSROOT" "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+    printf 'set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,--sysroot=%s -Wl,-rpath-link,%s")\n' "$SYSROOT" "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+    printf 'set(CMAKE_MODULE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,--sysroot=%s -Wl,-rpath-link,%s")\n' "$SYSROOT" "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
   } > "$BLAS_TOOLCHAIN"
   export BLAS_CXX="$wrap_dir/aarch64-hip-clang++"
   # Tensile (host tool): ROCm root, assembler and bundler from the host LLVM;
@@ -2239,6 +2250,35 @@ stage_rocblas() {
     || die "rocBLAS installed no gfx906 Tensile kernels under $TARGET_ROCM/lib/rocblas/library"
 }
 
+verify_blas_fortran_link() {
+  local fortran_wrap="$BLD/blas-cross-bin/aarch64-hip-gfortran"
+  local smoke_dir="$BLD/blas-fortran-link-smoke"
+  local smoke_src="$smoke_dir/fortran-link-smoke.f90"
+  local smoke_so="$smoke_dir/libmi50-fortran-link-smoke.so"
+  local rpath_link="$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+
+  [ -x "$fortran_wrap" ] || die "AArch64 Fortran compiler wrapper is missing: $fortran_wrap"
+  mkdir -p "$smoke_dir"
+  cat > "$smoke_src" <<'EOF_FORTRAN_SMOKE'
+subroutine mi50_fortran_link_smoke(value)
+  integer, intent(out) :: value
+  value = 42
+end subroutine mi50_fortran_link_smoke
+EOF_FORTRAN_SMOKE
+
+  log "Checking the AArch64 Fortran shared-link path against the Noble sysroot"
+  if ! "$fortran_wrap" --sysroot="$SYSROOT" -fPIC -O3 -shared -fuse-ld=lld \
+      -Wl,--sysroot="$SYSROOT" -Wl,-rpath-link,"$rpath_link" \
+      -Wl,-soname,libmi50-fortran-link-smoke.so "$smoke_src" -o "$smoke_so"; then
+    die "AArch64 Fortran shared-link smoke test failed; inspect sysroot loader and LLD sysroot handling"
+  fi
+  local header
+  header=$(readelf -h "$smoke_so") || die "Cannot read Fortran link smoke ELF: $smoke_so"
+  grep -q 'Class:.*ELF64' <<<"$header" || die "Fortran link smoke output is not ELF64: $smoke_so"
+  grep -q 'Machine:.*AArch64' <<<"$header" || die "Fortran link smoke output is not AArch64: $smoke_so"
+  log "AArch64 Fortran shared-link smoke test passed"
+}
+
 stage_hipblas() {
   log "Cross-building hipBLAS"
   [ -d "$SRC/hipBLAS/.git" ] || die "Run blas_fetch stage first"
@@ -2246,6 +2286,7 @@ stage_hipblas() {
   verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
   prepare_blas_toolchain
+  verify_blas_fortran_link
   local args; mapfile -t args < <(blas_cmake_args)
   cmake -S "$SRC/hipBLAS" -B "$BLD/hipBLAS" -G Ninja "${args[@]}" \
     -DBUILD_WITH_SOLVER=OFF \
