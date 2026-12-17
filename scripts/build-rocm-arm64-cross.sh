@@ -2184,6 +2184,8 @@ EOF_FORTRAN
 }
 
 blas_cmake_args() {
+  local rpath_link="$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
+  local ld_flags="-fuse-ld=lld -Wl,--sysroot=$SYSROOT -Wl,-rpath-link,$rpath_link"
   printf '%s\n' \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$BLAS_TOOLCHAIN" \
@@ -2191,6 +2193,9 @@ blas_cmake_args() {
     -DCMAKE_INSTALL_PREFIX="$TARGET_ROCM" \
     -DCMAKE_PREFIX_PATH="$TARGET_ROCM;$MSGPACK_PREFIX" \
     -DCMAKE_INSTALL_RPATH=/opt/rocm/lib \
+    "-DCMAKE_EXE_LINKER_FLAGS=$ld_flags" \
+    "-DCMAKE_SHARED_LINKER_FLAGS=$ld_flags" \
+    "-DCMAKE_MODULE_LINKER_FLAGS=$ld_flags" \
     -DROCM_PATH="$TARGET_ROCM" \
     -Dhip_DIR="$TARGET_ROCM/lib/cmake/hip" \
     -DHIP_PLATFORM=amd \
