@@ -75,7 +75,9 @@ for rel in \
   llvm/bin/clang \
   llvm/bin/clang++ \
   lib/libamdhip64.so \
-  lib/libhsa-runtime64.so; do
+  lib/libhsa-runtime64.so \
+  lib/librocblas.so \
+  lib/libhipblas.so; do
   [ -e "$ROCM/$rel" ] || fail "Missing ROCm payload entry: /opt/rocm/$rel"
 done
 [ -x "$ROCM/bin/hipcc" ] || fail 'hipcc is not executable'
@@ -84,11 +86,16 @@ done
 [ "$(readlink "$ROCM/bin/amdclang++")" = '../llvm/bin/clang++' ] || fail 'amdclang++ alias is not the expected relative link'
 [ "$(readlink "$ROCM/lib/llvm")" = '../llvm' ] || fail 'lib/llvm alias is not the expected relative link'
 
-for rel in bin/hipcc bin/rocminfo llvm/bin/clang llvm/bin/clang++; do
+for rel in bin/hipcc bin/rocminfo llvm/bin/clang llvm/bin/clang++ lib/librocblas.so lib/libhipblas.so; do
   header=$(readelf -h "$ROCM/$rel") || fail "Cannot read ELF header: $rel"
   grep -q 'Class:.*ELF64' <<<"$header" || fail "$rel is not ELF64"
   grep -q 'Machine:.*AArch64' <<<"$header" || fail "$rel is not AArch64"
 done
+
+[ -d "$ROCM/lib/rocblas/library" ] || fail 'Missing rocBLAS Tensile library directory'
+GFX906_KERNEL=$(find "$ROCM/lib/rocblas/library" -type f -iname '*gfx906*' -print -quit)
+[ -n "$GFX906_KERNEL" ] || fail 'No gfx906 rocBLAS Tensile kernel is installed'
+log "Verified gfx906 Tensile kernel: ${GFX906_KERNEL#"$ROCM/"}"
 
 log 'Checking the installed ROCm DT_NEEDED closure against the actual Resolute rootfs.'
 python3 "$(dirname -- "${BASH_SOURCE[0]}")/check-mi50-image-elf-deps.py" "$ROCM" "$MNT"
