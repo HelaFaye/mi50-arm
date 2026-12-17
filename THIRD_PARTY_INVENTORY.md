@@ -77,3 +77,22 @@ The following files were fetched from the exact source revisions already pinned 
 | bitsandbytes `LICENSE` | Opens with the MIT License and the Facebook, Inc. and affiliates copyright notice. |
 
 This is a source-license-file check for these pinned patches, not a complete ROCm installed-prefix SBOM. Nested LLVM/ROCm dependencies, installed components and built binaries still require artifact-derived license and notice collection.
+
+
+## 2026-12-17 contributor-attribution spot-check
+
+Path-specific GitHub commit history shows AI-tool attribution in both proposed project-owned paths and upstream-derived patch work:
+
+| Path | History observed | Recorded attribution / issue |
+|---|---|---|
+| `scripts/build-rocm-aarch64.sh` | Five path-history commits | All five list GitHub author `claude` and a `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` trailer. |
+| `scripts/check-mi50.sh` | Eight path-history commits | Three list `claude` / Claude Opus 5.5; five list `HelaFaye`. |
+| `patches/` | Nine path-history commits | Three list `claude` / Claude Opus 5.5; six list `HelaFaye`. The AMDGPU patch history includes commits `76bf23623f86f31d1686e37c9aa70f52acc044e0` and `723fc1e20a5d7ccfa65ba785e90bb6797c191e77`; the HDMI correction was introduced in `e632b2d3564bf0c7224f0ec076bf49b924c36e04`. |
+| `tests/` | First 100 path-history entries | 11 list `claude` / Claude Opus 5.5; 89 list `HelaFaye`. |
+| `docs/` | 54 path-history entries | 11 list `claude` / Claude Opus 5.5; 43 list `HelaFaye`. |
+
+The ROCm build script's five recorded path-history commits being Claude-attributed is directly relevant to the proposed Apache-2.0 scope. The AMDGPU patch additionally has the already-recorded placeholder `From` identity and missing DCO sign-off. Preserve the applicable GPL/Linux provenance for kernel patches regardless of tool attribution; do not treat a project-level Apache proposal as replacing it.
+
+A GitHub `claude` author login and a `Co-Authored-By` trailer are attribution metadata, not proof of a legal author, copyright holder, license grant, or rights assignment. Before any root Apache-2.0 grant, obtain a human maintainer/rightsholder determination for the AI-assisted scripts, tests and documentation, and separately resolve the kernel patch author's identity/sign-off. Do not invent a human author or retrospectively add a DCO sign-off.
+
+The counts above are bounded path-history observations (including a first-100 result where noted), not a complete contributor ledger or legal clearance.
