@@ -2104,6 +2104,7 @@ stage_blas_fetch() {
 stage_msgpack() {
   log "Installing header-only msgpack-cxx $MSGPACK_TAG (no Boost) for Tensile's host library"
   [ -d "$SRC/msgpack-c/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"
   cmake -S "$SRC/msgpack-c" -B "$BLD/msgpack-c" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$MSGPACK_PREFIX" \
@@ -2189,6 +2190,7 @@ blas_cmake_args() {
 stage_hipblas_common() {
   log "Cross-installing hipBLAS-common"
   [ -d "$SRC/hipBLAS-common/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   prepare_blas_toolchain
   local args; mapfile -t args < <(blas_cmake_args)
   cmake -S "$SRC/hipBLAS-common" -B "$BLD/hipBLAS-common" -G Ninja "${args[@]}"
@@ -2200,6 +2202,8 @@ stage_rocblas() {
   log "Cross-building rocBLAS with gfx906 Tensile kernels (long)"
   [ -d "$SRC/rocBLAS/.git" ] || die "Run blas_fetch stage first"
   [ -d "$SRC/Tensile/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"
+  verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
   [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "Run msgpack stage first"
   [ -x "$HOST_VENV/bin/python" ] || die "Run host_venv stage first"
   prepare_blas_toolchain
@@ -2236,6 +2240,8 @@ stage_rocblas() {
 stage_hipblas() {
   log "Cross-building hipBLAS"
   [ -d "$SRC/hipBLAS/.git" ] || die "Run blas_fetch stage first"
+  verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
+  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
   prepare_blas_toolchain
   local args; mapfile -t args < <(blas_cmake_args)

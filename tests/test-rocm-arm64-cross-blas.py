@@ -68,6 +68,24 @@ class CrossBlasTests(unittest.TestCase):
         self.assertIn("source checkout is dirty", TEXT)
         self.assertIn('[ "$tensile_pin" = "$TENSILE_COMMIT" ]', fetch)
 
+
+    def test_resumed_blas_consumer_stages_revalidate_source_pins(self):
+        stages = (
+            ("stage_msgpack", "prepare_blas_toolchain", ("msgpack-c",)),
+            ("stage_hipblas_common", "stage_rocblas", ("hipBLAS-common",)),
+            ("stage_rocblas", "stage_hipblas", ("rocBLAS", "Tensile")),
+            ("stage_hipblas", "stage_blas_verify", ("hipBLAS", "hipBLAS-common")),
+        )
+        for start, end, repositories in stages:
+            body = function_body(start, end)
+            for repository in repositories:
+                with self.subTest(stage=start, repository=repository):
+                    self.assertRegex(
+                        body,
+                        rf"verify_blas_repo_pin {re.escape(repository)} "
+                        rf"\\\$[A-Z_]+_COMMIT",
+                    )
+
     def test_msgpack_is_host_only_pinned_and_header_only(self):
         stage = function_body("stage_msgpack", "prepare_blas_toolchain")
         for token in (

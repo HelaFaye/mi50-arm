@@ -353,6 +353,14 @@ if [ "$MODE" = rocm ]; then
     [ -x "$path" ] || fail "Cross-build did not produce executable: $path"
     grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || fail "Cross-build output is not AArch64: $path"
   done
+  for rel in lib/librocblas.so lib/libhipblas.so; do
+    path="$WORK_ROOT/target-rocm/$rel"
+    [ -e "$path" ] || fail "Cross-build did not produce library: $path"
+    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || fail "Cross-build library is not AArch64: $path"
+  done
+  if ! compgen -G "$WORK_ROOT/target-rocm/lib/rocblas/library/*gfx906*" >/dev/null; then
+    fail "Cross-build rocBLAS has no gfx906 Tensile kernels"
+  fi
 
   # prepare-mi50-resolute-image.sh is intentionally idempotent for repeated
   # image-only builds. A freshly rebuilt prefix must invalidate that cached

@@ -162,14 +162,35 @@ stages on a clean hosted x86-64 runner, verifying the upstream source pins and
 installing the header-only msgpack dependency. This does not execute the
 large rocBLAS/Tensile or hipBLAS cross-build.
 
-**Build qualification remains outstanding.** No actual cross-BLAS build,
-AArch64 rocBLAS/hipBLAS library pair, gfx906 Tensile inventory, or final
-Resolute 26.04 dependency/ABI report is established by this port alone.
-Keep the work off production `main` and out of the Resolute image until the
-full sequence has run on the external x86-64 builder, and its outputs have
-passed the ELF/ABI audit against the actual Resolute rootfs. QEMU startup,
-small HIP smoke compilation, and CI source checks are not substitutes for
-this build evidence or physical Orange Pi 5 Plus + MI50 runtime testing.
+## Recorded cross-build and image evidence — 2026-12-16/17
+
+A full x86_64-to-AArch64 cross-BLAS build on 2026-12-15 from source commit
+`05128d80d8967e26476ce21b70e8893e807d5675` completed the five BLAS stages
+and the final verify stage. It produced AArch64 `librocblas.so.4.3` and
+`libhipblas.so.2.3`; the Tensile library contained 211 files (129 MB), with
+113 AMDGPU code objects identified as gfx906. The installed host ELF closure
+passed the Noble dependency and symbol-version ceilings. The build's library
+hashes and full evidence are recorded in the maintainer build report.
+
+On 2026-12-16, a Resolute Orange Pi 5 Plus image generated from MI50 source
+commit `c8b41948f7bcdec9daa4185610da60b3ea7b95c2` passed the read-only
+audit against its actual mounted rootfs: 225 ELF objects, 723 dependency
+edges, and 2,444 GNU symbol-version requirements resolved; all `/opt/rocm`
+symlinks were contained and resolvable; the installed AMDGPU module was
+present; and the GPT, root partition and Armbian checksum checks passed.
+The raw image SHA-256 was
+`fc3e526661dedcc217cdf988cd7785d409227adea62d662dbd1ddaa44e696d76`;
+the Zstandard image SHA-256 was
+`d577cde563bb6a0317e395d94e3ab07694258bd74f6b9ab4cfd6d0c23e7776ac`.
+The artifact remains alpha / hardware untested.
+
+The ARM64 QEMU discovery test passed 17/17 in
+[CI run 49961465880](https://github.com/HelaFaye/mi50-arm/actions/runs/49961465880).
+It runs the diagnostic with synthetic sysfs and mocked PCI, dmesg and ROCm
+tools inside an ARM64 userspace container under QEMU user-mode emulation.
+It does not boot the Resolute image or emulate the RK3588 PCIe controller.
+Physical Orange Pi boot, MI50 enumeration, BAR allocation, AMDGPU/KFD
+initialization and HIP execution remain hardware-only qualification gates.
 
 ## llama.cpp tips for the MI50
 
