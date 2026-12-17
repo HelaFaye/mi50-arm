@@ -14,7 +14,7 @@ T_PASS=0; T_FAIL=0
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/lspci" <<'M'
 #!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$MOCK/lspci-calls"
+printf '%s\n' "$*" >> "$MOCK/lspci-calls"
 [ -f "$MOCK/nogpu" ] && { [[ " $* " == *" -D "* ]] && echo "0000:00:00.0 PCI bridge [0604]: Rockchip RK3588 [1d87:3588]"; exit 0; }
 case " $* " in
   *" -vv "*) cat "$MOCK/lspci-vv";;
