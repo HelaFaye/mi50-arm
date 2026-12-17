@@ -8,12 +8,21 @@ yet**, so by default nobody else may reuse its own code; pick one (see the end).
 
 | Item in this repo | Upstream | License | Notes |
 | --- | --- | --- | --- |
-| `patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` | modifies Linux `drivers/gpu/drm/amd/amdgpu` | GPL-2.0 (as part of the kernel) | Independent, narrower take on the idea in Mario Bălănică's `drm: Force write-combined mappings for DMA` (below), which predates it. Needs a real author and `Signed-off-by:` (DCO) before it can go upstream. |
-| `patches/0002`, `0007` (ROCR/CLR aarch64 intrinsics) | ROCm ROCR-Runtime, CLR | ROCR: NCSA/MIT-style; CLR: MIT | Modify AMD sources; keep the upstream license when redistributing patched trees. |
-| `patches/0001-rocminfo-*`, `0003`–`0006`, `0010`, `0011` | ROCm rocminfo, llvm-project (amd/*), CLR, HIP | NCSA / Apache-2.0 with LLVM exception / MIT | Cross-build and ABI fixes. |
-| `patches/0001-bitsandbytes-disable-hipblaslt-gfx906.patch` | bitsandbytes | MIT | |
-| `scripts/fetch-arm-pcie-gpu-patches.sh` (fetches, doesn't vendor) | [mariobalanica/arm-pcie-gpu-patches](https://github.com/mariobalanica/arm-pcie-gpu-patches) | GPL-2.0 | By Mario Bălănică, based on Ampere's [Altra PCIe erratum patches](https://github.com/AmpereComputing/linux-ampere-altra-erratum-pcie-65). The established kernel fix for AMD GPUs on RK3588. |
-| `experiments/gfx906/*` | register offsets and packet encodings from Linux `gc_9_0_offset.h`, `gc_9_0_sh_mask.h`, `soc15d.h`, `gfx_v9_0.c`; scratch descriptor values from ROCR 6.3.3 `amd_aql_queue.cpp`; HSA API constants from the HSA runtime API | facts/interface values, not copied code | The shim reimplements the HSA API; it does not include AMD's headers. |
+| `patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` | Linux `drivers/gpu/drm/amd/amdgpu` | GPL-2.0-only | Downstream kernel patch. The placeholder patch author and missing DCO sign-off remain unresolved; see `docs/PATCH-PROVENANCE.md`. |
+| `patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch` | Linux Rockchip DRM / Armbian patch stack | GPL-2.0-only | Narrow correction for the pinned Linux 6.18.67 patch series. |
+| `armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch` | Armbian build framework | GPL-2.0 | Modifies Armbian's framework source. |
+| `patches/0001-rocminfo-cross-system-processor.patch` | ROCm `rocminfo` 6.3.3 | NCSA | Preserve the exact upstream `License.txt`. |
+| `patches/0002-rocr-runtime-aarch64-intrinsics.patch` | ROCm ROCR Runtime 6.3.3 | NCSA | Preserve the exact upstream `LICENSE.txt`. |
+| `patches/0003-device-libs-cmake4-cmp0053.patch` | ROCm Device Libraries 6.3.3 | NCSA | Modifies `amd/device-libs/cmake/OCL.cmake`; this is not a generic LLVM patch. |
+| `patches/0004-comgr-cross-host-tools.patch` | AMD Comgr 6.3.3 | Pinned text: MIT-style permissive grant plus AMD non-endorsement condition; current component matrix labels Comgr NCSA | Preserve `amd/comgr/LICENSE.txt` verbatim at the pinned `llvm-project` revision. The pinned text and current matrix are not an obvious one-to-one match; do not normalize to MIT or NCSA SPDX without upstream clarification. |
+| `patches/0005-clr-cross-host-tools-and-hip-config.patch` | AMD CLR 6.3.3 (`hipamd`) | MIT | Preserve `hipamd/LICENSE.txt`. |
+| `patches/0006-hip-lang-config-cross-target.patch` | AMD HIP 6.3.3 | MIT | Preserve HIP's exact `LICENSE.txt`. |
+| `patches/0007-clr-aarch64-memory-barriers.patch` | AMD CLR 6.3.3 (`hipamd` and ROCclr) | MIT | Preserve `hipamd/LICENSE.txt` and `rocclr/LICENSE.txt`. |
+| `patches/0010-clr-hip-version-script-combined.patch` | AMD CLR 6.3.3 HIP export map | MIT | Keep exact component provenance and notices. |
+| `patches/0011-clr-hip-graph-api-forwarders.patch` | AMD CLR 6.3.3 HIP table interface | MIT | Keep exact component provenance and notices. |
+| `patches/0001-bitsandbytes-disable-hipblaslt-gfx906.patch` | bitsandbytes at the exact build-script pin | MIT | Build script pins `f81c74f4496f16fe98a8939ceb50accd77c16e1c`; the `LICENSE` at that revision is MIT. |
+
+The exact ROCm 6.3.3 component commit IDs and license-file paths are recorded in [`THIRD_PARTY_INVENTORY.md`](THIRD_PARTY_INVENTORY.md). ROCm must not be described as one blanket license.
 
 ## Projects relied on or learned from
 
@@ -25,7 +34,6 @@ yet**, so by default nobody else may reuse its own code; pick one (see the end).
 
 ## Choosing a license for this repo
 
-The docs and scripts are your own work, so the choice is yours. Common picks:
-MIT or Apache-2.0 for scripts/docs (permissive), or GPL-2.0 to match the
-kernel patch. Whatever you choose, the patches above keep their upstream
-licenses.
+Use Apache-2.0 for original project-authored diagnostics, scripts, build orchestration, tests and documentation only after contributor/rights clearance. This is a proposed scope, not an effective root license. The Linux/Armbian-derived patches retain GPL terms; each ROCm component patch retains the corresponding exact component license; bitsandbytes remains MIT. Do not apply one repository-wide license expression to the patch directory.
+
+The detailed source/revision/license mapping is in [THIRD_PARTY_INVENTORY.md](THIRD_PARTY_INVENTORY.md). The original kernel patch author/sign-off issue is recorded in [docs/PATCH-PROVENANCE.md](docs/PATCH-PROVENANCE.md).
