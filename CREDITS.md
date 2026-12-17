@@ -25,7 +25,6 @@ yet**, so by default nobody else may reuse its own code; pick one (see the end).
 
 ## Choosing a license for this repo
 
-The docs and scripts are your own work, so the choice is yours. Common picks:
-MIT or Apache-2.0 for scripts/docs (permissive), or GPL-2.0 to match the
-kernel patch. Whatever you choose, the patches above keep their upstream
-licenses.
+Use Apache-2.0 for original project-authored diagnostics, scripts, build orchestration, tests and documentation only after contributor/rights clearance. This is a proposed scope, not an effective root license. The Linux/Armbian-derived patches retain GPL terms; each ROCm component patch retains the corresponding exact component license; bitsandbytes remains MIT. Do not apply one repository-wide license expression to the patch directory.
+
+The detailed source/revision/license mapping is in [THIRD_PARTY_INVENTORY.md](THIRD_PARTY_INVENTORY.md). The original kernel patch author/sign-off issue is recorded in [docs/PATCH-PROVENANCE.md](docs/PATCH-PROVENANCE.md).
