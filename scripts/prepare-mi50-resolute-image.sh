@@ -169,12 +169,23 @@ mkdir -p \
 FAMILY_CONFIG="$USERPATCHES/config/sources/families/rockchip-rk3588.conf"
 FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$"
 install -m 0644 "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG_TMP"
-if [ -e "$FAMILY_CONFIG" ]; then
-    if ! cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+if [ -e "$FAMILY_CONFIG" ] || [ -L "$FAMILY_CONFIG" ]; then
+    if [ -L "$FAMILY_CONFIG" ] || [ ! -f "$FAMILY_CONFIG" ]; then
         rm -f "$FAMILY_CONFIG_TMP"
-        fail "Existing $FAMILY_CONFIG differs from the pinned MI50 family override; inspect it before replacing."
+        fail "Existing $FAMILY_CONFIG is not a regular file; refusing to replace it."
     fi
-    rm -f "$FAMILY_CONFIG_TMP"
+    if cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+        rm -f "$FAMILY_CONFIG_TMP"
+    else
+        EXISTING_FAMILY_CONFIG_SHA=$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')
+        if [ "$EXISTING_FAMILY_CONFIG_SHA" = '648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9' ]; then
+            log 'Migrating the exact previous Linux 6.18.67 family override to the pinned Linux 6.18.68 override.'
+            mv -f -- "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
+        else
+            rm -f "$FAMILY_CONFIG_TMP"
+            fail "Existing $FAMILY_CONFIG differs from both the current pin and the recognized previous pin; inspect it before replacing."
+        fi
+    fi
 else
     mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
 fi
