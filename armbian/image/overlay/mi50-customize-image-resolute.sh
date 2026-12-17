@@ -51,7 +51,7 @@ tar --no-same-owner -xzf "$PAYLOAD" -C /
 [ -x "$ROCM/llvm/bin/clang" ] || fail "LLVM clang was not installed"
 [ "$(readlink "$ROCM/bin/amdclang")" = ../llvm/bin/clang ] || fail "amdclang has an unexpected symlink target"
 [ "$(readlink "$ROCM/bin/amdclang++")" = ../llvm/bin/clang++ ] || fail "amdclang++ has an unexpected symlink target"
-if [ -n "$(find "$ROCM" -type l -lname '/*' -print -quit)" ]; then
+if find "$ROCM" -type l -lname '/*' -print -quit | grep -q .; then
   fail "absolute symlinks remain under /opt/rocm"
 fi
 

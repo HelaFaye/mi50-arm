@@ -162,9 +162,3 @@ The current build workflow cannot claim any maturity tier until an actual
 image has been built, audited, checksummed, and published. Workflow YAML
 validation, source tests, and component CI jobs alone are not an image
 artifact.
-
-## Licensing and third-party notice gate — 2026-12-17
-
-The proposed Apache-2.0 scope is limited to verified project-authored tooling, diagnostics, tests and documentation. Linux/Armbian-derived patches remain GPL-2.0-only/GPL-2.0 as applicable; ROCm component patches retain the exact component license files at the selected source pins; bitsandbytes remains MIT. See [`../CREDITS.md`](../CREDITS.md) and [`../THIRD_PARTY_INVENTORY.md`](../THIRD_PARTY_INVENTORY.md).
-
-Do not publish an image until the exact image source closure, installed ROCm prefix license files, package notices, firmware terms and generated SBOM are retained. The kernel patch placeholder author metadata must be resolved before upstream submission. This inventory is not a legal opinion or proof of clearance.

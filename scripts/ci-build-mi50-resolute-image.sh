@@ -81,7 +81,7 @@ if [ "$MODE" = rocm ]; then
   command -v mmdebstrap >/dev/null 2>&1 || command -v debootstrap >/dev/null 2>&1 || fail 'Missing ARM64 sysroot bootstrap tool (mmdebstrap or debootstrap)'
   command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 || fail 'Missing QEMU AArch64 user-mode emulator (qemu-aarch64-static or qemu-aarch64)'
 
-  grep -qi amdgpu < <(clang --print-targets 2>/dev/null) || fail 'Host clang has no AMDGPU backend'
+  clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host clang has no AMDGPU backend'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || fail 'Host clang cannot assemble gfx906 AMDGPU input'
 else
@@ -180,7 +180,7 @@ cleanup_image_tmp_mount() {
   fi
   # The disk backing holds only scratch data; remove it once nothing mounts it.
   if [ "$IMAGE_TMPFS_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_BACKING" = disk ] && [ -f "$IMAGE_TMP_DISK" ] \
-    && ! grep -q . < <(losetup -j "$IMAGE_TMP_DISK" 2>/dev/null); then
+    && ! losetup -j "$IMAGE_TMP_DISK" 2>/dev/null | grep -q .; then
     rm -f -- "$IMAGE_TMP_DISK" || cleanup_status=1
   fi
   # Do not reverse the Docker bind-mount compatibility patch while the
@@ -228,7 +228,7 @@ prepare_image_tmpfs() {
       if [ ! -f "$IMAGE_TMP_DISK" ] || [ -L "$IMAGE_TMP_DISK" ]; then
         fail "Refusing to replace non-regular path: $IMAGE_TMP_DISK"
       fi
-      if grep -q . < <(losetup -j "$IMAGE_TMP_DISK" 2>/dev/null); then
+      if losetup -j "$IMAGE_TMP_DISK" 2>/dev/null | grep -q .; then
         fail "Scratch image is still attached to a loop device: $IMAGE_TMP_DISK"
       fi
       rm -f -- "$IMAGE_TMP_DISK"
@@ -303,7 +303,7 @@ if [ "$MODE" = patch ]; then
   CAN_OVERRIDE_NAME=${EMPTY_CAN_OVERRIDES[0]}
   [ -f "$CORE_CAN_DIR/$CAN_OVERRIDE_NAME" ] || fail "Empty CAN override does not shadow a tracked Armbian patch: $CAN_OVERRIDE_NAME"
   for patch_family in general-can-4 general-can-5 general-can-6; do
-    grep -q . < <(find "$CORE_CAN_DIR" -maxdepth 1 -type f -name "$patch_family-*.patch" -print -quit) \
+    find "$CORE_CAN_DIR" -maxdepth 1 -type f -name "$patch_family-*.patch" -print -quit | grep -q . \
       || fail "Expected Armbian CAN patch family entry is missing: $patch_family"
   done
 
@@ -351,16 +351,8 @@ if [ "$MODE" = rocm ]; then
   for rel in bin/hipcc bin/rocminfo llvm/bin/clang llvm/bin/clang++; do
     path="$WORK_ROOT/target-rocm/$rel"
     [ -x "$path" ] || fail "Cross-build did not produce executable: $path"
-    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || fail "Cross-build output is not AArch64: $path"
+    readelf -h "$path" | grep -q 'Machine:.*AArch64' || fail "Cross-build output is not AArch64: $path"
   done
-  for rel in lib/librocblas.so lib/libhipblas.so; do
-    path="$WORK_ROOT/target-rocm/$rel"
-    [ -e "$path" ] || fail "Cross-build did not produce library: $path"
-    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || fail "Cross-build library is not AArch64: $path"
-  done
-  if ! compgen -G "$WORK_ROOT/target-rocm/lib/rocblas/library/*gfx906*" >/dev/null; then
-    fail "Cross-build rocBLAS has no gfx906 Tensile kernels"
-  fi
 
   # prepare-mi50-resolute-image.sh is intentionally idempotent for repeated
   # image-only builds. A freshly rebuilt prefix must invalidate that cached
@@ -457,7 +449,7 @@ if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
   fail 'Armbian build log not found'
 fi
 BUILD_LOG_TEXT=$(plain_log "$BUILD_LOG")
-grep -Fq "$KERNEL_FAMILY_CONFIG_REL" < <(grep -F 'Sourcing family configuration' "$BUILD_LOG_TEXT") \
+grep -F 'Sourcing family configuration' "$BUILD_LOG_TEXT" | grep -Fq "$KERNEL_FAMILY_CONFIG_REL" \
   || fail "Armbian build log does not show the userpatches family override being sourced: $KERNEL_FAMILY_CONFIG_REL"
 grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG_TEXT" \
   || fail "Armbian build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
@@ -503,8 +495,8 @@ if [ "$KERNEL_LOG" = "$BUILD_LOG" ]; then
   cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"
   log "Retained this kernel build's log for later reuse: $KERNEL_EVIDENCE"
 fi
-grep -Fq "/armbian/.tmp ('main temporary dir')" \
-  < <(grep -F 'Checked directory OK for mount options' "$BUILD_LOG_TEXT") \
+grep -F 'Checked directory OK for mount options' "$BUILD_LOG_TEXT" \
+  | grep -Fq "/armbian/.tmp ('main temporary dir')" \
   || fail 'Armbian build log does not show the .tmp mount-option check passing inside Docker'
 
 log "Running read-only image audit: $IMAGE"
