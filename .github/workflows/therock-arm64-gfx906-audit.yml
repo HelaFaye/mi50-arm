@@ -2,18 +2,10 @@ name: TheRock ARM64 gfx906 source audit
 
 on:
   push:
-    branches: [main]
+    branches:
+      - experiment/therock-arm64-gfx906
     paths:
       - "experiments/therock/**"
-      - "scripts/build-therock-arm64-gfx906.sh"
-      - "docs/PATCH-PROVENANCE.md"
-      - ".github/workflows/therock-arm64-gfx906-audit.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "experiments/therock/**"
-      - "scripts/build-therock-arm64-gfx906.sh"
-      - "docs/PATCH-PROVENANCE.md"
       - ".github/workflows/therock-arm64-gfx906-audit.yml"
   workflow_dispatch:
 

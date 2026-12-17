@@ -79,69 +79,14 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
 - Verify referenced files, commands, workflow names, branch names, and dependency versions against the current tree before recording them. At the end of substantial work, include any AGENTS.md maintenance in the diff review and handoff/progress note.
 
 
-## Resolute image build procedure
+## Branch-specific work focus: isolated TheRock ARM64/gfx906 experiment
 
-- The preferred full Orange Pi 5 Plus Resolute base-image entry point is
-  `scripts/run-mi50-resolute-image-local.sh`; its host requirements, storage
-  layout, output locations, and release evidence are documented in
-  `docs/MI50-IMAGE-CI.md`.
-- Run `all --check-only` before a complete ROCm/Armbian rebuild. Use
-  `all` for a complete rebuild, `rocm` for the ARM64 ROCm/HIP core prefix,
-  `patch` for Armbian kernel-patch-stack validation only, or `image` only
-  when reusing a prefix with a matching provenance manifest. The `patch`
-  mode must use the same checked Docker `.tmp` bind-mount workspace as image
-  mode (sparse ext4 disk-backed by default; `MI50_ARMBIAN_TMP_BACKING=tmpfs`
-  is an explicit RAM-backed override), and must not compile the kernel or
-  touch the ROCm prefix.
-  It must use Armbian's noninteractive `kernel-patches-to-git` command, not
-  the interactive `kernel-patch` authoring command. Explicitly disable
-  `PUSH_TO_GITHUB` and `PUSH_TO_REPO`, then inspect the log for individual
-  patch errors and the failed-patch summary: patch-to-Git mode can return
-  success even when it reports failed patches.
-- Armbian image assembly must use its supported `PREFER_DOCKER=yes` path.
-  Do not bypass Docker host checks with native-host release-check overrides.
-- When Docker uses an external containerd image/snapshot store, pass its
-  verified active root as `MI50_CONTAINERD_ROOT`. The shared preflight checks
-  at least 50 GiB there (10 GiB for patch-only mode) and retains a separate
-  10 GiB minimum for a distinct Docker data-root holding metadata/volumes.
-  The Carbide local launcher must verify the dockerd-selected containerd
-  daemon before setting this variable; do not point it at an inactive store.
-- For the Orange Pi 5 Plus, Armbian initially resolves the family override
-  from `BOARDFAMILY=rockchip-rk3588` before the core family file changes
-  `LINUXFAMILY` to `rockchip64`. Install current-branch overrides as
-  `userpatches/config/sources/families/rockchip-rk3588.conf`, not
-  `rockchip64.conf`. Keep the Linux 6.18.67 commit pin explicit and verify
-  that the Armbian build log records the userpatches family file and selected
-  `KERNELBRANCH`.
-- New ROCm prefixes must use path-independent
-  `PREFIX_INPUTS_SHA_VERSION=2` input digests. Reuse an unversioned legacy
-  prefix only through the validated Carbide adapter, with the exact original
-  MI50 source commit, ROCm version, Armbian ref, historical
-  `/Carbide/platform/mi50-arm` label, and a freshly recomputed legacy digest
-  from current build-script/patch bytes. Do not bypass mismatches, rewrite the
-  old manifest, or require an unrelated whole-repository commit match for
-  versioned v2 prefixes. Preserve the original prefix source commit in the
-  image provenance record.
-- The first core-only Resolute image may be labeled alpha only after the
-  included components compile and the complete rootfs/image audit passes.
-  It does not include PyTorch, rocBLAS, hipBLAS, or bitsandbytes, and it is
-  not physical Orange Pi/MI50 qualification.
-- The experimental ARM64 cross-build's Mesa/GLVND PPA runtime and GL/EGL
-  development archives are pinned by version and SHA-256 in the build script.
-  The package index is generated from those immutable records, not a live PPA
-  index. Refresh all package pins together; do not follow a floating PPA
-  revision. Run ARM64 chroots through the temporary device-enabled bind view
-  rather than remounting the persistent builder volume globally.
-- Keep publication opt-in. A local build must retain its manifest, source
-  revisions, patch/payload hashes, raw and compressed SHA-256 files, split
-  reassembly evidence, and Armbian log.
+This branch evaluates ROCm/TheRock as a separate ARM64/gfx906 build path. The existing ROCm 6.3.3 build and Resolute image integration remain the production baseline until the documented migration gates pass.
 
-
-## Isolated TheRock ARM64/gfx906 experiment
-
-- Read `experiments/therock/README.md`, its immutable `lock.json`, the source audit, and the native build script before changing this track.
-- Keep TheRock separate from the production ROCm 6.3.3 prefix, image, and builder. Never replace or mutate the production stack from an experimental build.
-- Verify the pinned upstream commit, version, GPU target, component exclusions, dependency closure, and source/submodule provenance. Do not advance the pin without reviewing the exact source changes and support matrix.
-- Treat source audit, host cross-build, native ARM64 build, Resolute ABI compatibility, and physical MI50 runtime as distinct evidence. None implies the next.
-- The expensive native build is manual-only and must use a dedicated Ubuntu 24.04 AArch64 runner and persistent filesystem with at least 240 GiB free. Do not run it in the production image-builder workspace.
-- Migration requires reproducible native ARM64 artifacts, a full dependency/ELF/ABI audit against Resolute, safe separate-prefix image packaging, and physical Orange Pi 5 Plus + MI50 validation. Until then, ROCm 6.3.3 remains the production baseline.
+- Read `experiments/therock/README.md`, `experiments/therock/lock.json`, `experiments/therock/audit.py`, `scripts/build-therock-arm64-gfx906.sh`, and `docs/PATCH-PROVENANCE.md` before changing the experiment.
+- Treat the exact TheRock commit, version, submodule graph, target Ubuntu release, and gfx906 target as pinned inputs. Do not advance TheRock main or update a lock entry without inspecting the exact source diff, GPU exclusions, toolchain, ARM64 support, and dependency closure.
+- Preserve the experimental boundary. Do not replace or mutate the production ROCm 6.3.3 scripts, image, CI path, or published artifacts as part of TheRock experimentation unless migration is explicitly authorized.
+- Distinguish project-authored integration scripts/audits from upstream TheRock implementation. Preserve upstream source attribution, license notices, exact dependency refs, and fetched-source provenance.
+- Audit both what is built and what is excluded. A successful TheRock configure/build on x86 is not proof of ARM64 target support; a successful ARM64 cross-build is not proof of gfx906 runtime support.
+- Use CI for deterministic lock/audit checks and a dedicated/manual native ARM64 build lane for expensive or resource-specific work. Retain full configure/build logs and artifact manifests.
+- Migration requires a source-level comparison, supported-component audit, complete dependency closure, reproducible native ARM64 build, image integration, and actual MI50 hardware validation. Keep the experiment isolated until every documented gate is met.

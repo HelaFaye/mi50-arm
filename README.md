@@ -1,9 +1,11 @@
 # MI50 on ARM64: running LLMs on an AMD Instinct MI50 32GB from an RK3588 board
 
-This repo has notes, scripts and experimental kernel/ROCm integration work for running LLM
+This repo has notes, scripts and experimental patches for running LLM
 inference (llama.cpp) on an **AMD Instinct MI50 (Vega 20, gfx906)** attached to an
 **ARM64** host. The main target is an **Orange Pi 5 Plus (RK3588)** with the card
 on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
+Patch origins, commit-level credits, upstream references and validation limits
+are recorded in [docs/PATCH-PROVENANCE.md](docs/PATCH-PROVENANCE.md).
 
 > **Status: not yet run on an MI50.** Everything that can be tested without the
 > card has been; [TESTING.md](TESTING.md) lists exactly what was run and what
@@ -33,24 +35,22 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
    32 GiB BAR, it won't fit, and amdgpu will never load. See
    [docs/HARDWARE.md](docs/HARDWARE.md#bar-space).
 3. **The kernel driver is the real risk.** RK3588 PCIe is not cache-coherent,
-   and stock amdgpu assumes it is. This is the same class of problem people hit
-   with GPUs on the Raspberry Pi 5. Stock Armbian kernels also don't build
-   amdgpu at all. [docs/KERNEL.md](docs/KERNEL.md) covers the Armbian build
-   extension, the firmware, and an experimental patch. For ROCm, the patch
-   must be paired with `HSA_USERPTR_FOR_PAGED_MEM=0`.
+   and stock amdgpu assumes it is. Stock Armbian kernels also don't build
+   amdgpu at all. [docs/KERNEL.md](docs/KERNEL.md) explains our current
+   experimental GTT patch and the external RK3588 patch set from Mario
+   Bălănică that we are evaluating but have not yet enabled. For ROCm, the GTT
+   workaround must be paired with `HSA_USERPTR_FOR_PAGED_MEM=0`.
 4. **Get Vulkan working first.** llama.cpp's Vulkan backend runs on Mesa RADV,
    which supports gfx906 and ships as an arm64 package. It needs no ROCm at all.
    If Vulkan works, the kernel side is healthy.
-5. **Build ROCm only if you want it.** AMD ships no aarch64 ROCm packages, so
-   `scripts/build-rocm-aarch64.sh` builds a minimal ROCm 6.3.3 for gfx906 from
-   source: compiler, runtime, HIP, rocBLAS and hipBLAS. A native AArch64 build
-   applies the required compatibility patches automatically: `0002` for
-   ROCR-Runtime's unguarded x86 intrinsics, `0007` for CLR's x86 memory
-   barriers, and `0003` for the CMake 4 policy change. The GPU code target is
-   gfx906; the host-side compiler and runtime are built for the machine running
-   the script. Run it on an AArch64 host to install an AArch64 ROCm stack. The
-   separate x86_64-to-AArch64 cross-build is experimental. See
-   [docs/ROCM.md](docs/ROCM.md) for the patch and cross-build details.
+5. **Build ROCm only if you want it.** AMD does not publish an official
+   aarch64 ROCm 6.3.3 package set for this board. The native script
+   `scripts/build-rocm-aarch64.sh` builds a minimal stack from source on ARM64;
+   it applies no ROCm source patches. The separate
+   `scripts/build-rocm-arm64-cross.sh` is an x86_64-to-AArch64 proof of
+   concept and applies a downstream patch series. Those are different build
+   paths; see [docs/ROCM.md](docs/ROCM.md) and
+   [docs/PATCH-PROVENANCE.md](docs/PATCH-PROVENANCE.md).
 
 ## Quick start
 
@@ -91,6 +91,43 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
   `LLAMA_FORK=mx ./scripts/build-llamacpp.sh hip`. Run it with `-lm dio`, and don't set
   `HSA_FORCE_FINE_GRAIN_PCIE=1` on RK3588, because the board's PCIe isn't coherent.
 
+## Acknowledgments & upstream references
+
+This project combines upstream APIs/specifications with local integration work.
+The following projects and researchers are credited as references or
+dependencies; this list does **not** imply that their code is copied into this
+repository or that they validated the Orange Pi 5 Plus + MI50 combination.
+
+- **ARM PCIe / eGPU work:** D. Scott Phillips and Ampere Computing for the
+  original Altra alignment-fixup / PCIe erratum work; Mario Bălănică for
+  `arm-pcie-gpu-patches` and its RK3588 + Radeon RX 580 testing; Yang Bo and
+  Jeff Geerling for Raspberry Pi ARM64 TTM coherency work; Joshua Warren for
+  related Apple Silicon non-coherent GTT work; and Interfacing Linux for its
+  RK3588 AMD eGPU report. See [patch provenance](docs/PATCH-PROVENANCE.md).
+- **MI50 hardware references:** `evilJazz`'s community VBIOS comparison,
+  including its credit to **Merom Green** for `V420.rom`; and
+  `nullkalahar/mi50-rocm7` for community notes and gfx906 rocBLAS/Tensile
+  recovery experience. These are reports, not AMD qualification.
+- **ROCm / GPU ABI references:** AMD ROCm / ROCR-Runtime, LLVM's AMDGPU
+  documentation and relocation definitions, Linux AMDGPU GFX9 / Vega20 SDMA
+  definitions, and the public `libdrm_amdgpu` API. The experimental HSA shim
+  re-declares only a partial ABI subset; it does not vendor the ROCR headers.
+- **ML build dependencies:** PyTorch and bitsandbytes Foundation for their
+  upstream source/build systems; ROCm component repositories (including
+  rocBLAS, hipBLAS, MIOpen and their dependencies) for the actual libraries.
+  This project uses **MIOpen**, not MIVision.
+- **Operational community notes:** Raffaele Spezia's MI50 inference guide for
+  its anecdotal graceful-shutdown / SDMA troubleshooting suggestions. We treat
+  them as leads to test, not established root causes.
+- **Prior research review:** Gemini Hydrogen supplied an earlier attribution
+  lead list. Its claims were checked against repository contents and public
+  source material; corrections and scope limits are recorded in the provenance
+  guide.
+
+The repository currently has no top-level `LICENSE` or `NOTICE` declaring a
+project-wide license. These acknowledgments do not grant licenses to any
+third-party materials; see the relevant upstream projects for their terms.
+
 ## Repo layout
 
 | Path | What it is |
@@ -100,86 +137,18 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/arm-cpu.sh` | What the ARM cores can execute: portable build flags, thread pinning, and a check that a build doesn't use missing instructions |
 | `scripts/cpu-threads-bench.sh` | Times llama.cpp with the fast cores, every core, and a longer thread spin, so the thread setup is measured rather than assumed |
 | `scripts/gpu-parity.sh` | Compares every operation on the GPU with the CPU (llama.cpp's `test-backend-ops`): catches stale reads from non-coherent PCIe |
-| `scripts/build-rocm-aarch64.sh` | Builds a minimal ROCm 6.3.3 for gfx906 from source; can resume from any stage |
-| `scripts/build-rocm-arm64-cross.sh` | Experimental x86-64-to-AArch64 cross-build of the core ROCm/HIP runtime for the Resolute image path; not physical GPU qualification |
-| `scripts/build-therock-arm64-gfx906.sh` | Separate, manual native ARM64 TheRock 10.3.0 gfx906 core build; never writes to the production ROCm prefix |
-| `experiments/therock/` | Immutable TheRock source pin, upstream capability audit, feature allowlist, build procedure, and migration gates |
-| `docs/PATCH-PROVENANCE.md` | Project patch sources, authorship, upstream references, and validation limits |
-| `scripts/run-mi50-resolute-image-local.sh` | Local-first Resolute Orange Pi 5 Plus core-image builder with resource preflight, rootfs audit, hashes and alpha manifest |
+| `scripts/build-rocm-aarch64.sh` | Native ARM64 build of a minimal ROCm 6.3.3 for gfx906; no ROCm source patches applied |
+| `scripts/build-rocm-arm64-cross.sh` | Experimental x86_64-to-AArch64 cross-build; applies the separate downstream patch series |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
-| `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
-| `patches/rk3588-1302-mi50-…` | Build fix for Armbian's rk3588-1301 HDMI series on the pinned Linux 6.18.67 (attaches `hdmi->connector`); staged by the Resolute image preparation |
+| `patches/0001-drm-amdgpu-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
+| `patches/0001-rocminfo-…` through `0011-…` | Cross-build-specific ROCm source patches; see provenance ledger |
+| `docs/PATCH-PROVENANCE.md` | Patch origins, introducing commits, credits, external references, and test status |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
 | `tests/test-check-mi50.sh` | Runs `check-mi50.sh` against six simulated systems (no hardware needed) |
 | `tests/hip-smoke.hip` | Error-checking HIP test: verifies 1 Mi values round-trip through the GPU |
-| `docs/HARDWARE-TESTS.md` | Ordered test commands for the real board, with pass criteria and what to send back |
-| `docs/PYTORCH-ARM64.md` | What prebuilt arm64 ROCm/PyTorch exists (Debian, Ubuntu, TheRock) and its gfx906 coverage |
-| `scripts/fetch-arm-pcie-gpu-patches.sh` | Copies Mario Bălănică's pinned arm-pcie-gpu-patches (the established RK3588 GPU kernel fix) into a patch dir |
-| `CREDITS.md` | Third-party material, licenses, and the missing repo LICENSE |
 | `TESTING.md` | What has been tested, how, and what still needs the real card |
 | `docs/BLUEPRINT-REVIEW.md` | What in the original blueprint is wrong, and why |
 | `docs/HARDWARE.md` | Adapter, power, cooling, BAR space |
 | `docs/KERNEL.md` | Kernel config, firmware, boot parameters, coherency |
 | `docs/ROCM.md` | Building ROCm on aarch64 and troubleshooting it |
 | `docs/PROXMOX.md` | Proxmox: official arm64 vs community port, patched kernel, LXC GPU sharing |
-
-
-## Build the Resolute Orange Pi 5 Plus base image
-
-The maintained local-first build path is documented in
-[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md). It builds the ARM64 ROCm/HIP
-core prefix, assembles the Resolute KDE image through Armbian's supported
-Docker build path, audits the target root filesystem, and stages checksums
-and a release manifest.
-
-On an x86-64 Linux build host, run the preflight before starting work:
-
-```bash
-MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
-  ./scripts/run-mi50-resolute-image-local.sh all --check-only
-```
-
-When it passes, run the build:
-
-```bash
-MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
-  ./scripts/run-mi50-resolute-image-local.sh all
-```
-
-The full build needs at least 24 GiB RAM and 120 GiB free persistent storage;
-Docker's data root also needs 50 GiB free when it is on a separate filesystem.
-This produces a **core platform image**, not yet a complete Carbide release:
-it includes the MI50 platform integration and core ROCm/HIP runtime, but not
-the Carbide inference engine or OmniCortex Studio. The first audited image is
-an alpha pre-release (70/100) with physical board and GPU gates explicitly
-marked untested. See [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md).
-
-
-## Experimental native ARM64 TheRock track
-
-TheRock 10.3.0 is evaluated in a separate, pinned ARM64/gfx906 experiment,
-merged in PR [#10](https://github.com/HelaFaye/mi50-arm/pull/10) at
-[`c45306f`](https://github.com/HelaFaye/mi50-arm/commit/c45306f63cab68b2b09ef789f3333641fde55dc7).
-Exact-head standard CI [49094953971](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953971),
-gfx906 compile/HSACO/bitsandbytes [49094953950](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953950),
-and TheRock source audit [49094953897](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953897)
-all passed. The physical MI50 job was skipped, and the native TheRock build has
-not been performed. This experiment does not replace the ROCm 6.3.3 production
-baseline or enter the Resolute image.
-The PR/main source-audit workflow checks the pinned upstream metadata. The
-native build is manual-only and requires a dedicated Ubuntu 24.04 AArch64
-runner with at least 240 GiB free on a separate persistent filesystem. Its
-artifacts remain in an isolated builder root. See
-[the experiment plan](experiments/therock/README.md) and
-[ROCm build/status notes](docs/ROCM.md).
-
-The HSA declarations in the separate gfx906 DRM/PM4 experiment are a limited,
-project-authored ABI subset. The corrected status constants, queue type width,
-packet layout, and kernel descriptor offsets now have compile-time assertions
-and deterministic source regression checks against the pinned public ROCR 6.3.3
-headers. This does not make the shim a drop-in ROCR runtime or hardware-tested.
-
-
-## Licensing and source provenance
-
-The recommended project license for original MI50 tooling and documentation is Apache-2.0, subject to contributor/rights clearance. Kernel/Armbian-derived patches and each ROCm/LLVM/bitsandbytes component keep their respective upstream terms. See [CREDITS.md](CREDITS.md), [the third-party inventory](THIRD_PARTY_INVENTORY.md), and [patch provenance](docs/PATCH-PROVENANCE.md). No root `LICENSE` has been adopted yet.

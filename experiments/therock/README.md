@@ -326,29 +326,3 @@ are true:
 - The production image can select either stack without mixing their files.
 
 Until then, production scripts and image overlays continue to use ROCm 6.3.3.
-
-
-## Merged integration evidence — 2026-12-13
-
-PR [#10](https://github.com/HelaFaye/mi50-arm/pull/10) merged the selective
-gfx906 HSA ABI and isolated TheRock ARM64 experiment into `main` at
-[`c45306f`](https://github.com/HelaFaye/mi50-arm/commit/c45306f63cab68b2b09ef789f3333641fde55dc7).
-The merged PR head was `7d2a83ce26c89749234ac67150dacf28ce6f454c`.
-
-All three exact-head workflows passed:
-
-- Standard MI50 CI:
-  [49094953971](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953971).
-- gfx906 compile checks:
-  [49094953950](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953950).
-  x86-64 and AArch64 compile/CTest checks passed, as did pinned ROCm 6.3.3
-  gfx906 HSACO generation and the bitsandbytes HIP backend build.
-- TheRock ARM64/gfx906 source audit:
-  [49094953897](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953897).
-
-The full self-hosted MI50 ROCm/PyTorch/bitsandbytes hardware job was skipped.
-The native TheRock 10.3.0 ARM64 build, dependency/ELF audit against the
-Resolute rootfs, image packaging, physical Orange Pi 5 Plus boot, and physical
-MI50/KFD/HIP runtime validation have **not** been performed. ROCm 6.3.3
-remains the production image baseline; this merge adds an isolated experiment,
-not a replacement.

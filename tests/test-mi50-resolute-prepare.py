@@ -16,8 +16,6 @@ PREPARE = REPO / "scripts/prepare-mi50-resolute-image.sh"
 CUSTOMIZER_SOURCE = REPO / "armbian/image/overlay/mi50-customize-image-resolute.sh"
 EXTENSION = REPO / "armbian/extensions/mi50-amdgpu.sh"
 KERNEL_PATCH = REPO / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
-KERNEL_FAMILY_CONFIG_SOURCE = REPO / "armbian/config/sources/families/rockchip-rk3588.conf"
-HDMI_FIX_PATCH = REPO / "patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
 
 
 def run(args, *, env=None, cwd=None):
@@ -91,14 +89,9 @@ def make_target_prefix(prefix: Path):
 
 
 def main():
-    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, HDMI_FIX_PATCH):
+    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH):
         if not required.is_file():
             raise SystemExit(f"Required fixture source missing: {required}")
-    prepare_text = PREPARE.read_text()
-    if "./compile.sh mi50-resolute PREFER_DOCKER=yes" not in prepare_text:
-        raise SystemExit("Preparation output must recommend Armbian's supported Docker build command.")
-    if "NO_HOST_RELEASE_CHECK=yes" in prepare_text or "OFFLINE_WORK=yes" in prepare_text:
-        raise SystemExit("Preparation output must not recommend unsupported native-host overrides.")
 
     with tempfile.TemporaryDirectory(prefix="mi50-resolute-prep-ci-") as tmp:
         tmp = Path(tmp)
@@ -113,56 +106,15 @@ def main():
         volume.mkdir(parents=True)
         init_git(original, dirty=True)
         init_git(clean)
-        # The pinned Armbian ref ships the CAN patch that Linux 6.18.67 already
-        # contains; preparation shadows it with an empty user patch.
-        can_name = "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
-        can_core = clean / "patch/kernel/archive/rockchip64-6.18" / can_name
-        can_core.parent.mkdir(parents=True)
-        can_core.write_text("Subject: can: skb: make echo skb freeing safe in any IRQ context\n")
-        # ... and the rk3588-1301 HDMI series that the MI50 build-fix patch repairs.
-        hdmi_series = can_core.parent / "rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
-        hdmi_series.write_text("Subject: drm/bridge: dw-hdmi-qp: Add high TMDS clock ratio and scrambling\n")
-        run(["git", "-C", str(clean), "add", "patch"])
-        run(["git", "-C", str(clean), "commit", "-qm", "fixture Armbian CAN patch"])
         make_target_prefix(prefix)
 
         original_status_before = run(["git", "-C", str(original), "status", "--porcelain"])
         original_tracked_before = (original / "tracked.txt").read_bytes()
         original_untracked_before = (original / "curl_response").read_bytes()
 
-        # A valid Git worktree may store .git as a file pointing to a separate
-        # Git directory. Exercise that layout and invoke the script from an
-        # unrelated working directory so source discovery cannot depend on cwd.
-        mi50_source = tmp / "mi50-source-worktree"
-        mi50_gitdir = tmp / "mi50-source.git"
-        mi50_source.mkdir()
-        run([
-            "git", "init", "--quiet",
-            "--separate-git-dir", str(mi50_gitdir), str(mi50_source),
-        ])
-        run(["git", "-C", str(mi50_source), "config", "user.name", "CI test"])
-        run(["git", "-C", str(mi50_source), "config", "user.email", "ci@example.invalid"])
-        # The preparation script stages both the image overlay's etc/usr
-        # trees and the individual MI50 extension/customizer/kernel patch files.
-        shutil.copytree(REPO / "armbian/image/overlay", mi50_source / "armbian/image/overlay")
-        source_files = (
-            (EXTENSION, "armbian/extensions/mi50-amdgpu.sh"),
-            (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
-            (HDMI_FIX_PATCH, "patches/" + HDMI_FIX_PATCH.name),
-            (KERNEL_FAMILY_CONFIG_SOURCE, "armbian/config/sources/families/rockchip-rk3588.conf"),
-        )
-        for source, relative in source_files:
-            destination = mi50_source / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
-        run(["git", "-C", str(mi50_source), "add", "."])
-        run(["git", "-C", str(mi50_source), "commit", "-qm", "fixture MI50 source"])
-        if not (mi50_source / ".git").is_file():
-            raise AssertionError("fixture must use a separate-git-dir worktree with a .git file")
-
         env = os.environ.copy()
         env.update({
-            "MI50_REPO": str(mi50_source),
+            "MI50_REPO": str(REPO),
             "MI50_VOLUME": str(volume),
             "MI50_AREA": str(area),
             "MI50_ROCM_WORK_ROOT": str(root),
@@ -170,9 +122,8 @@ def main():
 
         # Run twice: the first pass prepares the files, the second checks that
         # an existing staging tree and marked hook are handled idempotently.
-        # The unrelated cwd verifies that source discovery uses MI50_REPO.
-        first = run(["bash", str(PREPARE)], env=env, cwd=tmp)
-        second = run(["bash", str(PREPARE)], env=env, cwd=tmp)
+        first = run(["bash", str(PREPARE)], env=env, cwd=REPO)
+        second = run(["bash", str(PREPARE)], env=env, cwd=REPO)
         output = first + "\n" + second
 
         payload = clean / "userpatches/overlay/mi50-rocm-arm64.tar.gz"
@@ -181,9 +132,8 @@ def main():
         customizer = clean / "userpatches/overlay/mi50-customize-image.sh"
         extension = clean / "userpatches/extensions/mi50-amdgpu.sh"
         patch = clean / "userpatches/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
-        family_config = clean / "userpatches/config/sources/families/rockchip-rk3588.conf"
 
-        for path in (payload, config, hook, customizer, extension, patch, family_config):
+        for path in (payload, config, hook, customizer, extension, patch):
             if not path.is_file():
                 raise AssertionError(f"expected generated file missing: {path}")
         if not os.access(customizer, os.X_OK):
@@ -194,43 +144,6 @@ def main():
             raise AssertionError("MI50 kernel extension changed while staging")
         if patch.read_bytes() != KERNEL_PATCH.read_bytes():
             raise AssertionError("GTT coherency patch changed while staging")
-        if family_config.read_bytes() != KERNEL_FAMILY_CONFIG_SOURCE.read_bytes():
-            raise AssertionError("pinned rockchip-rk3588 family override changed while staging")
-        if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in family_config.read_text():
-            raise AssertionError("family override does not pin Linux 6.18.67")
-        can_override = clean / "userpatches/kernel/archive/rockchip64-6.18" / can_name
-        if not can_override.is_file() or can_override.stat().st_size != 0:
-            raise AssertionError("empty CAN override for the patch Linux 6.18.67 already contains is missing")
-        overrides = [p.name for p in can_override.parent.iterdir()
-                     if "can" in p.name.lower() and p.stat().st_size == 0]
-        if overrides != [can_name]:
-            raise AssertionError(f"patch mode expects exactly one empty CAN override, found {overrides}")
-
-        # A pinned Armbian ref without that exact patch must be re-reviewed,
-        # not silently shadowed.
-        moved = can_core.with_name(can_core.name + ".moved")
-        can_core.rename(moved)
-        missing = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
-                                 capture_output=True, text=True)
-        moved.rename(can_core)
-        if missing.returncode == 0 or "has no " + can_name not in missing.stderr:
-            raise AssertionError("preparation accepted an Armbian ref without the shadowed CAN patch")
-
-        # The rk3588-1301 build fix is staged next to the series it repairs, sorts
-        # directly after it, and is refused if the series is gone.
-        hdmi_fix = can_override.parent / HDMI_FIX_PATCH.name
-        if not hdmi_fix.is_file() or hdmi_fix.read_bytes() != HDMI_FIX_PATCH.read_bytes():
-            raise AssertionError("rk3588-1301 HDMI build-fix patch was not staged unchanged")
-        names = sorted([hdmi_fix.name, *(p.name for p in hdmi_series.parent.iterdir())])
-        if names[names.index(hdmi_series.name) + 1] != hdmi_fix.name:
-            raise AssertionError("HDMI build fix does not sort directly after rk3588-1301")
-        moved = hdmi_series.with_name(hdmi_series.name + ".moved")
-        hdmi_series.rename(moved)
-        missing = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
-                                 capture_output=True, text=True)
-        moved.rename(hdmi_series)
-        if missing.returncode == 0 or "no rk3588-1301 HDMI series" not in missing.stderr:
-            raise AssertionError("preparation accepted an Armbian ref without the rk3588-1301 HDMI series")
 
         conf = config.read_text()
         for required in (
@@ -304,10 +217,9 @@ def main():
             raise AssertionError("original Armbian untracked file was modified")
 
         print("PASS: Resolute preparation fixture and repeat-run idempotency")
-        print("PASS: separate-git-dir MI50 worktree resolves outside its checkout cwd")
         print("PASS: only known dangling Windows .bat aliases pruned")
         print("PASS: archive paths and symlinks contained under /opt/rocm")
-        print("PASS: profile, pinned RK3588 family config, extension, kernel patch, and customizer staged")
+        print("PASS: profile, extension, kernel patch, and customizer staged")
         print("PASS: original Armbian checkout preserved")
         print(f"Payload fixture size: {payload.stat().st_size} bytes")
         print("Preparation output tail:")

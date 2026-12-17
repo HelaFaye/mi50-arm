@@ -81,11 +81,11 @@ elif [ ! -d "$SOURCE/.git" ]; then
   fail "Refusing to use non-Git source path: $SOURCE"
 fi
 
-if [ -n "$(git -C "$SOURCE" status --porcelain --untracked-files=all)" ]; then
-  fail "Tracked or untracked working-tree changes exist in $SOURCE; inspect the checkout before retrying"
+if ! git -C "$SOURCE" diff --quiet || ! git -C "$SOURCE" diff --cached --quiet; then
+  fail "Tracked modifications exist in $SOURCE; inspect the checkout before retrying"
 fi
 git -C "$SOURCE" fetch --depth 1 origin "$ROCK_REF"
-git -C "$SOURCE" checkout --detach FETCH_HEAD
+git -C "$SOURCE" checkout --detach --force FETCH_HEAD
 ACTUAL_REF=$(git -C "$SOURCE" rev-parse HEAD)
 [ "$ACTUAL_REF" = "$ROCK_REF" ] || fail "TheRock checkout mismatch: $ACTUAL_REF != $ROCK_REF"
 
@@ -207,14 +207,14 @@ ARTIFACT_COUNT=$(find "$BUILD/artifacts" -name artifact_manifest.txt -type f | w
 
 ROCINFO=$(find -L "$BUILD/dist" -type f -name rocminfo -print -quit)
 [ -n "$ROCINFO" ] || fail 'Built distribution does not contain rocminfo'
-grep -q 'Machine:.*AArch64' < <(readelf -h "$ROCINFO") \
+readelf -h "$ROCINFO" | grep -q 'Machine:.*AArch64' \
   || fail "rocminfo is not an AArch64 executable: $ROCINFO"
 
 HIPCC=$(find -L "$BUILD/dist" -type f -name hipcc -print -quit)
 [ -n "$HIPCC" ] || fail 'Built distribution does not contain hipcc'
 CLANG=$(find -L "$BUILD/dist" -type f -name clang -print -quit)
 [ -n "$CLANG" ] || fail 'Built distribution does not contain the AMD LLVM clang executable'
-grep -q 'Machine:.*AArch64' < <(readelf -h "$CLANG") \
+readelf -h "$CLANG" | grep -q 'Machine:.*AArch64' \
   || fail "TheRock clang executable is not AArch64: $CLANG"
 
 log 'Generating pinned source/submodule provenance manifest.'

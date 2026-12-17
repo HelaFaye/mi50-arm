@@ -41,12 +41,7 @@ temperature:
 
 The `pcie3x4` controller's 64-bit prefetchable window is **1 GiB**
 (`0x9_0000_0000`–`0x9_3fff_ffff` in `rk3588-extra.dtsi`), with about 14 MiB of
-32-bit space. The RK3588 root port can also claim part of that window for
-its own BARs; arm-pcie-gpu-patches `0004-PCI-dwrockchip-Disable-root-port-BARs`
-exists because "root port BARs waste MMIO space, preventing large devices like
-GPUs from assigning their BARs" ([KERNEL.md](KERNEL.md#existing-patchset-arm-pcie-gpu-patches)).
-Check `lspci -vv -s <root port>` for `Region` lines if the GPU's BARs don't fit.
-The MI50 needs:
+32-bit space. The MI50 needs:
 
 | BAR | Purpose | Size |
 | --- | --- | --- |
@@ -86,6 +81,14 @@ options, in this order:
    `amdvbflash` on an x86 machine, keep a backup of the original image, and
    match the memory size (16 GB vs 32 GB) exactly.
 
+The 1 GiB range and the roughly 14 MiB 32-bit region above are read
+from the Orange Pi 5 Plus board's `rk3588-extra.dtsi` PCIe controller
+description and checked against the Linux PCI resource layout. Interfacing
+Linux's [RK3588 AMD GPU report](https://interfacinglinux.com/community/sbchardware/amd-gpu-on-the-rock-5-itx-rk3588/)
+independently notes limited prefetchable PCIe address space and lack of cache
+coherency, but does not publish these exact range values or our
+`-ENOTSUPP` BAR-resize explanation.
+
 The 1 GiB window is a hardware limit. A device tree change can't make it
 bigger.
 
@@ -93,9 +96,12 @@ bigger.
 
 Whether option 1 above is possible depends on the VBIOS. `check-mi50.sh` reads
 the version (`/sys/bus/pci/devices/<gpu>/vbios_version`, once amdgpu has bound)
-and says which case applies. These are the MI50 32 GB VBIOSes in the community
-comparison at
-<https://gist.github.com/evilJazz/14a4c82a67f2c52a6bb5f9cea02f5e13>:
+and says which case applies. The following MI50 32 GB VBIOS comparison is
+compiled by `evilJazz` in the
+[MI50 32 GB VBIOS gist](https://gist.github.com/evilJazz/14a4c82a67f2c52a6bb5f9cea02f5e13).
+The gist credits **Merom Green** (gfx906 Discord) for providing `V420.rom`.
+Its author cautions that the tested matrix applies to original AMD PCBs; a
+simplified aftermarket PCB may differ:
 
 | VBIOS | Card | Resizable BAR | Full BAR0 | On RK3588 |
 | --- | --- | --- | --- | --- |
