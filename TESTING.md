@@ -151,3 +151,67 @@ kernel inventory, or Resolute dependency-closure report is established.
 Keep the branch experimental and separate from production until the real
 cross-build stages, library architecture/kernel checks, and Resolute ABI
 audit pass. See [ROCm build boundaries](docs/ROCM.md#deferred-rocblashipblas-cross-build-extension).
+
+
+
+## 2026-12-13 — port pinned rocBLAS/hipBLAS cross-build stages
+
+The stale `feat/cross-rocblas-hipblas` branch was not merged: it was 5 commits
+ahead and 41 behind the current production `main`. Its five stage additions
+were ported onto a separate branch created from MI50 `main` at
+`6ed2dbdbda47881e738deb297fdfb44a66a46d2f`:
+
+- Branch: `work/rocblas-hipblas-cross-validation`.
+- Initial implementation commit: `a0ff1850c2470055bf8903afaccd9b9b03045d8f`.
+- Regression test: `tests/test-rocm-arm64-cross-blas.py`.
+- CI: the new test is added to the existing ROCm ARM64 cross-build regression
+  step; the existing workflow is reused rather than duplicated.
+- Source pins: rocBLAS `8ebd6c11c40b7cd785c78d8d5a032e37dc913924`,
+  Tensile `aca95d1743c243dd0dd0c8b924608bc915ce1ae7`,
+  hipBLAS-common `c0815cfbff6aa29d2640a624db5175c36e00b046`,
+  hipBLAS `e75831fa5e92638c8473bd01aea65a3df181d041`, and msgpack-c
+  `8c602e8579c7e7d65d6f9c6703c9699db3fb0488`.
+
+The `blas_verify` stage now requires AArch64 `librocblas.so` and
+`libhipblas.so`, plus a gfx906-named Tensile library entry. The subsequent
+existing `verify` stage audits recursive ELF dependencies and Noble symbol
+version ceilings.
+
+**Not yet run:** the static suite and CI for this branch, the full cross-BLAS
+build, output ELF/ABI audit against the Resolute 26.04 rootfs, or physical
+MI50 hardware validation. Do not merge or use this branch as an image source
+until those gates have been completed. The user's existing local worktree,
+uncommitted MI50 patch, and build directories were not modified by the remote
+branch operations.
+
+
+
+The final prefix audit classifies ELF64 AArch64 host objects separately from
+AMDGPU code objects. The latter are excluded from the host `DT_NEEDED` walk;
+the BLAS gate separately requires a gfx906 Tensile manifest and at least one
+AMDGPU ELF code object identified by its filename or ISA note. LLVM's AMDGPU
+ISA note mapping identifies `AMD:AMDGPU:9:0:6` and `9:0:7` as gfx906
+variants. This prevents valid GPU kernels from being mistaken for
+non-AArch64 host libraries while retaining strict host-library ABI checks.
+
+
+The standard CI also executes the real pinned BLAS `blas_fetch` and
+`msgpack` stages on a clean hosted x86-64 runner. This verifies all five
+source checkouts and installs the header-only msgpack dependency without
+requiring the target sysroot or GPU. It does **not** run the rocBLAS/Tensile
+or hipBLAS cross-build; those still require the persistent external builder.
+
+## 2026-12-13 — hipBLAS cross-Fortran configure requirement
+
+Upstream ROCm 6.3.3 hipBLAS CMake declares `project(... LANGUAGES CXX
+Fortran)` even when `BUILD_WITH_SOLVER=OFF`. The cross-BLAS path now checks
+for an AArch64 GNU Fortran compiler (default
+`aarch64-linux-gnu-gfortran`; override with `FORTRAN_COMPILER`), verifies
+its target triple, writes a sysroot-aware compiler wrapper into the isolated
+build directory, and sets
+`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY` for BLAS CMake configure
+probes.
+
+This was added after source inspection of the pinned upstream hipBLAS
+`rocm-6.3.3` CMakeLists. It is not evidence that the Fortran compiler is
+available on the user's host or that the full BLAS build has succeeded.

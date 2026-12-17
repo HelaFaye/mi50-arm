@@ -107,40 +107,69 @@ Details are in [KERNEL.md](KERNEL.md#rocm-needs-one-more-setting).
 
 When diagnosing discovery, do not pipe `rocminfo` directly into `grep`: that can discard its error text and hide the program's exit status. The read-only `scripts/check-mi50.sh` probe now runs it with `HSA_USERPTR_FOR_PAGED_MEM=0`, reports its exit status, and prints the full diagnostic output on failure. A successful probe must report a GPU agent named `gfx906`; PCI visibility in `lspci` alone is not GPU runtime qualification.
 
-## Deferred rocBLAS/hipBLAS cross-build extension
+## Experimental rocBLAS/hipBLAS ARM64 cross-build validation
 
-The remote branch
+The earlier experimental branch
 [`feat/cross-rocblas-hipblas`](https://github.com/HelaFaye/mi50-arm/tree/feat/cross-rocblas-hipblas)
-at `9f914dc40cf9bde2c99e839d32997ca0289c796c` adds five experimental stages
-to `scripts/build-rocm-arm64-cross.sh`: `blas_fetch`, `msgpack`,
-`hipblas_common`, `rocblas`, and `hipblas`. As of 2026-12-13 this branch
-is five commits ahead and forty behind MI50 `main`; its only changed file is
-the cross-build script.
+was five commits ahead and forty-one behind production `main`. Its five
+cross-BLAS stages have been ported, without merging the stale branch history,
+to the isolated validation branch
+[`work/rocblas-hipblas-cross-validation`](https://github.com/HelaFaye/mi50-arm/tree/work/rocblas-hipblas-cross-validation),
+created from MI50 `main` at `6ed2dbd`.
 
-Its generic CI runs
-[48246799072](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799072)
-and gfx906 compile workflow
-[48246799064](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799064)
-passed on that exact branch head. Those workflows do **not** execute the new
-BLAS stages. The branch's `tests/test-rocm-arm64-cross.py` is unchanged and
-contains no regression coverage for `blas_fetch`, msgpack, Tensile, rocBLAS or
-hipBLAS. No completed stage logs, AArch64 `librocblas.so`/`libhipblas.so`,
-or gfx906 Tensile kernel inventory have been provided as build evidence.
+The port adds exact source commit checks for:
 
-Do not confuse the successful native ARM64 `scripts/build-rocm-aarch64.sh`
-build recorded above with the separate x86-64-to-AArch64 cross-build
-experiment. The native build's rocBLAS/hipBLAS result does not qualify the
-cross-build stages. Keep the extension off production `main` and out of the
-Resolute image until all five stages have been run from a clean, pinned source
-state, both installed shared libraries are verified as AArch64, gfx906 Tensile
-kernels are present, and their full dependency closure and symbol-version
-ceilings pass against the actual Resolute rootfs.
+| Component | Release/tag | Commit |
+| --- | --- | --- |
+| rocBLAS | `rocm-6.3.3` | `8ebd6c11c40b7cd785c78d8d5a032e37dc913924` |
+| Tensile | rocBLAS `tensile_tag.txt` | `aca95d1743c243dd0dd0c8b924608bc915ce1ae7` |
+| hipBLAS-common | `rocm-6.3.3` | `c0815cfbff6aa29d2640a624db5175c36e00b046` |
+| hipBLAS | `rocm-6.3.3` | `e75831fa5e92638c8473bd01aea65a3df181d041` |
+| msgpack-c | `cpp-6.1.0` | `8c602e8579c7e7d65d6f9c6703c9699db3fb0488` |
 
-Before promotion, rebase/port the experiment onto current `main` without
-replacing its newer production build path, preserve any maintainer-local
-uncommitted fixes, add focused stage/pin/ELF regression tests, and rerun the
-native cross-build sequence. Generic CI, HSACO generation for the small HIP
-smoke, or QEMU startup alone is not proof of rocBLAS/hipBLAS completion.
+Tensile's commit is checked both against its upstream release ref and the
+exact commit required by rocBLAS. The msgpack-c tag is also checked against
+its resolved commit. The cross-toolchain keeps host-runnable LLVM/Tensile
+tools separate from the AArch64 sysroot and target ROCm prefix, and limits
+generated device kernels to `gfx906`.
+
+The ROCm 6.3.3 hipBLAS CMake project enables the Fortran language even when
+`BUILD_WITH_SOLVER=OFF`. The cross-build therefore requires an
+AArch64-targeting GNU Fortran compiler (default:
+`aarch64-linux-gnu-gfortran`, configurable with `FORTRAN_COMPILER`). The
+script checks its target triple, wraps it with the Noble sysroot, and sets
+`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY` for BLAS CMake
+configuration so cross-compiler probes do not try to link host executables.
+
+The default build sequence now includes `blas_fetch`, `msgpack`,
+`hipblas_common`, `rocblas`, `hipblas`, and `blas_verify`. The BLAS
+verification stage requires both `librocblas.so` and `libhipblas.so` to be
+AArch64, requires a gfx906-named Tensile library entry, and inspects the
+Tensile directory for AMDGPU ELF code objects whose ISA note or name identifies
+gfx906. The general ELF audit distinguishes AMDGPU code objects from AArch64
+host libraries rather than incorrectly applying host ABI checks to GPU
+binaries. The subsequent `verify` stage checks the full installed target
+prefix, recursive `DT_NEEDED` dependency closure, build-host path leakage,
+and Noble `GLIBC`/`GLIBCXX`/`CXXABI` symbol-version ceilings.
+
+The regression suite
+[`tests/test-rocm-arm64-cross-blas.py`](../tests/test-rocm-arm64-cross-blas.py)
+is wired into the existing `.github/workflows/ci.yml` cross-build regression
+step. It tests source pins, stage ordering and dispatch, the host/target
+toolchain split, AArch64 Fortran setup, gfx906 CMake options, and the artifact
+verification gates. CI also executes the actual `blas_fetch` and `msgpack`
+stages on a clean hosted x86-64 runner, verifying the upstream source pins and
+installing the header-only msgpack dependency. This does not execute the
+large rocBLAS/Tensile or hipBLAS cross-build.
+
+**Build qualification remains outstanding.** No actual cross-BLAS build,
+AArch64 rocBLAS/hipBLAS library pair, gfx906 Tensile inventory, or final
+Resolute 26.04 dependency/ABI report is established by this port alone.
+Keep the work off production `main` and out of the Resolute image until the
+full sequence has run on the external x86-64 builder, and its outputs have
+passed the ELF/ABI audit against the actual Resolute rootfs. QEMU startup,
+small HIP smoke compilation, and CI source checks are not substitutes for
+this build evidence or physical Orange Pi 5 Plus + MI50 runtime testing.
 
 ## llama.cpp tips for the MI50
 
