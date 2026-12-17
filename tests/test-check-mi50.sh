@@ -136,19 +136,11 @@ check() { # check <root> -> sets OUT, RC
 }
 
 mkroot "$WORK/healthy"; check "$WORK/healthy"
-mkroot "$WORK/mislocated" mislocated; check "$WORK/mislocated"
-run "PCI sysfs BDF must match the domain-qualified lspci address" 1 \
-    'FAIL\\] PCI sysfs device path missing: .*sys/bus/pci/devices/0004:41:00.0'
-
-mkroot "$WORK/wrongvendor"; echo 0x1234 > "$WORK/wrongvendor/sys/bus/pci/devices/$GPU/vendor"; check "$WORK/wrongvendor"
-run "PCI sysfs vendor must match AMD vendor 0x1002" 1 \
-    'FAIL\\] PCI sysfs vendor mismatch .*expected 0x1002, found 0x1234'
-
 run "healthy non-coherent RK3588" 0 '\[PASS\] found .*1002:66a1' 'PASS\] link is Gen3' \
     'BAR0: 0x0000000900000000  256 MiB' 'BAR5: .*512 KiB' 'NOT DMA-coherent' 'PASS\] amdgpu is bound' \
     'CONFIG_HSA_AMD=y' 'gfx_target_version=90006' 'HSA_USERPTR_FOR_PAGED_MEM=0' \
     'PCI sysfs path .*sys/bus/pci/devices/0004:41:00.0 reports vendor=0x1002 device=0x66a1' \
-    'PASS\\] /dev/kfd exists' 'render node\\(s\\): renderD128' 'KFD node 1: gfx_target_version=90006' \
+    'PASS\] /dev/kfd exists' 'render node\(s\): renderD128' 'KFD node 1: gfx_target_version=90006' \
     'rocminfo reports an MI50-compatible gfx906 GPU agent' 'exit status: 0' 'Done: 0 failure'
 if grep -Fqx -- '-D -nn -d 1002:' "$WORK/healthy/mock/lspci-calls"; then
   echo "ok   - PCI inventory queries lspci for AMD vendor 1002"
@@ -167,6 +159,14 @@ if [ "$(cat "$WORK/healthy/mock/rocminfo-override")" = unset ]; then
 else
   echo "FAIL - rocminfo probe retains HSA_OVERRIDE_GFX_VERSION"; T_FAIL=$((T_FAIL+1))
 fi
+
+mkroot "$WORK/mislocated" mislocated; check "$WORK/mislocated"
+run "PCI sysfs BDF must match the domain-qualified lspci address" 1 \
+    'FAIL\] PCI sysfs device path missing: .*sys/bus/pci/devices/0004:41:00.0'
+
+mkroot "$WORK/wrongvendor"; echo 0x1234 > "$WORK/wrongvendor/sys/bus/pci/devices/$GPU/vendor"; check "$WORK/wrongvendor"
+run "PCI sysfs vendor must match AMD vendor 0x1002" 1 \
+    'FAIL\] PCI sysfs vendor mismatch .*expected 0x1002, found 0x1234'
 
 mkroot "$WORK/rocminfofail" rocminfofail; check "$WORK/rocminfofail"
 run "rocminfo nonzero exit and KFD diagnostic are preserved" 1 \
