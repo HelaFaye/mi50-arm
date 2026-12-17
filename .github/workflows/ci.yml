@@ -59,6 +59,23 @@ jobs:
             echo "applies to $tag"
           done
 
+  mi50-discovery-qemu:
+    name: MI50 discovery paths on ARM64 (QEMU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Register ARM64 user-mode emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Run MI50 discovery fixtures in ARM64 userspace
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -w /src ubuntu:24.04 \
+            bash -euc './tests/test-check-mi50.sh'
+
   mi50-kernel-object:
     name: Compile patched AMDGPU TTM object (Linux v6.18, arm64)
     runs-on: ubuntu-24.04-arm
