@@ -184,7 +184,7 @@ def main():
             "# named rockchip-rk3588.conf so it is sourced after the core family config.\n"
             "#\n"
             "# Pin the current branch to the verified Linux 6.18.67 stable revision.\n"
-            "if [[ \"\${BRANCH:-}\" == \"current\" ]]; then\n"
+            "if [[ \"${BRANCH:-}\" == \"current\" ]]; then\n"
             "    declare -g KERNELBRANCH=\"commit:18432203ad73e7a43af5a25973d8c8f0746a8121\"\n"
             "fi\n"
         )
@@ -202,7 +202,7 @@ def main():
 
         # Unknown local edits are never overwritten by the migration path.
         family_after_migration = legacy_family_config.read_bytes()
-        legacy_family_config.write_bytes(family_after_migration + b"# local edit must be preserved\\n")
+        legacy_family_config.write_bytes(family_after_migration + b"# local edit must be preserved\n")
         unknown_before = legacy_family_config.read_bytes()
         unknown = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
                                  capture_output=True, text=True)
