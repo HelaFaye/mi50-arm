@@ -469,7 +469,7 @@ grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG_TEXT" \
 # build's log under the package version, and checks the kernel evidence in the
 # log that built the exact package installed in this image.
 KERNEL_PKG_VERSION=$(grep -o 'linux-image-current-rockchip64 = [^ ]*' "$BUILD_LOG_TEXT" | tail -n 1 | awk '{print $3}')
-[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.67-[A-Za-z0-9-]+$ ]] \
+[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.68-[A-Za-z0-9-]+$ ]] \
   || fail "Could not identify the Linux 6.18.68 kernel package installed in the image from $BUILD_LOG"
 KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
