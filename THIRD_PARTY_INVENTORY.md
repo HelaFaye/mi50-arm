@@ -14,7 +14,7 @@ There is no root `LICENSE` at the reviewed baseline. Do not add bulk SPDX header
 
 | Local path | Modified/source component | Exact source / pin | Applicable license treatment |
 |---|---|---|---|
-| `patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` | Linux `drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c` | Linux kernel source; applied to selected Armbian kernel | GPL-2.0-only kernel-derived patch. Do not mark Apache-2.0. Patch header still uses a placeholder identity; see authorship blocker below. |
+| `patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` | Linux `drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c` | Linux kernel source; applied to selected Armbian kernel | GPL-2.0-only kernel-derived patch. Patch header identifies Alisha Faye; retain GPL-2.0-only and do not mark Apache-2.0. No DCO sign-off is added. |
 | `patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch` | Linux Rockchip DRM / Armbian RK3588 patch stack | Linux 6.18.67 and the pinned Armbian HDMI patch series | GPL-2.0-only kernel-derived patch. Keep its narrow applicability note. |
 | `armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch` | Armbian build framework `lib/functions/host/mountpoints.sh` | Armbian build framework source | GPL-2.0; it modifies Armbian framework code. |
 | `patches/0001-rocminfo-cross-system-processor.patch` | ROCm `rocminfo` | `ROCm/rocminfo@245f5e7d21f7a49c89a2ff304eaa80131c33dbf9` (`rocm-6.3.3`) | NCSA; exact source `License.txt`. |
@@ -77,12 +77,3 @@ The following files were fetched from the exact source revisions already pinned 
 | bitsandbytes `LICENSE` | Opens with the MIT License and the Facebook, Inc. and affiliates copyright notice. |
 
 This is a source-license-file check for these pinned patches, not a complete ROCm installed-prefix SBOM. Nested LLVM/ROCm dependencies, installed components and built binaries still require artifact-derived license and notice collection.
-
-
-## 2026-12-17 maintainer authorship declaration
-
-The maintainer, Alisha Faye (HelaFaye), declares authorship of original MI50-project code, scripts, diagnostics, tests, examples and documentation except where a source or component is separately identified as upstream, third-party, copied or adapted material. The rewritten branch snapshots record Alisha Faye as author and committer.
-
-This declaration does not alter any third-party conditions. Linux-derived patches remain GPL-2.0-only; Armbian inputs remain GPL-2.0; ROCm components retain their individual NCSA, MIT and exact component-specific license texts; TheRock, llama.cpp, bitsandbytes, firmware, VBIOS, models and package inputs retain the terms recorded above.
-
-The proposed Apache-2.0 scope remains limited to original MI50-project files. No root license, bulk SPDX headers or DCO sign-off has been added by this declaration. A release still requires a complete artifact-derived SBOM and notice bundle.
