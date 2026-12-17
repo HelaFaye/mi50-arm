@@ -119,7 +119,7 @@ isolated cached kernel worktree; the runner explicitly clears both optional
 remote-push settings.
 
 The runner requires the log to prove that the intended RK3588 family override
-and pinned Linux 6.18.67 source were selected, the empty CAN override was
+and pinned Linux 6.18.68 source were selected, the empty CAN override was
 skipped, the remaining CAN patch families were retained, and Armbian reached
 its `PATCH_ONLY` stop before compilation. A standard-library Python verifier
 strips ANSI sequences and rejects individual patch failures, the failed-patch
@@ -147,7 +147,7 @@ file or tracked Armbian worktree modifications, preserves other
 userpatches overrides, and reverses the temporary Armbian `.tmp` source
 patch plus tmpfs mount during cleanup.
 
-The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.67 at
+The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.68 at
 `commit:18432203ad73e7a43af5a25973d8c8f0746a8121`. The override is installed as
 `userpatches/config/sources/families/rockchip-rk3588.conf`: Armbian resolves
 the family file from the initial board value `BOARDFAMILY=rockchip-rk3588`
@@ -343,10 +343,10 @@ do not silently rebuild during promotion.
 
 The first successful downloadable Resolute build is expected to be
 **ALPHA (70/100)**. Its manifest, release title, and download notes must state
-the tier, score, and hardware limitations. The core-only image includes the
-ARM64 ROCm/HIP core and MI50 kernel integration, but not PyTorch, rocBLAS,
-hipBLAS, or bitsandbytes. Separate compile jobs for those projects do not
-mean that those packages are installed in this image.
+the tier, score, and hardware limitations. The MI50 platform image includes the ARM64 ROCm/HIP runtime, rocBLAS,
+hipBLAS, gfx906 Tensile kernels and MI50 kernel integration. It does not
+include PyTorch or bitsandbytes. The image audit checks that the BLAS
+libraries and gfx906 Tensile kernels are present in the packaged payload.
 
 
 The raw image remains on the selected local or self-hosted builder filesystem under:
@@ -382,9 +382,9 @@ MI50 systemd and udev integration, and presence of the built `amdgpu.ko`
 module.
 
 It also requires a build log for the exact kernel package installed in the
-image (its version, for example `6.18.67-S1843-…-R448a`, hashes the source,
+image (its version, for example `6.18.68-S1843-…-R448a`, hashes the source,
 config and patch set). That log must show:
-- the pinned Linux 6.18.67 source;
+- the pinned Linux 6.18.68 source;
 - the MI50 GTT patch;
 - the skipped CAN override;
 - the rk3588-1301 HDMI build fix;
