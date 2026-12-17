@@ -20,7 +20,7 @@ There is no root `LICENSE` at the reviewed baseline. Do not add bulk SPDX header
 | `patches/0001-rocminfo-cross-system-processor.patch` | ROCm `rocminfo` | `ROCm/rocminfo@245f5e7d21f7a49c89a2ff304eaa80131c33dbf9` (`rocm-6.3.3`) | NCSA; exact source `License.txt`. |
 | `patches/0002-rocr-runtime-aarch64-intrinsics.patch` | ROCm ROCR Runtime | `ROCm/ROCR-Runtime@637eaec61186cc1f73480d99095ac4a3b2597242` (`rocm-6.3.3`) | NCSA; exact source `LICENSE.txt`. |
 | `patches/0003-device-libs-cmake4-cmp0053.patch` | ROCm Device Libraries `amd/device-libs/cmake/OCL.cmake` | `ROCm/llvm-project@e5bf7e55c91490b07c49d8960fa7983d864936c4` (`rocm-6.3.3`) | NCSA; exact `amd/device-libs/LICENSE.TXT`. |
-| `patches/0004-comgr-cross-host-tools.patch` | AMD Comgr `amd/comgr/**` | Same `ROCm/llvm-project@e5bf7e55c91490b07c49d8960fa7983d864936c4` | Preserve exact `amd/comgr/LICENSE.txt`. That file's AMD permission text is not headed with an SPDX expression; AMD's current component index lists Comgr as University of Illinois/NCSA. Do not rewrite or normalize the version-specific license text without checking the exact source. |
+| `patches/0004-comgr-cross-host-tools.patch` | AMD Comgr `amd/comgr/**` | Same `ROCm/llvm-project@e5bf7e55c91490b07c49d8960fa7983d864936c4` | Preserve exact `amd/comgr/LICENSE.txt`. At this pinned 6.3.3 revision, its text contains a MIT-style permissive grant plus an AMD non-endorsement condition; AMD's current component index classifies Comgr as NCSA. Because the pinned text and current matrix are not an obvious one-to-one match, do not normalize to either SPDX expression without upstream clarification. |
 | `patches/0005-clr-cross-host-tools-and-hip-config.patch` | CLR `hipamd/**` | `ROCm/clr@a9a80e791da96df2abca177321d11a0af5f1064a` (`rocm-6.3.3`) | MIT; exact `hipamd/LICENSE.txt`. |
 | `patches/0006-hip-lang-config-cross-target.patch` | HIP language package | `ROCm/HIP@4f263b6e90770c55c694af6beb0924db084b952f` (`rocm-6.3.3`) | MIT; exact `LICENSE.txt`. |
 | `patches/0007-clr-aarch64-memory-barriers.patch` | CLR `hipamd/**` and ROCclr | `ROCm/clr@a9a80e791da96df2abca177321d11a0af5f1064a` (`rocm-6.3.3`) | MIT; component license files at `hipamd/LICENSE.txt` and `rocclr/LICENSE.txt`. |
@@ -60,3 +60,20 @@ The other ROCm cross-build patches are recorded as HelaFaye-authored in Git hist
 - For installed ROCm prefixes, capture the actual `/opt/rocm/share/doc/<component-name>/` license files or corresponding component paths from the selected build.
 - Track proprietary/redistribution-restricted firmware, VBIOS, model weights and package artifacts separately; do not put them under the project license.
 - Generate an artifact-derived SBOM and notice bundle for each image/profile. The current repository inventory is not a build SBOM.
+
+
+## 2026-12-17 verification addendum — pinned ROCm license-file check
+
+The following files were fetched from the exact source revisions already pinned above. This confirms why the inventory must retain per-component license texts rather than apply a blanket ROCm license:
+
+| Component | Exact pinned license-file result |
+|---|---|
+| rocminfo `License.txt` | Opens with the University of Illinois/NCSA Open Source License. |
+| ROCR Runtime `LICENSE.txt` | Opens with the University of Illinois/NCSA Open Source License. |
+| ROCm Device Libraries `amd/device-libs/LICENSE.TXT` | Opens with the ROCm-Device-Libs Release License and University of Illinois/NCSA Open Source License. |
+| Comgr `amd/comgr/LICENSE.txt` | Contains the permissive MIT-style grant and conditions, including AMD's non-endorsement clause; the file is not headed with an SPDX identifier. The current component matrix says NCSA, so keep both source facts visible and retain the exact pinned text pending clarification. |
+| CLR `hipamd/LICENSE.txt` and `rocclr/LICENSE.txt` | Both contain MIT license text with their component-specific AMD copyright years. |
+| HIP `LICENSE.txt` | Contains MIT license text with HIP's component-specific AMD copyright year. |
+| bitsandbytes `LICENSE` | Opens with the MIT License and the Facebook, Inc. and affiliates copyright notice. |
+
+This is a source-license-file check for these pinned patches, not a complete ROCm installed-prefix SBOM. Nested LLVM/ROCm dependencies, installed components and built binaries still require artifact-derived license and notice collection.
