@@ -303,6 +303,6 @@ The exact ROCm 6.3.3 component tag commits and their license files were inspecte
 
 See `../THIRD_PARTY_INVENTORY.md` for the detailed path/revision table.
 
-The AMDGPU and HDMI kernel patch files still carry `From: mi50-arm <noreply@example.invalid>`. Git history records a Claude-authored commit and an explicit Claude Opus 5.5 co-author credit for the original AMDGPU patch; that historical record does not fill a valid human patch author or DCO `Signed-off-by` field. Do not invent or substitute an identity. Resolve the intended human attribution/sign-off before upstream submission or final header normalization. The software cross-build patches remain attributed by Git history to HelaFaye; verify the complete contribution history before a project-wide license grant.
+The AMDGPU and HDMI kernel patch files now identify `Alisha Faye <1487129+HelaFaye@users.noreply.github.com>` as their patch author. No DCO `Signed-off-by` line has been added. The maintainer must explicitly provide that certification before any upstream submission; it is not implied by the patch author field. The software cross-build patches are original MI50-project adaptations by Alisha Faye, while their modified ROCm components retain the upstream component licenses.
 
 This review does not establish actual target hardware behavior, and the third-party inventory is not a generated installed-prefix/image SBOM.
