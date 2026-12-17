@@ -21,6 +21,9 @@ BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
 KERNEL_SOURCE_REF=commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60
+# SHA-256 of the exact Linux 6.18.67 family override previously installed by
+# this builder. Only this known generated file may be migrated automatically.
+LEGACY_FAMILY_CONFIG_SHA256=648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9
 KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf
 BUILD_JOBS=${MI50_BUILD_JOBS:-4}
 LLVM_JOBS=${MI50_LLVM_JOBS:-4}
@@ -283,12 +286,23 @@ if [ "$MODE" = patch ]; then
   mkdir -p "$(dirname "$FAMILY_CONFIG")"
   FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$$"
   install -m 0644 "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG_TMP"
-  if [ -e "$FAMILY_CONFIG" ]; then
-    if ! cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+  if [ -e "$FAMILY_CONFIG" ] || [ -L "$FAMILY_CONFIG" ]; then
+    if [ -L "$FAMILY_CONFIG" ] || [ ! -f "$FAMILY_CONFIG" ]; then
       rm -f "$FAMILY_CONFIG_TMP"
-      fail "Existing $FAMILY_CONFIG differs from the pinned MI50 family config; refusing to overwrite."
+      fail "Existing $FAMILY_CONFIG is not a regular file; refusing to replace it."
     fi
-    rm -f "$FAMILY_CONFIG_TMP"
+    if cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+      rm -f "$FAMILY_CONFIG_TMP"
+    else
+      EXISTING_FAMILY_CONFIG_SHA=$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')
+      if [ "$EXISTING_FAMILY_CONFIG_SHA" = "$LEGACY_FAMILY_CONFIG_SHA256" ]; then
+        log "Migrating the exact previous Linux 6.18.67 family override to the pinned Linux 6.18.68 override."
+        mv -f -- "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
+      else
+        rm -f "$FAMILY_CONFIG_TMP"
+        fail "Existing $FAMILY_CONFIG differs from both the current pin and the recognized previous pin; refusing to overwrite."
+      fi
+    fi
   else
     mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
   fi
