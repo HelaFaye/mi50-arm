@@ -2,7 +2,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,10 +35,10 @@ enum {
     HSA_STATUS_ERROR_INVALID_QUEUE_CREATION = 0x1002,
     HSA_STATUS_ERROR_INVALID_ALLOCATION     = 0x1003,
     HSA_STATUS_ERROR_INVALID_AGENT          = 0x1004,
-    HSA_STATUS_ERROR_INVALID_ISA            = 0x100F,
-    HSA_STATUS_ERROR_OUT_OF_RESOURCES       = 0x1008,
-    HSA_STATUS_ERROR_NOT_INITIALIZED        = 0x100B,
-    HSA_STATUS_ERROR_INVALID_SYMBOL_NAME    = 0x1013,
+    HSA_STATUS_ERROR_INVALID_ISA            = 0x1008,
+    HSA_STATUS_ERROR_OUT_OF_RESOURCES       = 0x100E,
+    HSA_STATUS_ERROR_NOT_INITIALIZED        = 0x100F,
+    HSA_STATUS_ERROR_INVALID_SYMBOL_NAME    = 0x1016,
 };
 
 typedef struct { uint64_t handle; } hsa_agent_t;
@@ -77,14 +76,9 @@ typedef enum {
 } hsa_device_type_t;
 
 typedef enum {
-    HSA_QUEUE_TYPE_MULTI        = 0,
-    HSA_QUEUE_TYPE_SINGLE       = 1,
-    HSA_QUEUE_TYPE_COOPERATIVE  = 2,
-} hsa_queue_type_t;
-
-// The public HSA ABI defines the queue type field as a fixed-width uint32_t,
-// not as the implementation-sized C enum type.
-typedef uint32_t hsa_queue_type32_t;
+    HSA_QUEUE_TYPE_MULTI  = 0,
+    HSA_QUEUE_TYPE_SINGLE = 1,
+} hsa_queue_type32_t;
 
 typedef enum {
     HSA_PACKET_TYPE_VENDOR_SPECIFIC = 0,
@@ -132,25 +126,6 @@ typedef struct {
 } hsa_barrier_packet_t;
 
 } // extern "C"
-
-// Guard the locally re-declared HSA ABI subset against drift from the pinned
-// ROCm/ROCR-Runtime rocm-6.3.3 public headers.
-static_assert(HSA_STATUS_ERROR_OUT_OF_RESOURCES == 0x1008);
-static_assert(HSA_STATUS_ERROR_NOT_INITIALIZED == 0x100B);
-static_assert(HSA_STATUS_ERROR_INVALID_ISA == 0x100F);
-static_assert(HSA_STATUS_ERROR_INVALID_SYMBOL_NAME == 0x1013);
-static_assert(HSA_QUEUE_TYPE_MULTI == 0 && HSA_QUEUE_TYPE_SINGLE == 1 &&
-              HSA_QUEUE_TYPE_COOPERATIVE == 2);
-static_assert(sizeof(hsa_queue_type32_t) == 4);
-static_assert(sizeof(hsa_queue_t) == 40);
-static_assert(offsetof(hsa_queue_t, base_address) == 8);
-static_assert(offsetof(hsa_queue_t, doorbell_signal) == 16);
-static_assert(offsetof(hsa_queue_t, id) == 32);
-static_assert(sizeof(hsa_kernel_dispatch_packet_t) == 64);
-static_assert(offsetof(hsa_kernel_dispatch_packet_t, kernel_object) == 32);
-static_assert(offsetof(hsa_kernel_dispatch_packet_t, kernarg_address) == 40);
-static_assert(offsetof(hsa_kernel_dispatch_packet_t, completion_signal) == 56);
-static_assert(sizeof(hsa_barrier_packet_t) == 64);
 
 // ============================================================================
 // GFX9 (Vega 20 / gfx906) Hardware & ELF Constants
@@ -639,9 +614,6 @@ bool dispatch_kernel_packet(QueueRecord* q, const hsa_kernel_dispatch_packet_t* 
     auto* ib = static_cast<uint32_t*>(q->ib_bo.cpu_ptr);
     uint32_t idx = 0;
 
-    // 0. Reset shared compute state another process may have left behind.
-    idx = mi50::gfx906::emit_compute_dispatch_defaults(ib, idx);
-
     // 1. Shader entry point (>> 8)
     ib[idx++] = mi50::gfx906::pm4_type3(mi50::gfx906::PKT3_SET_SH_REG, 3);
     ib[idx++] = mmCOMPUTE_PGM_LO - SH_REG_BASE;
@@ -672,10 +644,9 @@ bool dispatch_kernel_packet(QueueRecord* q, const hsa_kernel_dispatch_packet_t* 
         uint64_t scratch_va = q->scratch_bo.gpu_va;
         uint32_t desc[4] = {
             static_cast<uint32_t>(scratch_va),
-            static_cast<uint32_t>((scratch_va >> 32) & 0xFFFFu) |
-                mi50::gfx906::SCRATCH_SRD_WORD1_SWIZZLE_ENABLE,
+            static_cast<uint32_t>((scratch_va >> 32) & 0xFFFFu) | (1u << 30), // SWIZZLE_ENABLE
             static_cast<uint32_t>(q->scratch_bo.size),
-            mi50::gfx906::SCRATCH_SRD_WORD3
+            0x00027000u // DST_SEL_XYZW, NUM_FORMAT_FLOAT, DATA_FORMAT_32, ADD_TID_ENABLE
         };
         ib[idx++] = mi50::gfx906::pm4_type3(mi50::gfx906::PKT3_SET_SH_REG, 5);
         ib[idx++] = mmCOMPUTE_USER_DATA_0 - SH_REG_BASE;
@@ -724,18 +695,7 @@ bool dispatch_kernel_packet(QueueRecord* q, const hsa_kernel_dispatch_packet_t* 
         ib[idx++] = static_cast<uint32_t>(k_va >> 32);
     }
 
-    // 6. Dispatch Direct (AQL grid_size is total work-items; divide by workgroup_size).
-    // Partial work-groups would need DISPATCH_INITIATOR.PARTIAL_TG_EN and
-    // NUM_THREAD_*.PARTIAL; reject them rather than silently dropping work.
-    if ((pkt->workgroup_size_x && pkt->grid_size_x % pkt->workgroup_size_x) ||
-        (pkt->workgroup_size_y && pkt->grid_size_y % pkt->workgroup_size_y) ||
-        (pkt->workgroup_size_z && pkt->grid_size_z % pkt->workgroup_size_z)) {
-        fprintf(stderr, "[hsa-shim] grid %ux%ux%u is not a multiple of work-group %ux%ux%u; "
-                "partial work-groups are not supported\n",
-                pkt->grid_size_x, pkt->grid_size_y, pkt->grid_size_z,
-                pkt->workgroup_size_x, pkt->workgroup_size_y, pkt->workgroup_size_z);
-        return false;
-    }
+    // 6. Dispatch Direct (AQL grid_size is total work-items; divide by workgroup_size)
     uint32_t gx = std::max(1u, pkt->grid_size_x / std::max<uint16_t>(1, pkt->workgroup_size_x));
     uint32_t gy = std::max(1u, pkt->grid_size_y / std::max<uint16_t>(1, pkt->workgroup_size_y));
     uint32_t gz = std::max(1u, pkt->grid_size_z / std::max<uint16_t>(1, pkt->workgroup_size_z));

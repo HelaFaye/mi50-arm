@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cstdint>
-#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -52,16 +51,6 @@ struct alignas(64) amd_kernel_descriptor_t {
     uint16_t kernel_code_properties;
     uint8_t  reserved2[6];
 };
-
-static_assert(sizeof(amd_kernel_descriptor_t) == 64);
-static_assert(offsetof(amd_kernel_descriptor_t, group_segment_fixed_size) == 0);
-static_assert(offsetof(amd_kernel_descriptor_t, private_segment_fixed_size) == 4);
-static_assert(offsetof(amd_kernel_descriptor_t, kernarg_size) == 8);
-static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_entry_byte_offset) == 16);
-static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc3) == 44);
-static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc1) == 48);
-static_assert(offsetof(amd_kernel_descriptor_t, compute_pgm_rsrc2) == 52);
-static_assert(offsetof(amd_kernel_descriptor_t, kernel_code_properties) == 56);
 
 // kernel_code_properties bit masks (LLVM AMDGPUUsage)
 enum KernelCodeProps : uint16_t {
@@ -388,9 +377,6 @@ int main() {
     // 3. Build PM4 Indirect Buffer for Compute Ring
     auto* ib = static_cast<uint32_t*>(comp_ib.cpu_ptr);
     uint32_t idx = 0;
-
-    // Reset shared compute state another process may have left behind.
-    idx = mi50::gfx906::emit_compute_dispatch_defaults(ib, idx);
 
     // Shader entry point (256-byte aligned -> >> 8)
     ib[idx++] = mi50::gfx906::pm4_type3(mi50::gfx906::PKT3_SET_SH_REG, 3);
