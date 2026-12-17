@@ -172,12 +172,44 @@ def main():
             "MI50_ROCM_WORK_ROOT": str(root),
         })
 
-        # Run twice: the first pass prepares the files, the second checks that
-        # an existing staging tree and marked hook are handled idempotently.
+        # Seed the exact previous Linux 6.18.67 family override. Preparation
+        # may migrate this known generated file, but must reject arbitrary edits.
+        legacy_family_config = clean / "userpatches/config/sources/families/rockchip-rk3588.conf"
+        legacy_family_config.parent.mkdir(parents=True)
+        legacy_family_config.write_text(
+            "# Armbian resolves this override from BOARDFAMILY before loading the\n"
+            "# core rockchip-rk3588 family file. That file includes rockchip64_common.inc\n"
+            "# and changes LINUXFAMILY to rockchip64 for the current branch, but Armbian\n"
+            "# has already constructed the family-config paths by then. Keep this file\n"
+            "# named rockchip-rk3588.conf so it is sourced after the core family config.\n"
+            "#\n"
+            "# Pin the current branch to the verified Linux 6.18.67 stable revision.\n"
+            "if [[ \"\${BRANCH:-}\" == \"current\" ]]; then\n"
+            "    declare -g KERNELBRANCH=\"commit:18432203ad73e7a43af5a25973d8c8f0746a8121\"\n"
+            "fi\n"
+        )
+        legacy_sha = hashlib.sha256(legacy_family_config.read_bytes()).hexdigest()
+        if legacy_sha != "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9":
+            raise AssertionError(f"legacy family fixture SHA changed unexpectedly: {legacy_sha}")
+
+        # Run twice: first migrates the known old pin; second checks idempotency.
         # The unrelated cwd verifies that source discovery uses MI50_REPO.
         first = run(["bash", str(PREPARE)], env=env, cwd=tmp)
         second = run(["bash", str(PREPARE)], env=env, cwd=tmp)
         output = first + "\n" + second
+        if "Migrating the exact previous Linux 6.18.67 family override" not in first:
+            raise AssertionError("the exact previous kernel family override was not migrated")
+
+        # Unknown local edits are never overwritten by the migration path.
+        family_after_migration = legacy_family_config.read_bytes()
+        legacy_family_config.write_bytes(family_after_migration + b"# local edit must be preserved\\n")
+        unknown_before = legacy_family_config.read_bytes()
+        unknown = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                                 capture_output=True, text=True)
+        if unknown.returncode == 0 or "differs from both the current pin and the recognized previous pin" not in unknown.stderr:
+            raise AssertionError("preparation accepted an unknown local family-config modification")
+        if legacy_family_config.read_bytes() != unknown_before:
+            raise AssertionError("preparation modified an unknown local family-config modification")
 
         payload = clean / "userpatches/overlay/mi50-rocm-arm64.tar.gz"
         config = clean / "userpatches/config-mi50-resolute.conf"
