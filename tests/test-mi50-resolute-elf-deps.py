@@ -33,7 +33,7 @@ def build_versioned_shared(
 ) -> None:
     output.unlink(missing_ok=True)
     run([
-        "cc", "-shared", "-fPIC", f"-Wl,--version-script={version_script}",
+        "cc", "-shared", "-fPIC", "-nostdlib", f"-Wl,--version-script={version_script}",
         f"-Wl,-soname,{soname}", str(source), "-o", str(output),
     ])
 
