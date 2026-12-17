@@ -292,3 +292,19 @@ Hydrogen.
 Git metadata identifies the account that authored and committed the software cross-build patch additions as HelaFaye, and separately identifies Claude / Claude Opus 5.5 for the original kernel patch. Git metadata does not record every tool, reviewer, or design conversation used while developing the diffs. We therefore credit only the authorship that is actually recorded, and do not invent co-authors or attribute these changes to AMD.
 
 The patch series has not been accepted upstream. It should be treated as downstream experimental work until each patch is reviewed against the current component sources, the cross-build is reproducible, and the runtime is validated on the intended system.
+
+
+## 2026-12-17 — license cross-check and patch-header hold
+
+The exact ROCm 6.3.3 component tag commits and their license files were inspected for this review. The corrected component assignments are:
+
+- `rocminfo` (`245f5e7d21f7a49c89a2ff304eaa80131c33dbf9`), `ROCR-Runtime` (`637eaec61186cc1f73480d99095ac4a3b2597242`) and `ROCm-Device-Libs` under `llvm-project` (`e5bf7e55c91490b07c49d8960fa7983d864936c4`) use NCSA license texts at those exact pins.
+- `CLR` (`a9a80e791da96df2abca177321d11a0af5f1064a`) and `HIP` (`4f263b6e90770c55c694af6beb0924db084b952f`) carry MIT license files for the patch targets.
+- `amd/comgr/LICENSE.txt` at the pinned LLVM/ROCm tree is preserved as the exact component license text. AMD's current ROCm component index labels Comgr NCSA; do not replace the exact version-specific file with a guessed SPDX expression.
+- The bitsandbytes patch target is pinned in the build script to `f81c74f4496f16fe98a8939ceb50accd77c16e1c`; the exact `LICENSE` at that pin is MIT.
+
+See `../THIRD_PARTY_INVENTORY.md` for the detailed path/revision table.
+
+The AMDGPU and HDMI kernel patch files still carry `From: mi50-arm <noreply@example.invalid>`. Git history records a Claude-authored commit and an explicit Claude Opus 5.5 co-author credit for the original AMDGPU patch; that historical record does not fill a valid human patch author or DCO `Signed-off-by` field. Do not invent or substitute an identity. Resolve the intended human attribution/sign-off before upstream submission or final header normalization. The software cross-build patches remain attributed by Git history to HelaFaye; verify the complete contribution history before a project-wide license grant.
+
+This review does not establish actual target hardware behavior, and the third-party inventory is not a generated installed-prefix/image SBOM.

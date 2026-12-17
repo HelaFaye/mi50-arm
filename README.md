@@ -178,3 +178,8 @@ project-authored ABI subset. The corrected status constants, queue type width,
 packet layout, and kernel descriptor offsets now have compile-time assertions
 and deterministic source regression checks against the pinned public ROCR 6.3.3
 headers. This does not make the shim a drop-in ROCR runtime or hardware-tested.
+
+
+## Licensing and source provenance
+
+The recommended project license for original MI50 tooling and documentation is Apache-2.0, subject to contributor/rights clearance. Kernel/Armbian-derived patches and each ROCm/LLVM/bitsandbytes component keep their respective upstream terms. See [CREDITS.md](CREDITS.md), [the third-party inventory](THIRD_PARTY_INVENTORY.md), and [patch provenance](docs/PATCH-PROVENANCE.md). No root `LICENSE` has been adopted yet.
