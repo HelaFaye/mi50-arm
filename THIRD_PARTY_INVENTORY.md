@@ -1,7 +1,7 @@
 # MI50 ARM64 source and license inventory
 
 **Review date:** 2026-12-17  
-**Reviewed baseline:** `main@3869a6106d3466869259ff412a6222e9d4725e0f`  
+**Reviewed baseline:** `main@924a0fec9f3bdbe1fced613cf9b24abccdb39f0b`  
 **Purpose:** source/patch provenance map; not a complete installed-prefix SBOM or binary notice bundle.
 
 ## Project license recommendation
