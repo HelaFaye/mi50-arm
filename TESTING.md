@@ -10,8 +10,7 @@ Debian trixie **arm64** chroots under qemu-user.
 | Area | What was done | Result |
 | --- | --- | --- |
 | Shell scripts | `shellcheck` on every script, the tests and the Armbian extension | clean |
-| `check-mi50.sh` | `tests/test-check-mi50.sh`: 14 synthetic hardware fixtures covering a healthy MI50, BDF/vendor mismatches, KFD/rocminfo failures, false-positive agents, BAR/VBIOS, VFIO, coherency, ring failure and no GPU; plus explicit PCI-query and ROCminfo environment assertions | 17/17 on x86_64 and ARM64 userspace under QEMU; sysfs and hardware commands are mocked, not a system-image boot |
-| `mi50-set-power-cap` | `tests/test-mi50-power-cap.sh`: synthetic PCI sysfs and hwmon fixtures for matching MI50, unrelated GPUs, absent device, missing power-cap attribute, min/max rejection, disabled setting, and invalid configuration | 7/7 under ARM64 userspace via QEMU; file writes are confined to a temporary synthetic sysfs tree |
+| `check-mi50.sh` | `tests/test-check-mi50.sh`: 12 simulated systems, including KFD errors, a cross-agent gfx906 false-positive and a successful probe with no gfx906 GPU agent; fake sysfs/devicetree, `lspci`, `dmesg` and `rocminfo` | 12/12 systems plus non-coherent-memory and physical-gfx-identity environment assertions on x86; the earlier first 6/6 cross-architecture results remain, new cases not yet rerun under ARM64 QEMU |
 | `arm-cpu.sh` | `tests/test-arm-cpu.sh`: 9 cases on fake `/proc/cpuinfo` and capacity trees (RK3588, a mixed machine where only the fast cores have i8mm, a uniform Neoverse-V2 server, x86) and fake llama.cpp builds (portable, i8mm, ARMv8.6, native, missing) | 9/9 on x86 |
 | `cpu-threads-bench.sh` | `tests/test-cpu-threads-bench.sh`: a stand-in `llama-bench` whose speed depends on threads, pinning and spin; fake RK3588 and uniform-core trees. Checks the setups, the masks, that the spin goes only to `+spin` runs (`GOMP_SPINCOUNT` for OpenMP builds, `--poll 100` otherwise), the reversed second round, the averages and the named winners, and the failure exits | 9/9 on x86 |
 | `gpu-parity.sh` | `tests/test-gpu-parity.sh`: a stand-in `test-backend-ops` for a matching GPU, a mismatching one and a CPU-only build; plus a real `test-backend-ops` from llama.cpp b12242 on a CPU-only machine (exit 3, "no GPU backend") | 4/4; the real binary behaved as the stand-in |
@@ -137,55 +136,34 @@ remains the production image baseline; this merge adds an isolated experiment,
 not a replacement.
 
 
-## Cross-BLAS and Resolute image evidence — 2026-12-17
+## Experimental cross-BLAS evidence — 2026-12-16
 
-The native ARM64 `scripts/build-rocm-aarch64.sh` build remains distinct from
-the x86_64-to-AArch64 cross-build in `scripts/build-rocm-arm64-cross.sh`.
-The latter now includes the pinned `blas_fetch`, `msgpack`,
-`hipblas_common`, `rocblas`, `hipblas`, and `blas_verify` stages.
-The five external source revisions are locked in the build script; source
-HEAD and clean-tree checks run both during fetch and again when a build resumes
-at an individual consumer stage.
+The native ARM64 `scripts/build-rocm-aarch64.sh` result recorded above is
+separate from the x86-64-to-AArch64 cross-build in PR
+[#13](https://github.com/HelaFaye/mi50-arm/pull/13). The latter adds
+`blas_fetch`, `msgpack`, `hipblas_common`, `rocblas`, and `hipblas` to
+`scripts/build-rocm-arm64-cross.sh`.
 
-A full cross-BLAS build on 2026-12-15 from source commit
-`05128d80d8967e26476ce21b70e8893e807d5675` completed all five stages and
-the final verification. It produced AArch64 `librocblas.so.4.3` and
-`libhipblas.so.2.3`, 211 Tensile library files (129 MB), 113 AMDGPU code
-objects identified as gfx906, and 101 installed AArch64 host ELF objects
-(112 with resolved dependencies) passing the Noble ABI ceilings. This
-build record is tied to that source revision; it is not evidence for later
-source revisions without a provenance-matched rebuild.
+A full maintainer-host run on 2026-12-15 from commit
+`05128d80d8967e26476ce21b70e8893e807d5675` completed all five stages and the
+cross-build `verify` stage. It produced AArch64 `librocblas.so.4.3` and
+`libhipblas.so.2.3`, 156 gfx906-named Tensile files, 113 gfx906 AMDGPU code
+objects, and passed the ELF/dependency/Noble symbol-version checks against the
+Noble sysroot. Full output hashes and counts are recorded in
+[docs/ROCM.md](docs/ROCM.md#completed-cross-build-evidence--2026-12-15).
 
-A Resolute Orange Pi 5 Plus image was then built locally on 2026-12-16 from
-MI50 source commit `c8b41948f7bcdec9daa4185610da60b3ea7b95c2`. Its read-only
-audit against the mounted image rootfs passed for **225 ELF objects,
-723 dependency edges, and 2,444 GNU symbol-version requirements**. All
-`/opt/rocm` symlinks were contained and resolved, the AMDGPU module was
-present at `/lib/modules/6.18.67-current-rockchip64/kernel/drivers/gpu/drm/amd/amdgpu/amdgpu.ko`,
-and GPT, root partition and Armbian image checksum checks passed.
+The current PR adds stricter source commit and clean-tree guards. Because the
+build script contributes to the prefix provenance digest, the 2026-12-15
+prefix cannot be reused as evidence for that changed source revision. Repeat
+the complete `rocm` build from the updated clean head.
 
-Artifact hashes for that image:
-- Raw image SHA-256: `fc3e526661dedcc217cdf988cd7785d409227adea62d662dbd1ddaa44e696d76`.
-- Zstandard image SHA-256: `d577cde563bb6a0317e395d94e3ab07694258bd74f6b9ab4cfd6d0c23e7776ac`.
+The Resolute image checker now validates both the recursive `DT_NEEDED`
+closure and GNU version requirements against the exact libraries in the
+mounted rootfs. Its synthetic fixture checks matching and missing version
+names. **A pass against an actual generated Resolute image is still required**;
+the fixture and Noble sysroot audit do not replace it.
 
-The image report classifies it as **alpha 70/100, hardware untested**. These
-image results apply to the recorded `c8b41948` source revision; the image
-must not be described as built from a later merge commit.
-
-The ARM64 QEMU discovery and power-cap workflow passed on PR head
-`2b19bb4ba4f7807e9d5035de25bb7f0ae7de9819` in run
-[49966183529](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529),
-job [154013037443](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529/job/154013037443):
-**17/17 discovery checks and 7/7 power-cap sysfs scenarios passed**.
-It runs in an ARM64 Ubuntu container through QEMU user-mode emulation. The
-PCI/sysfs tree, `lspci`, `dmesg`, and `rocminfo` are synthetic fixtures
-or mocks; power-cap writes are confined to temporary fake sysfs files. This
-validates discovery paths and the boot-time cap script's behavior, not a full
-QEMU system boot, board device-tree behavior, physical PCIe enumeration,
-amdgpu/KFD binding, or GPU execution.
-
-Still outstanding: booting the exact image on the Orange Pi 5 Plus, observing
-the physical MI50 at the RK3588 PCIe sysfs BDF, confirming BAR allocation and
-amdgpu/KFD initialization, and running HIP smoke/parity/inference workloads.
-Keep the current image labelled alpha / hardware untested until those
-hardware gates pass.
+No physical Orange Pi 5 Plus / MI50 rocBLAS or hipBLAS execution has been
+performed. Keep PR #13 in draft until the updated cross-build and image audit
+are recorded. The native build result above does not qualify this separate
+cross-build path.

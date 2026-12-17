@@ -11,7 +11,6 @@ TAG="rocm-$ROCM_VER"
 MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"
 WORK_ROOT=${WORK_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/mi50-arm64-cross}
 CROSS_COMPILER=${CROSS_COMPILER:-clang} # clang | gcc
-FORTRAN_COMPILER=${FORTRAN_COMPILER:-aarch64-linux-gnu-gfortran}
 JOBS=${JOBS:-$(nproc)}
 LLVM_JOBS=${LLVM_JOBS:-$(( JOBS > 4 ? 4 : JOBS ))}
 LINK_JOBS=${LINK_JOBS:-1}
@@ -31,7 +30,7 @@ HOST_VENV="$WORK_ROOT/host-venv"
 TARGET_ROCM="$WORK_ROOT/target-rocm"
 TARGET_LLVM="$TARGET_ROCM/llvm"
 DOWNLOADS="$WORK_ROOT/downloads"
-STAGES=(preflight sysroot gl_dev_overlay toolchain host_venv fetch rocm_cmake host_llvm device_libs target_llvm comgr hipcc rocr rocminfo compiler_rt hip blas_fetch msgpack hipblas_common rocblas hipblas blas_verify verify)
+STAGES=(preflight sysroot gl_dev_overlay toolchain host_venv fetch rocm_cmake host_llvm device_libs target_llvm comgr hipcc rocr rocminfo compiler_rt hip blas_fetch msgpack hipblas_common rocblas hipblas verify)
 
 log() { printf '\n[mi50-cross] %s\n' "$*"; }
 die() { printf '[mi50-cross] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -45,7 +44,6 @@ Stages: ${STAGES[*]}
 Environment:
   WORK_ROOT                 Workspace root (default: ~/.cache/mi50-arm64-cross)
   CROSS_COMPILER            clang (default) or gcc
-  FORTRAN_COMPILER          AArch64 GNU Fortran cross-compiler (default: aarch64-linux-gnu-gfortran)
   ROCM_VER                  ROCm source tag version (default: 6.3.3)
   SYSROOT_TAR               Optional prebuilt Noble ARM64 sysroot tar archive
   SYSROOT_SOURCE_IMG        Optional read-only Noble ARM64 .img to copy and complete with -dev .debs
@@ -374,14 +372,9 @@ stage_preflight() {
       ;;
     *) die "CROSS_COMPILER must be clang or gcc" ;;
   esac
-
-  command -v "$FORTRAN_COMPILER" >/dev/null 2>&1 || die "Missing AArch64 Fortran cross-compiler: $FORTRAN_COMPILER"
-  local fortran_target
-  fortran_target=$("$FORTRAN_COMPILER" -dumpmachine) || die "Could not identify target for $FORTRAN_COMPILER"
-  case "$fortran_target" in
-    aarch64*) ;;
-    *) die "Fortran compiler targets '$fortran_target', expected AArch64" ;;
-  esac
+  # The hipblas stage runs hours after preflight; fail now if its Fortran compiler is absent.
+  command -v aarch64-linux-gnu-gfortran >/dev/null 2>&1 \
+    || die "Missing aarch64-linux-gnu-gfortran (needed by the hipblas stage; Ubuntu: gfortran-aarch64-linux-gnu)"
 
   if [ ! -f "$SYSROOT/.mi50-sysroot-complete" ]; then
     if [ -n "$SYSROOT_SOURCE_IMG" ]; then
@@ -1425,18 +1418,31 @@ EOF_CPP
 }
 
 clone_rocm_repo() {
-  local repo=$1 dir="$SRC/$2" expected_commit=${3:-} actual
+  local repo=$1 dir="$SRC/$2" expected_commit=${3:-} actual status
   if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$TAG" "https://github.com/ROCm/$repo.git" "$dir"
   fi
+  # Several tags can name one commit (rocBLAS's rocm-6.3.0 and rocm-6.3.3 do),
+  # and describe reports only one of them; require TAG among HEAD's tags.
+  actual=$(git -C "$dir" tag --points-at HEAD 2>/dev/null | tr '\n' ' ')
+  grep -Fxq "$TAG" < <(git -C "$dir" tag --points-at HEAD 2>/dev/null) \
+    || die "$dir is at tag(s) '${actual% }', expected '$TAG'; refusing to build an unpinned source tree"
   if [ -n "$expected_commit" ]; then
     actual=$(git -C "$dir" rev-parse HEAD) || die "Cannot resolve $repo source commit"
-    [ "$actual" = "$expected_commit" ] || die "$dir is at commit $actual, expected pinned commit $expected_commit"
-  else
-    actual=$(git -C "$dir" describe --tags --exact-match 2>/dev/null || true)
-    [ "$actual" = "$TAG" ] || die "$dir is at tag '$actual', expected '$TAG'; refusing to build an unpinned source tree"
+    [ "$actual" = "$expected_commit" ] || die "$repo source is $actual, expected pinned commit $expected_commit"
+    status=$(git -C "$dir" status --porcelain --untracked-files=all) || die "Cannot inspect $repo source status"
+    [ -z "$status" ] || die "$repo source checkout is dirty; refusing to build from an unpinned working tree"
   fi
+}
+
+verify_blas_repo_pin() {
+  local name=$1 expected=$2 actual status
+  [ -d "$SRC/$name/.git" ] || die "Missing pinned source checkout: $SRC/$name"
+  actual=$(git -C "$SRC/$name" rev-parse HEAD) || die "Cannot resolve $name source commit"
+  [ "$actual" = "$expected" ] || die "$name source is $actual, expected pinned commit $expected"
+  status=$(git -C "$SRC/$name" status --porcelain --untracked-files=all) || die "Cannot inspect $name source status"
+  [ -z "$status" ] || die "$name source checkout is dirty; refusing to build from an unpinned working tree"
 }
 
 apply_patch_idempotent() {
@@ -1973,6 +1979,14 @@ def check_one(path, seen, allow_entry=False):
                     seen.add(dep)
                     check_one(dep, seen)
 
+EM_AMDGPU, ELFOSABI_AMDGPU_HSA, EF_AMDGPU_MACH_GFX906 = 224, 64, 0x02f
+
+def amdgpu_code_object(head):
+    # GPU kernels (e.g. rocBLAS's Tensile .hsaco/.co) are AMDGPU ELF by design, not host objects.
+    return (len(head) >= 52 and head[4] == 2 and head[5] == 1 and head[7] == ELFOSABI_AMDGPU_HSA
+            and int.from_bytes(head[18:20], 'little') == EM_AMDGPU)
+
+device_objects = []
 if os.path.isfile(scan):
     candidates = [scan]
 else:
@@ -1984,38 +1998,27 @@ else:
                 continue
             try:
                 with open(path, 'rb') as stream:
-                    if stream.read(4) == b'\x7fELF':
-                        candidates.append(path)
+                    head = stream.read(64)
             except OSError:
-                pass
+                continue
+            if head[:4] != b'\x7fELF':
+                continue
+            if amdgpu_code_object(head):
+                mach = int.from_bytes(head[48:52], 'little') & 0xff
+                if mach != EF_AMDGPU_MACH_GFX906:
+                    raise RuntimeError(f'{path}: AMDGPU code object for mach 0x{mach:03x}, expected gfx906 (0x02f)')
+                device_objects.append(path)
+                continue
+            candidates.append(path)
+if device_objects:
+    print(f'AMDGPU device code objects: {len(device_objects)}, all gfx906 (not host ELF; skipped from host checks)')
 if not candidates:
     raise RuntimeError(f'no ELF files found under {scan}')
-
-host_candidates = []
-device_candidates = []
-for path in candidates:
-    header = readelf('-h', path)
-    if re.search(r'Machine:\s*(?:AMD GPU|AMDGPU)\b', header, re.IGNORECASE):
-        # Tensile/AMDGPU code objects are ELF files too, but are not host
-        # libraries and must not enter the AArch64 DT_NEEDED dependency walk.
-        device_candidates.append(path)
-    elif 'ELF64' in header and 'AArch64' in header:
-        host_candidates.append(path)
-    else:
-        machine = next((line.strip() for line in header.splitlines() if 'Machine:' in line), 'unknown machine')
-        raise RuntimeError(f'{path}: unexpected ELF object ({machine}); expected AArch64 host ELF or AMDGPU code object')
-
-if not host_candidates:
-    raise RuntimeError(f'no ELF64 AArch64 host objects found under {scan}')
-seen = set(os.path.realpath(path) for path in host_candidates)
+seen = set(os.path.realpath(path) for path in candidates)
 allow_top = os.path.isfile(scan)
-for path in host_candidates:
+for path in candidates:
     check_one(path, seen, allow_entry=allow_top)
-print(
-    f'ELF verification passed: {len(host_candidates)} AArch64 host ELF object(s), '
-    f'{len(device_candidates)} AMDGPU device code object(s); '
-    f'{len(seen)} host ELF objects including recursively resolved dependencies'
-)
+print(f'ELF verification passed: {len(candidates)} installed ELF object(s); {len(seen)} total ELF objects including recursively resolved dependencies')
 PY
 }
 
@@ -2069,15 +2072,6 @@ HIPBLAS_COMMIT=e75831fa5e92638c8473bd01aea65a3df181d041
 BLAS_TOOLCHAIN="$TOOLCHAIN_DIR/aarch64-noble-hip-toolchain.cmake"
 MSGPACK_PREFIX="$TOOLCHAIN_DIR/msgpack-cxx"
 
-verify_blas_repo_pin() {
-  local name=$1 expected=$2 actual status
-  [ -d "$SRC/$name/.git" ] || die "Missing pinned source checkout: $SRC/$name"
-  actual=$(git -C "$SRC/$name" rev-parse HEAD) || die "Cannot resolve $name source commit"
-  [ "$actual" = "$expected" ] || die "$name source is $actual, expected pinned commit $expected"
-  status=$(git -C "$SRC/$name" status --porcelain --untracked-files=all) || die "Cannot inspect $name source status"
-  [ -z "$status" ] || die "$name source checkout is dirty; refusing to build from an unpinned working tree"
-}
-
 stage_blas_fetch() {
   log "Fetching pinned rocBLAS, Tensile, hipBLAS-common, hipBLAS ($TAG) and msgpack-c ($MSGPACK_TAG)"
   ensure_work_root_safe
@@ -2089,9 +2083,9 @@ stage_blas_fetch() {
   verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
   verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
-  # rocBLAS pins the exact Tensile commit; verify the source manifest too.
+  # rocBLAS pins the exact Tensile commit; verify the manifest against the lock.
   local tensile_pin
-  tensile_pin=$(tr -d '[:space:]' < "$SRC/rocBLAS/tensile_tag.txt")
+  tensile_pin=$(tr -d '[:space:]' < "$SRC/rocBLAS/tensile_tag.txt") || die "Cannot read rocBLAS tensile_tag.txt"
   [ "$tensile_pin" = "$TENSILE_COMMIT" ] || die "rocBLAS tensile_tag.txt pins $tensile_pin, expected $TENSILE_COMMIT"
   local dir="$SRC/msgpack-c"
   if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
@@ -2129,14 +2123,8 @@ prepare_blas_toolchain() {
   [ -f "$TARGET_ROCM/lib/cmake/hip/hip-config.cmake" ] || die "Run hip stage first"
   [ -d "$TARGET_ROCM/amdgcn/bitcode" ] || die "Missing gfx906 device bitcode: $TARGET_ROCM/amdgcn/bitcode"
   local gcc_dir="$SYSROOT/usr/lib/gcc/aarch64-linux-gnu/13" wrap_dir="$BLD/blas-cross-bin"
-  local overlay="$BLD/blas-hip-glibc-include" fortran_path fortran_target fortran_wrap tool
+  local overlay="$BLD/blas-hip-glibc-include" tool
   [ -d "$gcc_dir" ] || die "Missing target GCC runtime directory: $gcc_dir"
-  fortran_path=$(command -v "$FORTRAN_COMPILER") || die "Missing AArch64 Fortran cross-compiler: $FORTRAN_COMPILER"
-  fortran_target=$("$fortran_path" -dumpmachine) || die "Could not identify target for $FORTRAN_COMPILER"
-  case "$fortran_target" in
-    aarch64*) ;;
-    *) die "Fortran compiler targets '$fortran_target', expected AArch64" ;;
-  esac
   prepare_hip_glibc_compat_overlay "$overlay"
   mkdir -p "$wrap_dir"
   for tool in clang clang++; do
@@ -2148,18 +2136,11 @@ EOF_WRAP
   done
   # Same as clang++ but without -stdlib for C.
   sed -i 's/ -stdlib=libstdc++//' "$wrap_dir/aarch64-hip-clang"
-  fortran_wrap="$wrap_dir/aarch64-hip-gfortran"
-  cat > "$fortran_wrap" <<EOF_FORTRAN
-#!/usr/bin/env bash
-exec "$fortran_path" --sysroot="$SYSROOT" "\$@"
-EOF_FORTRAN
-  chmod +x "$fortran_wrap"
   {
     printf 'include("%s")\n' "$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake"
     printf 'set(CMAKE_C_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
     printf 'set(CMAKE_CXX_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang++"
     printf 'set(CMAKE_ASM_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
-    printf 'set(CMAKE_Fortran_COMPILER "%s")\n' "$fortran_wrap"
     printf 'list(APPEND CMAKE_FIND_ROOT_PATH "%s")\n' "$MSGPACK_PREFIX"
     printf 'set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
     printf 'set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
@@ -2176,7 +2157,6 @@ blas_cmake_args() {
   printf '%s\n' \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$BLAS_TOOLCHAIN" \
-    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_INSTALL_PREFIX="$TARGET_ROCM" \
     -DCMAKE_PREFIX_PATH="$TARGET_ROCM;$MSGPACK_PREFIX" \
     -DCMAKE_INSTALL_RPATH=/opt/rocm/lib \
@@ -2213,7 +2193,7 @@ stage_rocblas() {
   # TensileConfig.cmake directly.
   pyver=$("$HOST_VENV/bin/python" -c 'import sys; print(f"python{sys.version_info[0]}.{sys.version_info[1]}")')
   # Tensile only takes msgpack's include path, not the no-Boost define.
-  PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake -S "$SRC/rocBLAS" -B "$BLD/rocBLAS" -G Ninja "${args[@]}" \
+  PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake -S "$SRC/rocBLAS" -B "$BLD/rocBLAS" -G Ninja "${args[@]}" \
     -DCMAKE_CXX_FLAGS="-DMSGPACK_NO_BOOST" \
     -Dmsgpack_DIR="$MSGPACK_PREFIX/lib/cmake/msgpack-cxx" \
     -DPython3_EXECUTABLE="$HOST_VENV/bin/python" \
@@ -2229,13 +2209,11 @@ stage_rocblas() {
     -DTensile_CPU_THREADS="$JOBS" \
     -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF \
     -DBUILD_TESTING=OFF
-  PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
+  PATH="$HOST_VENV/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
   cmake --install "$BLD/rocBLAS"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "rocBLAS did not install librocblas.so"
   grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/librocblas.so") || die "librocblas.so is not AArch64"
-  local gfx906_kernel
-  gfx906_kernel=$(find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit)
-  [ -n "$gfx906_kernel" ] \
+  grep -q . < <(find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit) \
     || die "rocBLAS installed no gfx906 Tensile kernels under $TARGET_ROCM/lib/rocblas/library"
 }
 
@@ -2245,82 +2223,24 @@ stage_hipblas() {
   verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
   verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
+  # hipBLAS 6.3.3 always enables Fortran on Linux for its standalone
+  # hipblas_fortran module library. Nothing in libhipblas.so links it, the
+  # clients are off and it is not an install target (only the .f90 source is
+  # installed), so use compile-only compiler checks and build just hipblas.
+  local fortran
+  fortran=$(command -v aarch64-linux-gnu-gfortran) \
+    || die "hipBLAS needs aarch64-linux-gnu-gfortran (Ubuntu: gfortran-aarch64-linux-gnu)"
   prepare_blas_toolchain
   local args; mapfile -t args < <(blas_cmake_args)
   cmake -S "$SRC/hipBLAS" -B "$BLD/hipBLAS" -G Ninja "${args[@]}" \
+    -DCMAKE_Fortran_COMPILER="$fortran" \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DBUILD_WITH_SOLVER=OFF \
     -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF
-  cmake --build "$BLD/hipBLAS" --parallel "$JOBS"
+  cmake --build "$BLD/hipBLAS" --parallel "$JOBS" --target hipblas
   cmake --install "$BLD/hipBLAS"
   [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
   grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/libhipblas.so") || die "libhipblas.so is not AArch64"
-}
-
-stage_blas_verify() {
-  log "Verifying installed rocBLAS/hipBLAS AArch64 artifacts and gfx906 Tensile kernels"
-  local library path
-  for library in rocblas hipblas; do
-    path="$TARGET_ROCM/lib/lib${library}.so"
-    [ -e "$path" ] || die "Missing installed library: $path"
-    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || die "$path is not AArch64"
-    log "Verified AArch64 library: $path"
-  done
-  local tensile_dir="$TARGET_ROCM/lib/rocblas/library" gfx906_entry
-  [ -d "$tensile_dir" ] || die "Missing rocBLAS Tensile library directory: $tensile_dir"
-  gfx906_entry=$(find "$tensile_dir" -type f -iname '*gfx906*' -print -quit)
-  [ -n "$gfx906_entry" ] || die "No gfx906 Tensile library entry found under $tensile_dir"
-
-  python3 - "$tensile_dir" <<'PY_TENSILE'
-from pathlib import Path
-import re
-import subprocess
-import sys
-
-root = Path(sys.argv[1])
-device_objects = []
-gfx906_objects = []
-
-for path in root.rglob("*"):
-    if not path.is_file() or path.is_symlink():
-        continue
-    try:
-        with path.open("rb") as stream:
-            if stream.read(4) != b"\x7fELF":
-                continue
-        header = subprocess.check_output(
-            ["readelf", "-h", str(path)], text=True, stderr=subprocess.STDOUT
-        )
-        if not re.search(r"Machine:\s*(?:AMD GPU|AMDGPU)\b", header, re.IGNORECASE):
-            continue
-        device_objects.append(path)
-        notes = subprocess.check_output(
-            ["readelf", "-n", str(path)], text=True, stderr=subprocess.STDOUT
-        )
-        if (
-            "gfx906" in str(path).lower()
-            or "gfx906" in notes.lower()
-            or re.search(r"AMD:AMDGPU:9:0:[67]\b", notes)
-        ):
-            gfx906_objects.append(path)
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise SystemExit(f"Could not inspect Tensile object {path}: {error}")
-
-if not device_objects:
-    raise SystemExit(f"No AMDGPU ELF code objects found under {root}")
-if not gfx906_objects:
-    raise SystemExit(
-        "Tensile has a gfx906 manifest entry but no AMDGPU code object "
-        "identifies gfx906 by filename or ISA note"
-    )
-
-print(
-    f"Verified {len(device_objects)} AMDGPU ELF code object(s); "
-    f"{len(gfx906_objects)} identify gfx906"
-)
-for path in gfx906_objects[:5]:
-    print(f"[mi50-cross] gfx906 code object: {path}")
-PY_TENSILE
-  log "Verified gfx906 Tensile manifest: $gfx906_entry"
 }
 
 stage_verify() {
@@ -2423,7 +2343,6 @@ run_stage() {
     hipblas_common) stage_hipblas_common ;;
     rocblas) stage_rocblas ;;
     hipblas) stage_hipblas ;;
-    blas_verify) stage_blas_verify ;;
     verify) stage_verify ;;
     *) die "Unknown stage '$1' (valid: ${STAGES[*]})" ;;
   esac
