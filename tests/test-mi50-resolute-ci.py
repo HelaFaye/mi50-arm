@@ -517,6 +517,18 @@ CROSS_BUILDER = ROOT / "scripts/build-rocm-arm64-cross.sh"
 cross_builder = CROSS_BUILDER.read_text()
 PREPARE_IMAGE = ROOT / "scripts/prepare-mi50-resolute-image.sh"
 prepare_image = PREPARE_IMAGE.read_text()
+legacy_family_sha = "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9"
+for label, script in (("patch mode", builder), ("image preparation", prepare_image)):
+    for token in (
+        legacy_family_sha,
+        "Migrating the exact previous Linux 6.18.67 family override",
+        'sha256sum "$FAMILY_CONFIG"',
+        'cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"',
+    ):
+        if token not in script:
+            raise SystemExit(f"{label} must migrate only the exact known previous family override: {token}")
+    if '[ -L "$FAMILY_CONFIG" ]' not in script or '[ ! -f "$FAMILY_CONFIG" ]' not in script:
+        raise SystemExit(f"{label} must reject symlink/non-regular family override paths")
 for token in (
     "ROCM_CMAKE_COMMIT=d70c538dd6897b7a4d6006a625cc7cb51d7cbfcd",
     "LLVM_PROJECT_COMMIT=e5bf7e55c91490b07c49d8960fa7983d864936c4",
