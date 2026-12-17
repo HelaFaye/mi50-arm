@@ -11,8 +11,8 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/run-mi50-resolute-image-local.sh [all|rocm|image|patch] [--check-only] [--publish|--no-publish]
 
-  all          Rebuild the ARM64 ROCm/HIP prefix, then build and audit the image (default).
-  rocm         Build only the ARM64 ROCm/HIP prefix.
+  all          Rebuild the ARM64 ROCm/HIP, rocBLAS and hipBLAS prefix, then build and audit the image (default).
+  rocm         Build only the ARM64 ROCm/HIP, rocBLAS and hipBLAS prefix.
   image        Reuse a validated cached prefix and build/audit only the image.
   patch        Apply and validate the Armbian kernel patch stack only; no compile/image.
   --check-only Run resource and prerequisite checks without building anything.
@@ -187,7 +187,7 @@ if [ "$MODE" = patch ]; then
 fi
 
 if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
-  log 'Building the ARM64 ROCm/HIP core prefix.'
+  log 'Building the ARM64 ROCm/HIP prefix, rocBLAS, hipBLAS and gfx906 Tensile kernels.'
   bash "$REPO_ROOT/scripts/ci-build-mi50-resolute-image.sh" rocm
 fi
 
@@ -209,9 +209,24 @@ MANIFEST=$(find "$REPORT_DIR" -maxdepth 1 -type f -name '*.manifest.json' -print
 [ -s "$REPORT_DIR/README-download.txt" ] || fail 'The image build did not stage download instructions.'
 
 readiness=$(python3 - "$MANIFEST" <<'PY'
-import json, sys
+import json, re, sys
 from pathlib import Path
 data = json.loads(Path(sys.argv[1]).read_text())
+if data.get('kernel_source_ref') != 'commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60':
+    raise SystemExit('Image manifest does not record the pinned Linux 6.18.68 source.')
+if data.get('rocm_source_tag') != '6.3.3':
+    raise SystemExit('Image manifest does not record ROCm 6.3.3.')
+source_commits = data.get('rocm_source_commits', {})
+required_source_pins = {
+    'ROCM_CMAKE_COMMIT', 'LLVM_PROJECT_COMMIT', 'ROCR_RUNTIME_COMMIT',
+    'ROCMINFO_COMMIT', 'HIP_COMMIT', 'CLR_COMMIT', 'ROCBLAS_COMMIT',
+    'TENSILE_COMMIT', 'HIPBLAS_COMMON_COMMIT', 'HIPBLAS_COMMIT', 'MSGPACK_COMMIT',
+}
+if set(source_commits) != required_source_pins or any(
+    not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}', value)
+    for value in source_commits.values()
+):
+    raise SystemExit('Image manifest is missing valid immutable ROCm/BLAS source commits.')
 readiness = data.get('readiness', {})
 gates = readiness.get('gates', {})
 expected = {
@@ -240,12 +255,26 @@ if gates['mi50_hip_workload'].get('required_inference_soak_minutes') != 30:
 if gates['mi50_hip_workload'].get('gpu_parity_passed') is not False:
     raise SystemExit('Alpha manifest must not claim GPU parity before hardware testing.')
 components = gates['included_source_component_compile'].get('components', [])
-if set(components) != {'arm64_rocm_hip_core_prefix', 'mi50_amdgpu_kernel_module'}:
-    raise SystemExit(f'Unexpected component set in this core-only image: {components}')
+expected_components = {
+    'arm64_rocm_hip_core_prefix', 'arm64_rocblas', 'arm64_hipblas',
+    'gfx906_tensile_kernels', 'mi50_amdgpu_kernel_module',
+}
+if set(components) != expected_components:
+    raise SystemExit(f'Unexpected component set in the MI50 platform image: {components}')
+component_validation = data.get('component_compile_validation', {})
+required_component_results = {
+    'arm64_rocm_hip_core', 'arm64_rocblas', 'arm64_hipblas',
+    'aarch64_fortran_link_smoke', 'gfx906_tensile_kernels', 'amdgpu_kernel_module',
+}
+if not required_component_results.issubset(component_validation) or any(
+    component_validation[name] != 'passed' for name in required_component_results
+):
+    raise SystemExit('One or more required ROCm/AMDGPU component build validations are missing or failed.')
 integrity_checks = set(gates['image_integrity'].get('checks', []))
 required_checks = {
     'fresh_image_identity', 'gpt_partition_table', 'ext4_root_partition',
     'resolute_release_identity', 'aarch64_rocm_elf',
+    'aarch64_rocblas_hipblas_elf', 'gfx906_tensile_kernel_present',
     'target_rootfs_elf_dependency_closure', 'contained_rocm_symlinks',
     'mi50_systemd_udev_integration', 'amdgpu_kernel_module_present',
     'zstd_integrity', 'sha256_and_split_reassembly',
