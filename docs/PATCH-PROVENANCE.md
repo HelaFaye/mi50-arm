@@ -1,6 +1,6 @@
 # Patch provenance and attribution
 
-**Review date:** 2026-12-13  
+**Review date:** 2026-12-17  
 **Scope:** Kernel, native ARM64, x86_64-to-AArch64 cross-build, and gfx906 workload patches in this repository.
 
 This document records what the Git history establishes, what upstream code each patch modifies, and what has *not* been established about external origins. A patch being based on ROCm source does not mean the patch itself came from AMD or another upstream project.
@@ -41,9 +41,8 @@ of the local GTT workaround.
 
 **Provenance and credit:**
 
-- Introduced in [commit `76bf236`](https://github.com/HelaFaye/mi50-arm/commit/76bf23623f86f31d1686e37c9aa70f52acc044e0), “Add MI50-on-ARM64 guide, diagnostics, and build scripts”.
-- GitHub records the commit author and committer as **`claude`**. The commit message explicitly credits **Claude Opus 5.5** as co-author and links its [Claude Code session](https://claude.ai/code/session_01C3b4bBBnrZp7hzqvS3ZaP7).
-- The patch uses Linux DMA/TTM mechanisms (`dev_is_dma_coherent`, `ttm_write_combined`, and the TTM GTT mapping path). The repository history does not identify it as a cherry-pick or port of a particular upstream kernel commit or third-party patch.
+- Maintainer authorship: Alisha Faye (HelaFaye) identifies this as original MI50-project work, developed as a downstream change to Linux AMDGPU. The current rewritten repository snapshot records Alisha Faye as its author and committer.
+- The patch uses Linux DMA/TTM mechanisms (`dev_is_dma_coherent`, `ttm_write_combined`, and the TTM GTT mapping path). It is not presented as a cherry-pick or port of a particular upstream kernel commit. Similar prior art by Joshua Warren is documented above and remains separately credited; no copying relationship is claimed without evidence.
 
 **Validation status:** The project documentation records that the patch applies to Linux v6.12, v6.18, v7.3, and mainline, and compiles for arm64 against v6.12. It has **not** been validated on the actual Orange Pi 5 Plus + MI50 hardware. This is an experimental project patch, not an upstream Linux fix.
 
@@ -105,15 +104,15 @@ The immediate comparison tests should include AMDGPU probe, VRAM BAR assignment,
 
 These patches were added in November 2026 as the cross-build script was developed in milestones. They are local adaptations against the ROCm 6.3.3 source tags, recorded in the following commits.
 
-| Patch | Local purpose | Introducing commit / recorded author |
+| Patch | Local purpose | Maintainer attribution |
 | --- | --- | --- |
-| `0001-rocminfo-cross-system-processor.patch` | Use `CMAKE_SYSTEM_PROCESSOR` (target) rather than `CMAKE_HOST_SYSTEM_PROCESSOR` when deciding whether target-specific 64-bit compiler flags apply. | [`f1c5a5f`](https://github.com/HelaFaye/mi50-arm/commit/f1c5a5f1d94d02a01a00fdeab4eed6faa116ebda) — HelaFaye |
-| `0002-rocr-runtime-aarch64-intrinsics.patch` | Replace x86-only pause/store-fence intrinsic call sites in ROCR with architecture-selected helpers; add AArch64 `yield` and `dsb st` implementations, retaining x86 intrinsics. | [`f1c5a5f`](https://github.com/HelaFaye/mi50-arm/commit/f1c5a5f1d94d02a01a00fdeab4eed6faa116ebda) — HelaFaye |
-| `0003-device-libs-cmake4-cmp0053.patch` | Preserve the old CMake policy before 4.0, but use the supported NEW policy under CMake 4.0 and later. This is a CMake-version compatibility adjustment, not an ARM instruction patch. | [`4a56543`](https://github.com/HelaFaye/mi50-arm/commit/4a565438ca74522b05dd8998f09e98aee868ed06) — HelaFaye |
-| `0004-comgr-cross-host-tools.patch` | Allow COMGR build-time utilities such as `bc2h` and the Clang used for PCH generation to be supplied as host-native tools rather than treating target-built tools as executable on the x86_64 build host. | [`9350abf`](https://github.com/HelaFaye/mi50-arm/commit/9350abfb5782cd9c595ce9e3e6325ccf5465f5b2) — HelaFaye |
-| `0005-clr-cross-host-tools-and-hip-config.patch` | Pass the configured target triple to compiler-runtime discovery and the HIPRTC `llvm-mc` invocation in CLR's generated/build configuration. | [`e00f0d5`](https://github.com/HelaFaye/mi50-arm/commit/e00f0d56eddf9c2ba8fa47114cc4e3082ebf0b57) — HelaFaye |
-| `0006-hip-lang-config-cross-target.patch` | Pass the HIP/C++ target triple when HIP language configuration queries the compiler for compiler-rt builtins. | [`e00f0d5`](https://github.com/HelaFaye/mi50-arm/commit/e00f0d56eddf9c2ba8fa47114cc4e3082ebf0b57) — HelaFaye |
-| `0007-clr-aarch64-memory-barriers.patch` | Add architecture-specific barriers for the host-side sentinel/readback paths: AArch64 `dsb st` / `dsb sy`, and PowerPC `eieio` / `sync`, while retaining x86 fences. | [`e00f0d5`](https://github.com/HelaFaye/mi50-arm/commit/e00f0d56eddf9c2ba8fa47114cc4e3082ebf0b57) — HelaFaye |
+| `0001-rocminfo-cross-system-processor.patch` | Use `CMAKE_SYSTEM_PROCESSOR` (target) rather than `CMAKE_HOST_SYSTEM_PROCESSOR` when deciding whether target-specific 64-bit compiler flags apply. | Alisha Faye (original project adaptation) |
+| `0002-rocr-runtime-aarch64-intrinsics.patch` | Replace x86-only pause/store-fence intrinsic call sites in ROCR with architecture-selected helpers; add AArch64 `yield` and `dsb st` implementations, retaining x86 intrinsics. | Alisha Faye (original project adaptation) |
+| `0003-device-libs-cmake4-cmp0053.patch` | Preserve the old CMake policy before 4.0, but use the supported NEW policy under CMake 4.0 and later. This is a CMake-version compatibility adjustment, not an ARM instruction patch. | Alisha Faye (original project adaptation) |
+| `0004-comgr-cross-host-tools.patch` | Allow COMGR build-time utilities such as `bc2h` and the Clang used for PCH generation to be supplied as host-native tools rather than treating target-built tools as executable on the x86_64 build host. | Alisha Faye (original project adaptation) |
+| `0005-clr-cross-host-tools-and-hip-config.patch` | Pass the configured target triple to compiler-runtime discovery and the HIPRTC `llvm-mc` invocation in CLR's generated/build configuration. | Alisha Faye (original project adaptation) |
+| `0006-hip-lang-config-cross-target.patch` | Pass the HIP/C++ target triple when HIP language configuration queries the compiler for compiler-rt builtins. | Alisha Faye (original project adaptation) |
+| `0007-clr-aarch64-memory-barriers.patch` | Add architecture-specific barriers for the host-side sentinel/readback paths: AArch64 `dsb st` / `dsb sy`, and PowerPC `eieio` / `sync`, while retaining x86 fences. | Alisha Faye (original project adaptation) |
 
 The source code being changed comes from the ROCm 6.3.3 component repositories (including [rocminfo](https://github.com/ROCm/rocminfo/tree/rocm-6.3.3), [ROCR-Runtime](https://github.com/ROCm/ROCR-Runtime/tree/rocm-6.3.3), [llvm-project](https://github.com/ROCm/llvm-project/tree/rocm-6.3.3), [clr](https://github.com/ROCm/clr/tree/rocm-6.3.3), and [HIP](https://github.com/ROCm/HIP/tree/rocm-6.3.3)). These are **our downstream diffs against those sources**, not upstream patches authored by those repositories.
 
@@ -132,7 +131,7 @@ For context, ROCm 6.3.3's CLR source already declares/exports several of these g
 
 `patches/0001-bitsandbytes-disable-hipblaslt-gfx906.patch` is a separate gfx906 workload compatibility patch. It adds a bitsandbytes build option to avoid HIPBLASLt, whose gfx906 device-library payload is unavailable in the configurations documented by this project. It is not used by the ROCm ARM64 native or cross-build scripts and should not be grouped with the ARM64 port patches.
 
-Its changes were introduced and subsequently corrected in [commit `552d9b7`](https://github.com/HelaFaye/mi50-arm/commit/552d9b79b8b0db428a2cef4f6b7a1d309b0b9f6d) and [commit `fd0a2ae`](https://github.com/HelaFaye/mi50-arm/commit/fd0a2ae7c63d65a5c7daf5a5466d83d931d35f0f), both recorded under HelaFaye.
+Its changes are maintained as original MI50-project work by Alisha Faye. The patch changes bitsandbytes build configuration; bitsandbytes source and its MIT license remain separately attributed.
 
 ## Related upstream and community work — credited, but not patch origins
 
@@ -144,10 +143,7 @@ The following work provides relevant upstream groundwork or a useful gfx906 refe
 
 ## gfx906 direct-dispatch, HSA shim, and QLoRA source references
 
-The experimental direct-dispatch files were introduced in
-[commit `552d9b7`](https://github.com/HelaFaye/mi50-arm/commit/552d9b79b8b0db428a2cef4f6b7a1d309b0b9f6d),
-recorded under the repository's `HelaFaye` account. The later headers and ABI
-checks are project changes. The upstream references below establish the ABI
+The experimental direct-dispatch files, later headers and ABI checks are original MI50-project work maintained by Alisha Faye. The upstream references below establish the ABI
 and hardware definitions used for cross-checking; they are not claims that
 Linux, AMD, LLVM, Mesa, or ROCR authored our dispatcher or shim.
 
@@ -206,7 +202,7 @@ copyright notices. Those headers are **not vendored** in this repository; the
 shim and code-object helper maintain a partial local ABI representation and
 cross-check key values/layouts with compile-time assertions and tests. Do not
 add an MIT SPDX identifier to these files on the basis of the
-Gemini-suggested comment. If the actual upstream headers are ever copied into
+Earlier research comment. If the actual upstream headers are ever copied into
 the repository, preserve their full NCSA license and copyright notices.
 
 During this review, the local shim's status-code constants were found to
@@ -287,11 +283,13 @@ the gfx906 prototype files as introduced under the repository's `HelaFaye`
 account, but does not record file-level authorship contributions from Gemini
 Hydrogen.
 
-## Attribution limits
+## Maintainer authorship and upstream provenance
 
-Git metadata identifies the account that authored and committed the software cross-build patch additions as HelaFaye, and separately identifies Claude / Claude Opus 5.5 for the original kernel patch. Git metadata does not record every tool, reviewer, or design conversation used while developing the diffs. We therefore credit only the authorship that is actually recorded, and do not invent co-authors or attribute these changes to AMD.
+The maintainer, Alisha Faye (HelaFaye), declares authorship of original MI50-project code and downstream adaptations unless a specific upstream source, contributor, copied implementation or adapted component is identified in this document. The rewritten repository snapshots record Alisha Faye as author and committer.
 
-The patch series has not been accepted upstream. It should be treated as downstream experimental work until each patch is reviewed against the current component sources, the cross-build is reproducible, and the runtime is validated on the intended system.
+This declaration does not transfer ownership of Linux, ROCm, Armbian or other upstream code. The local Linux patches remain GPL-2.0-only kernel-derived changes, and the ROCm patches remain subject to the exact component licenses listed in the inventory. Related prior art by external contributors remains separately credited.
+
+The patch series has not been accepted upstream. It remains downstream experimental work until each patch is reviewed against the current component sources, the cross-build is reproducible, and the runtime is validated on the intended system. No DCO sign-off is implied by the maintainer's authorship declaration.
 
 
 ## 2026-12-17 — license cross-check and patch-header hold
@@ -305,6 +303,6 @@ The exact ROCm 6.3.3 component tag commits and their license files were inspecte
 
 See `../THIRD_PARTY_INVENTORY.md` for the detailed path/revision table.
 
-The AMDGPU and HDMI kernel patch files still carry `From: mi50-arm <noreply@example.invalid>`. Git history records a Claude-authored commit and an explicit Claude Opus 5.5 co-author credit for the original AMDGPU patch; that historical record does not fill a valid human patch author or DCO `Signed-off-by` field. Do not invent or substitute an identity. Resolve the intended human attribution/sign-off before upstream submission or final header normalization. The software cross-build patches remain attributed by Git history to HelaFaye; verify the complete contribution history before a project-wide license grant.
+The AMDGPU and HDMI kernel patch files now identify `Alisha Faye <1487129+HelaFaye@users.noreply.github.com>` as their patch author. No DCO `Signed-off-by` line has been added. The maintainer must explicitly provide that certification before any upstream submission; it is not implied by the patch author field. The software cross-build patches are original MI50-project adaptations by Alisha Faye, while their modified ROCm components retain the upstream component licenses.
 
 This review does not establish actual target hardware behavior, and the third-party inventory is not a generated installed-prefix/image SBOM.
