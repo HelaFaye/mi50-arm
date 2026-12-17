@@ -67,7 +67,7 @@ The ROCm source commits above were resolved from the `rocm-6.3.3` tags. Componen
 
 The native ROCm script uses the `rocm-6.3.3` component tags. The experimental TheRock path is separate. The scripts' build tags and local patch set do not authorize relicensing vendor components.
 
-## Authorship and DCO blocker
+## Maintainer authorship and DCO status
 
 The current AMDGPU patch file and Rockchip HDMI patch file contain:
 
