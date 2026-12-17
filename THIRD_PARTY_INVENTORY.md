@@ -18,7 +18,7 @@ There is no root `LICENSE` at the reviewed baseline. Do not add bulk SPDX header
 
 | Material | Separate license / condition | Required handling |
 |---|---|---|
-| Original `mi50-arm` diagnostics, build scripts, tests, examples, and docs | **Proposed Apache-2.0**, only for paths with cleared authorship and rights | Keep the candidate scope narrow. Claude-attributed files need the applicable tool terms and human contribution assessed; attribution metadata alone does not prove ownership or assignment. |
+| Original `mi50-arm` diagnostics, build scripts, tests, examples, and docs | **Proposed Apache-2.0**, only for paths with cleared authorship and rights | Keep the candidate scope narrow. The maintainer declares authorship of original MI50-project files except where an upstream source, third-party contributor, copied or adapted material is separately identified; that declaration does not extend to kernel or component-derived work. |
 | Linux AMDGPU and RK3588 DRM/HDMI kernel-derived patches | **GPL-2.0-only** for the reviewed kernel patch scope | Preserve kernel provenance and applicable GPL notices. Do not place these patches under the proposed Apache grant. The AMDGPU patch's placeholder author and missing DCO sign-off remain unresolved; do not invent an identity or sign-off. |
 | Armbian build framework and its local patch | **GPL-2.0** at the pinned framework revision | Keep the framework license and patch relationship visible. Do not treat Armbian source as Apache-licensed project code. |
 | ROCm rocminfo, ROCR Runtime, and Device Libraries | **NCSA** according to the exact pinned component license texts | Retain each component's own license and nested third-party notices; there is no single blanket ROCm license. |
@@ -71,9 +71,9 @@ The native ROCm script uses the `rocm-6.3.3` component tags. The experimental Th
 
 The current AMDGPU patch file and Rockchip HDMI patch file contain:
 
-`From: mi50-arm <noreply@example.invalid>`
+`From: Alisha Faye <1487129+HelaFaye@users.noreply.github.com>`
 
-The patch-provenance history records the original kernel patch commit as authored/committed by `claude` and its commit message credits Claude Opus 5.5 as co-author. This is useful provenance, but it is not a valid maintainer identity or DCO sign-off. Do not invent a human author or `Signed-off-by`; obtain the maintainer's intended attribution and explicit sign-off before upstream submission or final patch-header normalization.
+The AMDGPU and HDMI patch headers identify Alisha Faye as their maintainer/patch author. They remain downstream Linux-derived changes and retain GPL-2.0-only provenance. No DCO `Signed-off-by` line has been added; the maintainer must explicitly provide that certification before an upstream submission.
 
 The other ROCm cross-build patches are recorded as HelaFaye-authored in Git history. Keep their exact upstream component license files with any distributed patched source. Verify the full history and any outside contributions before making a root-level license grant.
 
@@ -103,51 +103,21 @@ The following files were fetched from the exact source revisions already pinned 
 This is a source-license-file check for these pinned patches, not a complete ROCm installed-prefix SBOM. Nested LLVM/ROCm dependencies, installed components and built binaries still require artifact-derived license and notice collection.
 
 
-## 2026-12-17 contributor-attribution spot-check
+## 2026-12-17 maintainer authorship declaration
 
-Path-specific GitHub commit history shows AI-tool attribution in both proposed project-owned paths and upstream-derived patch work:
+The maintainer, Alisha Faye (HelaFaye), declares authorship of original MI50-project code, scripts, diagnostics, tests, examples and documentation except where a source or component is separately identified as upstream, third-party, copied or adapted material. The rewritten branch snapshots record Alisha Faye as author and committer.
 
-| Path | History observed | Recorded attribution / issue |
-|---|---|---|
-| `scripts/build-rocm-aarch64.sh` | Five path-history commits | All five list GitHub author `claude` and a `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` trailer. |
-| `scripts/check-mi50.sh` | Eight path-history commits | Three list `claude` / Claude Opus 5.5; five list `HelaFaye`. |
-| `patches/` | Nine path-history commits | Three list `claude` / Claude Opus 5.5; six list `HelaFaye`. The AMDGPU patch history includes commits `76bf23623f86f31d1686e37c9aa70f52acc044e0` and `723fc1e20a5d7ccfa65ba785e90bb6797c191e77`; the HDMI correction was introduced in `e632b2d3564bf0c7224f0ec076bf49b924c36e04`. |
-| `tests/` | First 100 path-history entries | 11 list `claude` / Claude Opus 5.5; 89 list `HelaFaye`. |
-| `docs/` | 54 path-history entries | 11 list `claude` / Claude Opus 5.5; 43 list `HelaFaye`. |
-
-The ROCm build script's five recorded path-history commits being Claude-attributed is directly relevant to the proposed Apache-2.0 scope. The AMDGPU patch additionally has the already-recorded placeholder `From` identity and missing DCO sign-off. Preserve the applicable GPL/Linux provenance for kernel patches regardless of tool attribution; do not treat a project-level Apache proposal as replacing it.
-
-A GitHub `claude` author login and a `Co-Authored-By` trailer are attribution metadata, not proof of a legal author, copyright holder, license grant, or rights assignment. Before any root Apache-2.0 grant, obtain a human maintainer/rightsholder determination for the AI-assisted scripts, tests and documentation, and separately resolve the kernel patch author's identity/sign-off. Do not invent a human author or retrospectively add a DCO sign-off.
-
-The counts above are bounded path-history observations (including a first-100 result where noted), not a complete contributor ledger or legal clearance.
+This declaration does not alter upstream conditions. Linux-derived patches remain GPL-2.0-only; Armbian remains GPL-2.0; ROCm components retain their separate NCSA, MIT and exact component-specific license texts; TheRock, llama.cpp, bitsandbytes, firmware, VBIOS, models and package inputs retain the terms recorded above. The proposed Apache-2.0 scope is limited to original MI50-project files.
 
 
 ## 2026-12-17 contributor-rights follow-up closeout
 
-Documentation PR #16 merged to `main` at `ce1ab8b18967826d533b6034dd83a245361628bb`. Exact-head standard CI run [50035504834](https://github.com/HelaFaye/mi50-arm/actions/runs/50035504834) passed; gfx906 compile-check run [50035504985](https://github.com/HelaFaye/mi50-arm/actions/runs/50035504985) also passed its x86_64/aarch64 libdrm experiments, gfx906 HSACO generation and bitsandbytes HIP-backend compile. The self-hosted full ROCm/PyTorch/bitsandbytes build was skipped, so this is compile evidence, not physical MI50 runtime qualification or a rights assignment. The AI-assisted author-history findings and AMDGPU patch placeholder/DCO issue remain unresolved pending maintainer/rightsholder determination.
-
-
-## 2026-12-17 AI-assisted output rights — conditional terms review
-
-The contributor-history spot-check records Claude-attributed history across MI50 scripts, diagnostics, patches, tests and documentation. GitHub `claude` author metadata and `Co-Authored-By` trailers do not establish which tool/service was used, the account holder, the applicable contract, or copyright authorship of expressive material.
-
-Anthropic's current [Consumer Terms of Service](https://www.anthropic.com/legal/consumer-terms) (effective 2025-10-08) govern individual Claude services, including Claude Code use through individual plans; section 4 assigns the user Anthropic's right, title and interest, if any, in Outputs, subject to compliance. Its [Commercial Terms of Service](https://www.anthropic.com/legal/commercial-terms) (effective 2025-06-17) govern API and other commercial offerings that reference them; section B says Customer owns Outputs and Anthropic assigns its right, title and interest, if any, subject to compliance. The applicable account, service path, agreement version, generation date and any marketplace/provider-specific terms have not been established for the commits recorded above.
-
-A contractual assignment of whatever rights the provider has does not make AI-only output copyrightable and does not clear any third-party source or input. The U.S. Copyright Office's [Part 2 report on AI copyrightability](https://www.copyright.gov/newsnet/2025/1060.html) states that protection depends on sufficient human-authored expressive elements; prompts alone are insufficient, while human modification/selection/arrangement may qualify depending on the facts. Preserve the Git-history evidence, identify the actual human contributions where possible, and keep affected files unresolved for a project-wide Apache-2.0 grant until the maintainer/rightsholder and applicable terms are confirmed.
-
-
-## 2026-12-17 AI output terms — service-path cross-check
-
-Anthropic's current Legal Center lists Consumer Terms effective 2025-10-08 for individual Free/Pro/Max use (including Claude Code through those plans), Commercial Terms effective 2025-06-17 for Team/Enterprise/API use, and Service Specific Terms effective 2026-08-31. Supplemental Service Specific Terms form part of an agreement when the relevant service links to or references them and control over conflicting terms for that service. Anthropic's current Claude Code legal/compliance page further says that Claude Code used through Amazon Bedrock or Google Cloud Agent Platform is subject to the existing commercial agreement for that route unless otherwise agreed.
-
-The GitHub `claude` author login and `Co-Authored-By` trailer do not establish which product, subscription, API, cloud marketplace, provider contract, or agreement version applied to any MI50 commit. They do not prove that the Consumer or Commercial output-rights assignment applied to those commits. Treat the assignment of Anthropic's right, title and interest, **if any**, as conditional until the relevant service path, contracting account, generation date and supplemental terms are documented. Then assess human authorship and third-party code/input separately; neither provider terms nor Git metadata supplies those findings.
-
-Official references checked on 2026-12-17: [Anthropic Legal Center](https://www.anthropic.com/legal), [Consumer Terms](https://www.anthropic.com/legal/consumer-terms), [Commercial Terms](https://www.anthropic.com/legal/commercial-terms), [Service Specific Terms](https://www.anthropic.com/legal/service-specific-terms), and [Claude Code legal/compliance](https://code.claude.com/docs/en/legal-and-compliance). The [U.S. Copyright Office Part 2 report](https://www.copyright.gov/newsnet/2025/1060.html) separately explains the human-expression requirement for copyrightability of generative-AI outputs.
+Documentation PR #16 merged to `main` at `ce1ab8b18967826d533b6034dd83a245361628bb`. Exact-head standard CI run [50035504834](https://github.com/HelaFaye/mi50-arm/actions/runs/50035504834) passed; gfx906 compile-check run [50035504985](https://github.com/HelaFaye/mi50-arm/actions/runs/50035504985) also passed its x86_64/aarch64 libdrm experiments, gfx906 HSACO generation and bitsandbytes HIP-backend compile. The self-hosted full ROCm/PyTorch/bitsandbytes build was skipped, so this is compile evidence, not physical MI50 runtime qualification or a rights assignment. The maintainer authorship declaration is recorded. No DCO sign-off has been supplied for upstream submission; the Linux-derived patch files retain their GPL-2.0-only status.
 
 
 ## 2026-12-17 — separate license conditions and CI closeout
 
-The inventory now presents the distinct component-license conditions in one table and records the current Anthropic service-path uncertainty for Claude-attributed commit history. The future Apache-2.0 proposal remains limited to rights-cleared `mi50-arm` files. Linux-derived patches remain GPL-2.0-only, Armbian remains GPL-2.0, and ROCm retains its per-component NCSA/MIT/Comgr conditions. No root license or bulk SPDX declarations were added.
+The inventory presents distinct component-license conditions and the maintainer authorship declaration. The future Apache-2.0 proposal remains limited to rights-cleared `mi50-arm` files. Linux-derived patches remain GPL-2.0-only, Armbian remains GPL-2.0, and ROCm retains its per-component NCSA/MIT/Comgr conditions. No root license or bulk SPDX declarations were added.
 
 Documentation PR #17 head `c519de3cad8a6062fbfe8d164ccc7c90bd654aca` passed standard CI run [50040025020](https://github.com/HelaFaye/mi50-arm/actions/runs/50040025020): checks, ARM64 image-customizer execution, Linux 6.18 ARM64 AMDGPU TTM object compile, and ARM64 QEMU MI50-discovery-path tests.
 
