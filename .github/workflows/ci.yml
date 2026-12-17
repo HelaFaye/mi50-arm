@@ -81,7 +81,7 @@ jobs:
           docker run --rm --platform linux/arm64 \
             -v "$GITHUB_WORKSPACE:/src:ro" \
             -w /src ubuntu:24.04 \
-            bash -euc './tests/test-check-mi50.sh'
+            bash -euc './tests/test-check-mi50.sh && ./tests/test-mi50-power-cap.sh'
 
   mi50-kernel-object:
     name: Compile patched AMDGPU TTM object (Linux v6.18, arm64)

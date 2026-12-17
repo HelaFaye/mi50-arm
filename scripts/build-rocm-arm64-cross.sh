@@ -2232,8 +2232,10 @@ stage_rocblas() {
   PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
   cmake --install "$BLD/rocBLAS"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "rocBLAS did not install librocblas.so"
-  readelf -h "$TARGET_ROCM/lib/librocblas.so" | grep -q 'Machine:.*AArch64' || die "librocblas.so is not AArch64"
-  find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit | grep -q . \
+  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/librocblas.so") || die "librocblas.so is not AArch64"
+  local gfx906_kernel
+  gfx906_kernel=$(find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit)
+  [ -n "$gfx906_kernel" ] \
     || die "rocBLAS installed no gfx906 Tensile kernels under $TARGET_ROCM/lib/rocblas/library"
 }
 
@@ -2251,7 +2253,7 @@ stage_hipblas() {
   cmake --build "$BLD/hipBLAS" --parallel "$JOBS"
   cmake --install "$BLD/hipBLAS"
   [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
-  readelf -h "$TARGET_ROCM/lib/libhipblas.so" | grep -q 'Machine:.*AArch64' || die "libhipblas.so is not AArch64"
+  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/libhipblas.so") || die "libhipblas.so is not AArch64"
 }
 
 stage_blas_verify() {
@@ -2260,7 +2262,7 @@ stage_blas_verify() {
   for library in rocblas hipblas; do
     path="$TARGET_ROCM/lib/lib${library}.so"
     [ -e "$path" ] || die "Missing installed library: $path"
-    readelf -h "$path" | grep -q 'Machine:.*AArch64' || die "$path is not AArch64"
+    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || die "$path is not AArch64"
     log "Verified AArch64 library: $path"
   done
   local tensile_dir="$TARGET_ROCM/lib/rocblas/library" gfx906_entry

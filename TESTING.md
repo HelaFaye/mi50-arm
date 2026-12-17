@@ -11,6 +11,7 @@ Debian trixie **arm64** chroots under qemu-user.
 | --- | --- | --- |
 | Shell scripts | `shellcheck` on every script, the tests and the Armbian extension | clean |
 | `check-mi50.sh` | `tests/test-check-mi50.sh`: 14 synthetic hardware fixtures covering a healthy MI50, BDF/vendor mismatches, KFD/rocminfo failures, false-positive agents, BAR/VBIOS, VFIO, coherency, ring failure and no GPU; plus explicit PCI-query and ROCminfo environment assertions | 17/17 on x86_64 and ARM64 userspace under QEMU; sysfs and hardware commands are mocked, not a system-image boot |
+| `mi50-set-power-cap` | `tests/test-mi50-power-cap.sh`: synthetic PCI sysfs and hwmon fixtures for matching MI50, unrelated GPUs, absent device, missing power-cap attribute, min/max rejection, disabled setting, and invalid configuration | 7/7 under ARM64 userspace via QEMU; file writes are confined to a temporary synthetic sysfs tree |
 | `arm-cpu.sh` | `tests/test-arm-cpu.sh`: 9 cases on fake `/proc/cpuinfo` and capacity trees (RK3588, a mixed machine where only the fast cores have i8mm, a uniform Neoverse-V2 server, x86) and fake llama.cpp builds (portable, i8mm, ARMv8.6, native, missing) | 9/9 on x86 |
 | `cpu-threads-bench.sh` | `tests/test-cpu-threads-bench.sh`: a stand-in `llama-bench` whose speed depends on threads, pinning and spin; fake RK3588 and uniform-core trees. Checks the setups, the masks, that the spin goes only to `+spin` runs (`GOMP_SPINCOUNT` for OpenMP builds, `--poll 100` otherwise), the reversed second round, the averages and the named winners, and the failure exits | 9/9 on x86 |
 | `gpu-parity.sh` | `tests/test-gpu-parity.sh`: a stand-in `test-backend-ops` for a matching GPU, a mismatching one and a CPU-only build; plus a real `test-backend-ops` from llama.cpp b12242 on a CPU-only machine (exit 3, "no GPU backend") | 4/4; the real binary behaved as the stand-in |
@@ -175,9 +176,10 @@ The ARM64 QEMU discovery workflow passed in run
 [49961465880](https://github.com/HelaFaye/mi50-arm/actions/runs/49961465880),
 job [153997517261](https://github.com/HelaFaye/mi50-arm/actions/runs/49961465880/job/153997517261),
 on PR head `8778eacde7891a812d1b6e3cd661f3084720ed7d`: **17 passed, 0 failed**.
-It runs the diagnostic tests in an ARM64 Ubuntu container through QEMU
+It runs the diagnostic and power-cap tests in an ARM64 Ubuntu container through QEMU
 user-mode emulation. The PCI/sysfs tree, `lspci`, `dmesg`, and
-`rocminfo` are synthetic fixtures or mocks; the job verifies the expected
+`rocminfo` are synthetic fixtures or mocks, and power-cap writes are confined
+to temporary fake sysfs files; the job verifies the expected
 discovery paths and failure handling, not a full QEMU system boot, board
 device-tree behavior, PCIe enumeration, amdgpu/KFD binding, or GPU execution.
 
