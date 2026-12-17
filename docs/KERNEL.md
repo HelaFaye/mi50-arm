@@ -169,9 +169,3 @@ sudo dmesg | grep -iE 'amdgpu|kfd' | head -50
 
 A healthy probe ends with `[drm] Initialized amdgpu ...` and
 `kfd kfd: amdgpu: added device 1002:66a1`.
-
-
-Patch authorship, upstream references, related ARM64/RK3588 prior art, and
-validation boundaries are recorded in
-[PATCH-PROVENANCE.md](PATCH-PROVENANCE.md). The local GTT workaround remains
-experimental and unvalidated on the physical Orange Pi 5 Plus + MI50 system.
