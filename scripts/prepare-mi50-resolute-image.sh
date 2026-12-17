@@ -139,6 +139,8 @@ required = {
     "opt/rocm/llvm/bin/clang++",
     "opt/rocm/lib/libamdhip64.so",
     "opt/rocm/lib/libhsa-runtime64.so",
+    "opt/rocm/lib/librocblas.so",
+    "opt/rocm/lib/libhipblas.so",
 }
 with tarfile.open(path, "r:gz") as archive:
     names = set(archive.getnames())
@@ -182,19 +184,19 @@ install -m 0644 \
     "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 
-# Build fix for Armbian's rk3588-1301 HDMI series on Linux 6.18.67 (see the
+# Build fix for Armbian's rk3588-1301 HDMI series on Linux 6.18.68 (see the
 # patch header). Armbian applies core and user patches in one name-sorted
 # list, so this must sort directly after the series it repairs; refuse if the
 # pinned Armbian ref no longer ships rk3588-1301 under that name.
 HDMI_FIX_NAME='rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch'
 HDMI_SERIES="$CLEAN/patch/kernel/archive/rockchip64-6.18/rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
 if [ ! -f "$HDMI_SERIES" ] || [ -L "$HDMI_SERIES" ] || [ ! -s "$HDMI_SERIES" ]; then
-    fail "Pinned Armbian ref has no rk3588-1301 HDMI series for $HDMI_FIX_NAME to repair; re-check it against Linux 6.18.67."
+    fail "Pinned Armbian ref has no rk3588-1301 HDMI series for $HDMI_FIX_NAME to repair; re-check it against Linux 6.18.68."
 fi
 install -m 0644 "$MI50_REPO/patches/$HDMI_FIX_NAME" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
 
-# The pinned family kernel, Linux 6.18.67, already contains Armbian's CAN fix
+# The pinned family kernel, Linux 6.18.68, already contains Armbian's CAN fix
 # "can: skb: make echo skb freeing safe in any IRQ context": its
 # drivers/net/can/dev/skb.c and include/linux/can/skb.h use dev_kfree_skb_any()
 # and dev_consume_skb_any() at every site the patch changes, so applying it
@@ -206,7 +208,7 @@ CAN_OVERRIDE_NAME='general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-conte
 CAN_CORE_PATCH="$CLEAN/patch/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
 CAN_OVERRIDE="$USERPATCHES/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
 if [ ! -f "$CAN_CORE_PATCH" ] || [ -L "$CAN_CORE_PATCH" ] || [ ! -s "$CAN_CORE_PATCH" ]; then
-    fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.67."
+    fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.68."
 fi
 if [ -e "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ]; then
     if [ ! -f "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ] || [ -s "$CAN_OVERRIDE" ]; then
@@ -232,7 +234,7 @@ log 'Installing a reproducible Armbian image profile.'
 CONFIG="$USERPATCHES/config-mi50-resolute.conf"
 TMP_CONFIG="$CONFIG.tmp.$$"
 cat > "$TMP_CONFIG" <<'CONFIG'
-# Clean Orange Pi 5 Plus + KDE Plasma + preinstalled MI50 ROCm/HIP core.
+# Clean Orange Pi 5 Plus + KDE Plasma + MI50 ROCm/HIP, rocBLAS and hipBLAS.
 BOARD="orangepi5-plus"
 BRANCH="current"
 RELEASE="resolute"
@@ -301,7 +303,7 @@ test -x "$OVERLAY/mi50-customize-image.sh"
 test -s "$PAYLOAD"
 test -s "$USERPATCHES/extensions/mi50-amdgpu.sh"
 cmp -s "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG"
-grep -Fqx '    declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' "$FAMILY_CONFIG"
+grep -Fqx '    declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' "$FAMILY_CONFIG"
 test -s "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 test -f "$CAN_OVERRIDE" && test ! -s "$CAN_OVERRIDE"
 cmp -s "$MI50_REPO/patches/$HDMI_FIX_NAME" "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
@@ -318,7 +320,7 @@ printf 'Image profile:     %s\n' "$CONFIG"
 printf 'Config profile:    %s\n' "$CONFIG"
 printf 'Kernel patch dir:  %s\n' "$USERPATCHES/kernel/archive/rockchip64-6.18"
 printf 'Kernel family config: %s\n' "$FAMILY_CONFIG"
-printf 'Kernel source ref: %s\n' "commit:18432203ad73e7a43af5a25973d8c8f0746a8121"
+printf 'Kernel source ref: %s\n' "commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"
 printf 'Kernel family config SHA256: %s\n' "$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')"
 printf '\nNext build command (run manually after reviewing the profile):\n'
 printf '  cd %q && ./compile.sh mi50-resolute PREFER_DOCKER=yes\n' "$CLEAN"
