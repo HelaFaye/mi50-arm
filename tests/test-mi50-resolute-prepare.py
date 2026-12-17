@@ -78,10 +78,14 @@ def make_target_prefix(prefix: Path):
     for soname in (
         "libamdhip64.so.6.3.42134-a9a80e7",
         "libhsa-runtime64.so.1.14.0",
+        "librocblas.so.4.3",
+        "libhipblas.so.2.3",
     ):
         (lib / soname).write_bytes(b"synthetic shared library placeholder\n")
     (lib / "libamdhip64.so").symlink_to("libamdhip64.so.6.3.42134-a9a80e7")
     (lib / "libhsa-runtime64.so").symlink_to("libhsa-runtime64.so.1.14.0")
+    (lib / "librocblas.so").symlink_to("librocblas.so.4.3")
+    (lib / "libhipblas.so").symlink_to("libhipblas.so.2.3")
 
     # Confirm the two known Windows-only dangling aliases are pruned, not used
     # as justification for ignoring arbitrary dangling runtime symlinks.
@@ -113,7 +117,7 @@ def main():
         volume.mkdir(parents=True)
         init_git(original, dirty=True)
         init_git(clean)
-        # The pinned Armbian ref ships the CAN patch that Linux 6.18.67 already
+        # The pinned Armbian ref ships the CAN patch that Linux 6.18.68 already
         # contains; preparation shadows it with an empty user patch.
         can_name = "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
         can_core = clean / "patch/kernel/archive/rockchip64-6.18" / can_name
@@ -196,11 +200,11 @@ def main():
             raise AssertionError("GTT coherency patch changed while staging")
         if family_config.read_bytes() != KERNEL_FAMILY_CONFIG_SOURCE.read_bytes():
             raise AssertionError("pinned rockchip-rk3588 family override changed while staging")
-        if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in family_config.read_text():
-            raise AssertionError("family override does not pin Linux 6.18.67")
+        if 'declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' not in family_config.read_text():
+            raise AssertionError("family override does not pin Linux 6.18.68")
         can_override = clean / "userpatches/kernel/archive/rockchip64-6.18" / can_name
         if not can_override.is_file() or can_override.stat().st_size != 0:
-            raise AssertionError("empty CAN override for the patch Linux 6.18.67 already contains is missing")
+            raise AssertionError("empty CAN override for the patch Linux 6.18.68 already contains is missing")
         overrides = [p.name for p in can_override.parent.iterdir()
                      if "can" in p.name.lower() and p.stat().st_size == 0]
         if overrides != [can_name]:
@@ -281,6 +285,7 @@ def main():
                 "opt/rocm/bin/amdclang", "opt/rocm/bin/amdclang++",
                 "opt/rocm/llvm/bin/clang", "opt/rocm/llvm/bin/clang++",
                 "opt/rocm/lib/libamdhip64.so", "opt/rocm/lib/libhsa-runtime64.so",
+                "opt/rocm/lib/librocblas.so", "opt/rocm/lib/libhipblas.so",
             }
             if required - names:
                 raise AssertionError(f"payload missing entries: {sorted(required - names)}")
