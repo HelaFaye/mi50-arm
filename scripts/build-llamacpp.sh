@@ -55,7 +55,7 @@ case "$BACKEND" in
   vulkan)
     need_apt libvulkan-dev glslc mesa-vulkan-drivers vulkan-tools spirv-headers || \
       echo "If glslc is missing on your distro, install the 'shaderc' package instead."
-    grep -qi 'RADV' < <(vulkaninfo --summary 2>/dev/null) || \
+    vulkaninfo --summary 2>/dev/null | grep -qi 'RADV' || \
       echo "WARNING: vulkaninfo does not show a RADV device. Fix the kernel driver first (scripts/check-mi50.sh)."
     cmake -S "$LLAMA_DIR" -B "$LLAMA_DIR/build-vulkan" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON "${CPU_FLAGS[@]}"
