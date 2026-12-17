@@ -83,7 +83,7 @@ class CrossBlasTests(unittest.TestCase):
                     self.assertRegex(
                         body,
                         rf"verify_blas_repo_pin {re.escape(repository)} "
-                        rf"\\\$[A-Z_]+_COMMIT",
+                        rf"\$[A-Z_]+_COMMIT",
                     )
 
     def test_msgpack_is_host_only_pinned_and_header_only(self):
