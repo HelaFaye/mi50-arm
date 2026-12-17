@@ -211,6 +211,10 @@ def main():
         if legacy_family_config.read_bytes() != unknown_before:
             raise AssertionError("preparation modified an unknown local family-config modification")
 
+        # Restore the migrated fixture after verifying the rejection path. The
+        # remaining staging assertions must run against the known-good pinned file.
+        legacy_family_config.write_bytes(family_after_migration)
+
         payload = clean / "userpatches/overlay/mi50-rocm-arm64.tar.gz"
         config = clean / "userpatches/config-mi50-resolute.conf"
         hook = clean / "userpatches/customize-image.sh"
