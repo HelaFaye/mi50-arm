@@ -189,7 +189,7 @@ hardware evidence specified in [RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 Other modes are available:
 
-- `rocm` builds only the ARM64 ROCm/HIP prefix.
+- `rocm` builds the ARM64 ROCm/HIP prefix, rocBLAS, hipBLAS and gfx906 Tensile kernels.
 - `image` reuses a previously built prefix only when its provenance manifest
   matches the current build inputs, then assembles and audits the image.
 - `--no-publish` explicitly keeps the result local.
@@ -312,8 +312,8 @@ described above. It is not a prerequisite for local builds. Open
 **Actions → MI50 Resolute image rebuild → Run workflow** only after that runner
 is online.
 
-- `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 core prefix, then
-  builds the Armbian image.
+- `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 runtime and BLAS
+  prefix, then builds the Armbian image.
 - `rebuild_rocm = false` reuses the existing
   `$MI50_BUILDER_ROOT/ArmbianOPi5P/build/cache/mi50-arm64-cross/target-rocm`
   prefix and rebuilds only the Armbian kernel/rootfs/image.
