@@ -14,7 +14,7 @@ yet**, so by default nobody else may reuse its own code; pick one (see the end).
 | `patches/0001-rocminfo-cross-system-processor.patch` | ROCm `rocminfo` 6.3.3 | NCSA | Preserve the exact upstream `License.txt`. |
 | `patches/0002-rocr-runtime-aarch64-intrinsics.patch` | ROCm ROCR Runtime 6.3.3 | NCSA | Preserve the exact upstream `LICENSE.txt`. |
 | `patches/0003-device-libs-cmake4-cmp0053.patch` | ROCm Device Libraries 6.3.3 | NCSA | Modifies `amd/device-libs/cmake/OCL.cmake`; this is not a generic LLVM patch. |
-| `patches/0004-comgr-cross-host-tools.patch` | AMD Comgr 6.3.3 | Exact AMD component license text; AMD's current ROCm component matrix identifies Comgr as NCSA | Preserve `amd/comgr/LICENSE.txt` verbatim at the pinned `llvm-project` revision; do not assign an SPDX expression based only on the component index. |
+| `patches/0004-comgr-cross-host-tools.patch` | AMD Comgr 6.3.3 | Pinned text: MIT-style permissive grant plus AMD non-endorsement condition; current component matrix labels Comgr NCSA | Preserve `amd/comgr/LICENSE.txt` verbatim at the pinned `llvm-project` revision. The pinned text and current matrix are not an obvious one-to-one match; do not normalize to MIT or NCSA SPDX without upstream clarification. |
 | `patches/0005-clr-cross-host-tools-and-hip-config.patch` | AMD CLR 6.3.3 (`hipamd`) | MIT | Preserve `hipamd/LICENSE.txt`. |
 | `patches/0006-hip-lang-config-cross-target.patch` | AMD HIP 6.3.3 | MIT | Preserve HIP's exact `LICENSE.txt`. |
 | `patches/0007-clr-aarch64-memory-barriers.patch` | AMD CLR 6.3.3 (`hipamd` and ROCclr) | MIT | Preserve `hipamd/LICENSE.txt` and `rocclr/LICENSE.txt`. |
