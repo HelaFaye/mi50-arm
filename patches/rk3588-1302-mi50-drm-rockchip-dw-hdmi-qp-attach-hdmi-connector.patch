@@ -1,4 +1,4 @@
-From: mi50-arm <noreply@example.invalid>
+From: Alisha Faye <1487129+HelaFaye@users.noreply.github.com>
 Subject: [PATCH] drm/rockchip: dw_hdmi_qp: attach the stored HDMI connector
 
 Build fix for Armbian's rk3588-1301 HDMI 2.0 scrambling series on Linux
