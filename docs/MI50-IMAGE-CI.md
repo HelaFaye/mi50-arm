@@ -261,7 +261,7 @@ Install the host prerequisites once:
 ```bash
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  build-essential cmake ninja-build clang llvm lld gfortran-aarch64-linux-gnu \
+  build-essential cmake ninja-build clang llvm lld \
   mmdebstrap qemu-user-static binfmt-support \
   python3 python3-venv python3-dev pkg-config \
   git curl wget rsync patch zstd xz-utils \

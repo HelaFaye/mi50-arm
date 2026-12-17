@@ -107,62 +107,40 @@ Details are in [KERNEL.md](KERNEL.md#rocm-needs-one-more-setting).
 
 When diagnosing discovery, do not pipe `rocminfo` directly into `grep`: that can discard its error text and hide the program's exit status. The read-only `scripts/check-mi50.sh` probe now runs it with `HSA_USERPTR_FOR_PAGED_MEM=0`, reports its exit status, and prints the full diagnostic output on failure. A successful probe must report a GPU agent named `gfx906`; PCI visibility in `lspci` alone is not GPU runtime qualification.
 
-## rocBLAS/hipBLAS x86_64-to-AArch64 cross-build
+## Deferred rocBLAS/hipBLAS cross-build extension
 
-The isolated `scripts/build-rocm-arm64-cross.sh` pipeline cross-builds the
-ROCm 6.3.3 core and gfx906 BLAS stack from an x86_64 host for an AArch64
-Resolute target. It is separate from the native ARM64 build described above
-and is not evidence of physical MI50 support.
+The remote branch
+[`feat/cross-rocblas-hipblas`](https://github.com/HelaFaye/mi50-arm/tree/feat/cross-rocblas-hipblas)
+at `9f914dc40cf9bde2c99e839d32997ca0289c796c` adds five experimental stages
+to `scripts/build-rocm-arm64-cross.sh`: `blas_fetch`, `msgpack`,
+`hipblas_common`, `rocblas`, and `hipblas`. As of 2026-12-13 this branch
+is five commits ahead and forty behind MI50 `main`; its only changed file is
+the cross-build script.
 
-The five BLAS source repositories are locked to reviewed commits:
+Its generic CI runs
+[48246799072](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799072)
+and gfx906 compile workflow
+[48246799064](https://github.com/HelaFaye/mi50-arm/actions/runs/48246799064)
+passed on that exact branch head. Those workflows do **not** execute the new
+BLAS stages. The branch's `tests/test-rocm-arm64-cross.py` is unchanged and
+contains no regression coverage for `blas_fetch`, msgpack, Tensile, rocBLAS or
+hipBLAS. No completed stage logs, AArch64 `librocblas.so`/`libhipblas.so`,
+or gfx906 Tensile kernel inventory have been provided as build evidence.
 
-| Component | Commit |
-| --- | --- |
-| rocBLAS | `8ebd6c11c40b7cd785c78d8d5a032e37dc913924` |
-| Tensile | `aca95d1743c243dd0dd0c8b924608bc915ce1ae7` |
-| hipBLAS-common | `c0815cfbff6aa29d2640a624db5175c36e00b046` |
-| hipBLAS | `e75831fa5e92638c8473bd01aea65a3df181d041` |
-| msgpack-c | `8c602e8579c7e7d65d6f9c6703c9699db3fb0488` |
+Do not confuse the successful native ARM64 `scripts/build-rocm-aarch64.sh`
+build recorded above with the separate x86-64-to-AArch64 cross-build
+experiment. The native build's rocBLAS/hipBLAS result does not qualify the
+cross-build stages. Keep the extension off production `main` and out of the
+Resolute image until all five stages have been run from a clean, pinned source
+state, both installed shared libraries are verified as AArch64, gfx906 Tensile
+kernels are present, and their full dependency closure and symbol-version
+ceilings pass against the actual Resolute rootfs.
 
-The stage sequence includes `blas_fetch`, `msgpack`,
-`hipblas_common`, `rocblas`, `hipblas`, and `blas_verify`.
-Checkout HEADs and clean-tree state are validated at fetch and revalidated
-when a build resumes directly at an individual consumer stage. The Fortran
-cross-compiler is checked for an AArch64 target triple and wrapped with the
-Noble sysroot. `blas_verify` requires AArch64 rocBLAS/hipBLAS libraries and
-verifies that the installed Tensile tree contains AMDGPU ELF code objects
-identifying gfx906.
-
-A full cross-BLAS build on 2026-12-15 from source commit
-`05128d80d8967e26476ce21b70e8893e807d5675` completed all five stages and
-the final verification. It produced AArch64 `librocblas.so.4.3` and
-`libhipblas.so.2.3`, 211 Tensile library files (129 MB), and 113 AMDGPU
-code objects identified as gfx906. The installed host ELF closure passed
-dependency and Noble symbol-version checks. This build record is tied to
-that source revision; it is not automatically transferable to later source
-revisions without matching provenance.
-
-A Resolute Orange Pi 5 Plus image generated locally on 2026-12-16 from MI50
-source commit `c8b41948f7bcdec9daa4185610da60b3ea7b95c2` passed its mounted
-rootfs audit: 225 ELF objects, 723 dependency edges, and 2,444 GNU
-symbol-version requirements resolved; all `/opt/rocm` symlinks were
-contained and resolvable; the AMDGPU module was present; and GPT, root
-partition, and Armbian checksum checks passed. Raw image SHA-256:
-`fc3e526661dedcc217cdf988cd7785d409227adea62d662dbd1ddaa44e696d76`.
-Zstandard image SHA-256:
-`d577cde563bb6a0317e395d94e3ab07694258bd74f6b9ab4cfd6d0c23e7776ac`.
-The artifact remains alpha / hardware untested.
-
-The ARM64 QEMU discovery and boot-time power-cap fixtures passed on PR
-head `2b19bb4ba4f7807e9d5035de25bb7f0ae7de9819` in
-[CI run 49966183529](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529),
-[job 154013037443](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529/job/154013037443):
-the diagnostic suite passed 17/17 and the power-cap script passed 7/7
-synthetic sysfs scenarios. All device nodes are mocks and file writes are
-confined to temporary fixtures; it does not boot the Resolute image or model
-the RK3588 PCIe controller. Physical Orange Pi boot, PCIe enumeration, BAR
-allocation, AMDGPU/KFD initialization, and HIP execution remain hardware-only
-gates.
+Before promotion, rebase/port the experiment onto current `main` without
+replacing its newer production build path, preserve any maintainer-local
+uncommitted fixes, add focused stage/pin/ELF regression tests, and rerun the
+native cross-build sequence. Generic CI, HSACO generation for the small HIP
+smoke, or QEMU startup alone is not proof of rocBLAS/hipBLAS completion.
 
 ## llama.cpp tips for the MI50
 
