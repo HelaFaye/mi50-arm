@@ -148,7 +148,7 @@ userpatches overrides, and reverses the temporary Armbian `.tmp` source
 patch plus tmpfs mount during cleanup.
 
 The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.68 at
-`commit:18432203ad73e7a43af5a25973d8c8f0746a8121`. The override is installed as
+`commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60`. The override is installed as
 `userpatches/config/sources/families/rockchip-rk3588.conf`: Armbian resolves
 the family file from the initial board value `BOARDFAMILY=rockchip-rk3588`
 before the core family configuration changes `LINUXFAMILY` to
@@ -158,11 +158,16 @@ show the correct userpatches family file being sourced and the exact
 `KERNELBRANCH` commit value. The final image manifest records the kernel
 source ref and the family override SHA-256.
 
-The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
-the Armbian image. It uses the same underlying build and verification scripts
-as GitHub Actions. The build may take several hours; the LLVM stage is the
-longest part. Build parallelism defaults to four jobs and can be changed with
-`MI50_BUILD_JOBS` and `MI50_LLVM_JOBS`.
+The `all` mode builds the ARM64 ROCm/HIP core prefix, including rocBLAS,
+hipBLAS and gfx906 Tensile kernels, then assembles and audits the Armbian
+image. The six primary ROCm repositories are checked out at immutable commit
+SHAs resolved from the ROCm 6.3.3 release tag; the BLAS dependencies are also
+commit-pinned. The prefix input fingerprint covers the source-pin script, and
+the final image manifest records every ROCm/BLAS source commit. It uses the
+same underlying build and verification scripts as GitHub Actions. The build
+may take several hours; the LLVM stage is the longest part. Build parallelism
+defaults to four jobs and can be changed with `MI50_BUILD_JOBS` and
+`MI50_LLVM_JOBS`.
 
 After the image passes its audits, the script validates the alpha readiness
 manifest and retains its release assets under the selected builder root. By
