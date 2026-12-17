@@ -1,7 +1,7 @@
 # MI50 ARM64 source and license inventory
 
 **Review date:** 2026-12-17  
-**Reviewed baseline:** `main@3869a6106d3466869259ff412a6222e9d4725e0f`  
+**Reviewed baseline:** `main@0ca0c2bcd4054783ab8e07be4af704ac2198861f`  
 **Purpose:** source/patch provenance map; not a complete installed-prefix SBOM or binary notice bundle.
 
 ## Project license recommendation
@@ -14,7 +14,7 @@ There is no root `LICENSE` at the reviewed baseline. Do not add bulk SPDX header
 
 | Local path | Modified/source component | Exact source / pin | Applicable license treatment |
 |---|---|---|---|
-| `patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` | Linux `drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c` | Linux kernel source; applied to selected Armbian kernel | GPL-2.0-only kernel-derived patch. Do not mark Apache-2.0. Patch header still uses a placeholder identity; see authorship blocker below. |
+| `patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` | Linux `drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c` | Linux kernel source; applied to selected Armbian kernel | GPL-2.0-only kernel-derived patch. Patch header identifies Alisha Faye; retain GPL-2.0-only and do not mark Apache-2.0. No DCO sign-off is added. |
 | `patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch` | Linux Rockchip DRM / Armbian RK3588 patch stack | Linux 6.18.67 and the pinned Armbian HDMI patch series | GPL-2.0-only kernel-derived patch. Keep its narrow applicability note. |
 | `armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch` | Armbian build framework `lib/functions/host/mountpoints.sh` | Armbian build framework source | GPL-2.0; it modifies Armbian framework code. |
 | `patches/0001-rocminfo-cross-system-processor.patch` | ROCm `rocminfo` | `ROCm/rocminfo@245f5e7d21f7a49c89a2ff304eaa80131c33dbf9` (`rocm-6.3.3`) | NCSA; exact source `License.txt`. |
@@ -43,15 +43,15 @@ The ROCm source commits above were resolved from the `rocm-6.3.3` tags. Componen
 
 The native ROCm script uses the `rocm-6.3.3` component tags. The experimental TheRock path is separate. The scripts' build tags and local patch set do not authorize relicensing vendor components.
 
-## Authorship and DCO blocker
+## Maintainer authorship and DCO status
 
-The current AMDGPU patch file and Rockchip HDMI patch file contain:
+The maintainer, Alisha Faye (HelaFaye), declares authorship of original MI50-project work unless a file or component is explicitly identified as upstream, third-party, copied or adapted material. The rewritten branch snapshots record Alisha Faye as author and committer. Project-level authorship does not override source-file notices, upstream licenses or third-party rights.
 
-`From: mi50-arm <noreply@example.invalid>`
+The AMDGPU write-combined GTT patch and the Rockchip HDMI correction are maintained as Alisha Faye's original downstream changes to upstream Linux/Armbian code. Their patch headers identify Alisha Faye. The AMDGPU patch's close prior art by Joshua Warren is separately documented in `docs/PATCH-PROVENANCE.md`; it is not claimed as copied source without evidence.
 
-The patch-provenance history records the original kernel patch commit as authored/committed by `claude` and its commit message credits Claude Opus 5.5 as co-author. This is useful provenance, but it is not a valid maintainer identity or DCO sign-off. Do not invent a human author or `Signed-off-by`; obtain the maintainer's intended attribution and explicit sign-off before upstream submission or final patch-header normalization.
+Both kernel-derived patches remain GPL-2.0-only material. No DCO `Signed-off-by` trailer has been added. Such a certification must be supplied explicitly by the maintainer before an upstream submission; it is not inferred from repository ownership or a Git author field.
 
-The other ROCm cross-build patches are recorded as HelaFaye-authored in Git history. Keep their exact upstream component license files with any distributed patched source. Verify the full history and any outside contributions before making a root-level license grant.
+The ROCm cross-build scripts, diagnostics, tests, examples and original documentation are covered by the maintainer's authorship declaration except for their separately identified upstream components, licenses and notices. This is a provenance statement, not an expansion of the project license.
 
 ## Distribution requirements
 
