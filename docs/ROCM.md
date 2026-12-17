@@ -153,14 +153,16 @@ Zstandard image SHA-256:
 `d577cde563bb6a0317e395d94e3ab07694258bd74f6b9ab4cfd6d0c23e7776ac`.
 The artifact remains alpha / hardware untested.
 
-The ARM64 QEMU discovery and boot-time power-cap fixtures passed in
-[CI run 49961465880](https://github.com/HelaFaye/mi50-arm/actions/runs/49961465880).
-It runs synthetic discovery fixtures in ARM64 userspace under QEMU user-mode
-emulation: the diagnostic suite passed 17/17 and the power-cap script passed
-7/7 synthetic sysfs scenarios. All device nodes are mocks and file writes
-are confined to temporary fixtures; it does not boot the Resolute image or
-model the RK3588 PCIe controller. Physical Orange Pi boot, PCIe enumeration, BAR allocation,
-AMDGPU/KFD initialization, and HIP execution remain hardware-only gates.
+The ARM64 QEMU discovery and boot-time power-cap fixtures passed on PR
+head `2b19bb4ba4f7807e9d5035de25bb7f0ae7de9819` in
+[CI run 49966183529](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529),
+[job 154013037443](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529/job/154013037443):
+the diagnostic suite passed 17/17 and the power-cap script passed 7/7
+synthetic sysfs scenarios. All device nodes are mocks and file writes are
+confined to temporary fixtures; it does not boot the Resolute image or model
+the RK3588 PCIe controller. Physical Orange Pi boot, PCIe enumeration, BAR
+allocation, AMDGPU/KFD initialization, and HIP execution remain hardware-only
+gates.
 
 ## llama.cpp tips for the MI50
 

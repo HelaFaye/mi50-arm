@@ -172,16 +172,17 @@ The image report classifies it as **alpha 70/100, hardware untested**. These
 image results apply to the recorded `c8b41948` source revision; the image
 must not be described as built from a later merge commit.
 
-The ARM64 QEMU discovery workflow passed in run
-[49961465880](https://github.com/HelaFaye/mi50-arm/actions/runs/49961465880),
-job [153997517261](https://github.com/HelaFaye/mi50-arm/actions/runs/49961465880/job/153997517261),
-on PR head `8778eacde7891a812d1b6e3cd661f3084720ed7d`: **17 passed, 0 failed**.
-It runs the diagnostic and power-cap tests in an ARM64 Ubuntu container through QEMU
-user-mode emulation. The PCI/sysfs tree, `lspci`, `dmesg`, and
-`rocminfo` are synthetic fixtures or mocks, and power-cap writes are confined
-to temporary fake sysfs files; the job verifies the expected
-discovery paths and failure handling, not a full QEMU system boot, board
-device-tree behavior, PCIe enumeration, amdgpu/KFD binding, or GPU execution.
+The ARM64 QEMU discovery and power-cap workflow passed on PR head
+`2b19bb4ba4f7807e9d5035de25bb7f0ae7de9819` in run
+[49966183529](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529),
+job [154013037443](https://github.com/HelaFaye/mi50-arm/actions/runs/49966183529/job/154013037443):
+**17/17 discovery checks and 7/7 power-cap sysfs scenarios passed**.
+It runs in an ARM64 Ubuntu container through QEMU user-mode emulation. The
+PCI/sysfs tree, `lspci`, `dmesg`, and `rocminfo` are synthetic fixtures
+or mocks; power-cap writes are confined to temporary fake sysfs files. This
+validates discovery paths and the boot-time cap script's behavior, not a full
+QEMU system boot, board device-tree behavior, physical PCIe enumeration,
+amdgpu/KFD binding, or GPU execution.
 
 Still outstanding: booting the exact image on the Orange Pi 5 Plus, observing
 the physical MI50 at the RK3588 PCIe sysfs BDF, confirming BAR allocation and

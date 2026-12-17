@@ -2,6 +2,7 @@
 set -euo pipefail
 
 CAP_UW=${MI50_POWER_CAP_UW:-165000000}
+# MI50_SYSFS_ROOT permits tests to use a disposable synthetic sysfs tree.
 SYSFS_ROOT=${MI50_SYSFS_ROOT:-/sys}
 if [[ ! "$CAP_UW" =~ ^[0-9]+$ ]]; then
   echo "mi50 power-cap: invalid MI50_POWER_CAP_UW=$CAP_UW" >&2
