@@ -25,9 +25,7 @@ Environment:
   MI50_BUILD_JOBS      ROCm build parallelism (default: 4).
   MI50_LLVM_JOBS       LLVM build parallelism (default: 4).
   MI50_ARMBIAN_REF     Pinned Armbian framework commit/ref.
-  MI50_ARMBIAN_TMP_BACKING  Armbian .tmp backing: disk (default) or tmpfs.
-  MI50_ARMBIAN_TMP_DISK_SIZE Sparse ext4 .tmp size when disk-backed (default: 48G).
-  MI50_ARMBIAN_TMPFS_SIZE  RAM tmpfs size only when backing=tmpfs (default: 4G).
+  MI50_ARMBIAN_TMPFS_SIZE  Size limit for the isolated Armbian .tmp tmpfs (default: 4G).
   MI50_CONTAINERD_ROOT    Verified external containerd image/snapshot storage root.
 USAGE
 }
@@ -109,7 +107,7 @@ if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
   if ! command -v qemu-aarch64-static >/dev/null 2>&1 && ! command -v qemu-aarch64 >/dev/null 2>&1; then
     fail 'Install qemu-user (qemu-aarch64 or qemu-aarch64-static) for the ARM64 sysroot smoke checks.'
   fi
-  grep -qi amdgpu < <(clang --print-targets 2>/dev/null) || fail 'Host Clang has no AMDGPU backend.'
+  clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host Clang has no AMDGPU backend.'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null || fail 'Host Clang cannot assemble gfx906 input.'
   printf 'int f(void) { return 0; }\n' | clang --target=aarch64-linux-gnu -x c -c - -o /dev/null || fail 'Host Clang cannot compile AArch64 input.'
 fi
@@ -153,17 +151,6 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-# The long Docker/kernel/rootfs build can outlive sudo's timestamp. Keep the
-# existing authorization fresh without prompting or storing credentials.
-sudo_keepalive() {
-  while kill -0 "$1" 2>/dev/null; do
-    sudo -n -v 2>/dev/null || true
-    sleep 60
-  done
-}
-sudo_keepalive "$$" &
-SUDO_KEEPALIVE_PID=$!
-trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_ID="local-${RUN_STAMP}-$$"
 REPORT_DIR="$BUILDER_ROOT/mi50-image-report-$RUN_ID"
@@ -196,7 +183,7 @@ if [ "$MODE" = rocm ]; then
   exit 0
 fi
 
-if [ "$MODE" = all ] || [ "$MODE" = image ]; then
+if [ "$MODE" = all ]; then
   log 'Refreshing sudo authorization before the Armbian Docker image stage.'
   sudo -v
 fi

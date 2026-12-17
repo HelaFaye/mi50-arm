@@ -11,7 +11,6 @@ TAG="rocm-$ROCM_VER"
 MESA_PPA_VERSION="1.7.0+git2611101655.8731041~n~mesarc0"
 WORK_ROOT=${WORK_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/mi50-arm64-cross}
 CROSS_COMPILER=${CROSS_COMPILER:-clang} # clang | gcc
-FORTRAN_COMPILER=${FORTRAN_COMPILER:-aarch64-linux-gnu-gfortran}
 JOBS=${JOBS:-$(nproc)}
 LLVM_JOBS=${LLVM_JOBS:-$(( JOBS > 4 ? 4 : JOBS ))}
 LINK_JOBS=${LINK_JOBS:-1}
@@ -31,7 +30,7 @@ HOST_VENV="$WORK_ROOT/host-venv"
 TARGET_ROCM="$WORK_ROOT/target-rocm"
 TARGET_LLVM="$TARGET_ROCM/llvm"
 DOWNLOADS="$WORK_ROOT/downloads"
-STAGES=(preflight sysroot gl_dev_overlay toolchain host_venv fetch rocm_cmake host_llvm device_libs target_llvm comgr hipcc rocr rocminfo compiler_rt hip blas_fetch msgpack hipblas_common rocblas hipblas blas_verify verify)
+STAGES=(preflight sysroot gl_dev_overlay toolchain host_venv fetch rocm_cmake host_llvm device_libs target_llvm comgr hipcc rocr rocminfo compiler_rt hip verify)
 
 log() { printf '\n[mi50-cross] %s\n' "$*"; }
 die() { printf '[mi50-cross] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -45,7 +44,6 @@ Stages: ${STAGES[*]}
 Environment:
   WORK_ROOT                 Workspace root (default: ~/.cache/mi50-arm64-cross)
   CROSS_COMPILER            clang (default) or gcc
-  FORTRAN_COMPILER          AArch64 GNU Fortran cross-compiler (default: aarch64-linux-gnu-gfortran)
   ROCM_VER                  ROCm source tag version (default: 6.3.3)
   SYSROOT_TAR               Optional prebuilt Noble ARM64 sysroot tar archive
   SYSROOT_SOURCE_IMG        Optional read-only Noble ARM64 .img to copy and complete with -dev .debs
@@ -357,7 +355,7 @@ stage_preflight() {
   command -v clang >/dev/null 2>&1 || die "Host clang is required for AMDGPU shader assembly"
   command -v llvm-objcopy >/dev/null 2>&1 || die "Host llvm-objcopy is required for shader extraction"
   command -v llvm-strip >/dev/null 2>&1 || die "Host llvm-strip is required for cross-built Release stripping"
-  grep -qi amdgpu < <(clang --print-targets 2>/dev/null) || die "Host clang has no AMDGPU backend"
+  clang --print-targets 2>/dev/null | grep -qi amdgpu || die "Host clang has no AMDGPU backend"
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || die "Host clang cannot assemble gfx906 AMDGPU input"
 
@@ -373,14 +371,6 @@ stage_preflight() {
       command -v aarch64-linux-gnu-g++ >/dev/null 2>&1 || die "Missing aarch64-linux-gnu-g++"
       ;;
     *) die "CROSS_COMPILER must be clang or gcc" ;;
-  esac
-
-  command -v "$FORTRAN_COMPILER" >/dev/null 2>&1 || die "Missing AArch64 Fortran cross-compiler: $FORTRAN_COMPILER"
-  local fortran_target
-  fortran_target=$("$FORTRAN_COMPILER" -dumpmachine) || die "Could not identify target for $FORTRAN_COMPILER"
-  case "$fortran_target" in
-    aarch64*) ;;
-    *) die "Fortran compiler targets '$fortran_target', expected AArch64" ;;
   esac
 
   if [ ! -f "$SYSROOT/.mi50-sysroot-complete" ]; then
@@ -1425,18 +1415,13 @@ EOF_CPP
 }
 
 clone_rocm_repo() {
-  local repo=$1 dir="$SRC/$2" expected_commit=${3:-} actual
+  local repo=$1 dir="$SRC/$2" actual
   if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
   if [ ! -d "$dir/.git" ]; then
     git clone --depth 1 --branch "$TAG" "https://github.com/ROCm/$repo.git" "$dir"
   fi
-  if [ -n "$expected_commit" ]; then
-    actual=$(git -C "$dir" rev-parse HEAD) || die "Cannot resolve $repo source commit"
-    [ "$actual" = "$expected_commit" ] || die "$dir is at commit $actual, expected pinned commit $expected_commit"
-  else
-    actual=$(git -C "$dir" describe --tags --exact-match 2>/dev/null || true)
-    [ "$actual" = "$TAG" ] || die "$dir is at tag '$actual', expected '$TAG'; refusing to build an unpinned source tree"
-  fi
+  actual=$(git -C "$dir" describe --tags --exact-match 2>/dev/null || true)
+  [ "$actual" = "$TAG" ] || die "$dir is at tag '$actual', expected '$TAG'; refusing to build an unpinned source tree"
 }
 
 apply_patch_idempotent() {
@@ -1732,7 +1717,7 @@ EOF_HOST_HIPCC_PROBE
   cmake --build "$host_hipcc_build" --parallel "$JOBS"
   cmake --install "$host_hipcc_build"
   [ -x "$HOST_ROCM/bin/hipcc" ] || die "Host-native HIPCC driver was not installed"
-  grep -q 'Machine:.*X86-64' < <(readelf -h "$HOST_ROCM/bin/hipcc") \
+  readelf -h "$HOST_ROCM/bin/hipcc" | grep -q 'Machine:.*X86-64' \
     || die "Host HIPCC driver is not an x86_64 executable: $HOST_ROCM/bin/hipcc"
 }
 
@@ -1882,11 +1867,11 @@ EOF_CMAKE
 
   local hiprtc_obj="$BLD/clr/hipamd/src/hiprtc/hip_rtc_gen/hipRTC_header.o"
   [ -f "$hiprtc_obj" ] || die "Missing generated HIPRTC object: $hiprtc_obj"
-  grep -q "AArch64" < <(readelf -h "$hiprtc_obj") || die "HIPRTC object is not AArch64: $hiprtc_obj"
+  readelf -h "$hiprtc_obj" | grep -q "AArch64" || die "HIPRTC object is not AArch64: $hiprtc_obj"
   [ -s "$BLD/clr/hipamd/new_header.h.i" ] || die "HIP profiling API preprocessed header was not generated"
   prof_commands=$(ninja -C "$BLD/clr" -t commands gen-prof-api-str-header)
-  grep -Fq -- "--target=aarch64-linux-gnu" <<<"$prof_commands" || die "Profiling-header preprocessing command lacks the AArch64 target flag"
-  grep -Fq -- "--sysroot=$SYSROOT" <<<"$prof_commands" || die "Profiling-header preprocessing command lacks the Noble sysroot flag"
+  printf "%s\n" "$prof_commands" | grep -Fq -- "--target=aarch64-linux-gnu" || die "Profiling-header preprocessing command lacks the AArch64 target flag"
+  printf "%s\n" "$prof_commands" | grep -Fq -- "--sysroot=$SYSROOT" || die "Profiling-header preprocessing command lacks the Noble sysroot flag"
 
   PATH="$HOST_VENV/bin:$PATH" cmake --install "$BLD/clr"
 }
@@ -1990,32 +1975,11 @@ else:
                 pass
 if not candidates:
     raise RuntimeError(f'no ELF files found under {scan}')
-
-host_candidates = []
-device_candidates = []
-for path in candidates:
-    header = readelf('-h', path)
-    if re.search(r'Machine:\s*(?:AMD GPU|AMDGPU)\b', header, re.IGNORECASE):
-        # Tensile/AMDGPU code objects are ELF files too, but are not host
-        # libraries and must not enter the AArch64 DT_NEEDED dependency walk.
-        device_candidates.append(path)
-    elif 'ELF64' in header and 'AArch64' in header:
-        host_candidates.append(path)
-    else:
-        machine = next((line.strip() for line in header.splitlines() if 'Machine:' in line), 'unknown machine')
-        raise RuntimeError(f'{path}: unexpected ELF object ({machine}); expected AArch64 host ELF or AMDGPU code object')
-
-if not host_candidates:
-    raise RuntimeError(f'no ELF64 AArch64 host objects found under {scan}')
-seen = set(os.path.realpath(path) for path in host_candidates)
+seen = set(os.path.realpath(path) for path in candidates)
 allow_top = os.path.isfile(scan)
-for path in host_candidates:
+for path in candidates:
     check_one(path, seen, allow_entry=allow_top)
-print(
-    f'ELF verification passed: {len(host_candidates)} AArch64 host ELF object(s), '
-    f'{len(device_candidates)} AMDGPU device code object(s); '
-    f'{len(seen)} host ELF objects including recursively resolved dependencies'
-)
+print(f'ELF verification passed: {len(candidates)} installed ELF object(s); {len(seen)} total ELF objects including recursively resolved dependencies')
 PY
 }
 
@@ -2054,275 +2018,6 @@ print(f"Prepared HIP-only glibc math-vector overlay: {overlay_header}")
 PY_HIP_GLIBC
 }
 
-# ---- rocBLAS (with gfx906 Tensile kernels) and hipBLAS -----------------------
-# These follow build-rocm-aarch64.sh's native rocBLAS/hipBLAS configuration.
-# HIP sources are compiled by the host ROCm Clang for an AArch64 host and a
-# gfx906 device, with the same flags as the verify stage's HIP smoke build.
-# Tensile runs on the build host: it generates gfx906 code objects only, with
-# the same compiler wrapper, the host LLVM assembler and the offload bundler.
-MSGPACK_TAG=cpp-6.1.0
-MSGPACK_COMMIT=8c602e8579c7e7d65d6f9c6703c9699db3fb0488
-ROCBLAS_COMMIT=8ebd6c11c40b7cd785c78d8d5a032e37dc913924
-TENSILE_COMMIT=aca95d1743c243dd0dd0c8b924608bc915ce1ae7
-HIPBLAS_COMMON_COMMIT=c0815cfbff6aa29d2640a624db5175c36e00b046
-HIPBLAS_COMMIT=e75831fa5e92638c8473bd01aea65a3df181d041
-BLAS_TOOLCHAIN="$TOOLCHAIN_DIR/aarch64-noble-hip-toolchain.cmake"
-MSGPACK_PREFIX="$TOOLCHAIN_DIR/msgpack-cxx"
-
-verify_blas_repo_pin() {
-  local name=$1 expected=$2 actual status
-  [ -d "$SRC/$name/.git" ] || die "Missing pinned source checkout: $SRC/$name"
-  actual=$(git -C "$SRC/$name" rev-parse HEAD) || die "Cannot resolve $name source commit"
-  [ "$actual" = "$expected" ] || die "$name source is $actual, expected pinned commit $expected"
-  status=$(git -C "$SRC/$name" status --porcelain --untracked-files=all) || die "Cannot inspect $name source status"
-  [ -z "$status" ] || die "$name source checkout is dirty; refusing to build from an unpinned working tree"
-}
-
-stage_blas_fetch() {
-  log "Fetching pinned rocBLAS, Tensile, hipBLAS-common, hipBLAS ($TAG) and msgpack-c ($MSGPACK_TAG)"
-  ensure_work_root_safe
-  clone_rocm_repo rocBLAS rocBLAS "$ROCBLAS_COMMIT"
-  clone_rocm_repo Tensile Tensile "$TENSILE_COMMIT"
-  clone_rocm_repo hipBLAS-common hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
-  clone_rocm_repo hipBLAS hipBLAS "$HIPBLAS_COMMIT"
-  verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"
-  verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
-  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
-  verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
-  # rocBLAS pins the exact Tensile commit; verify the source manifest too.
-  local tensile_pin
-  tensile_pin=$(tr -d '[:space:]' < "$SRC/rocBLAS/tensile_tag.txt")
-  [ "$tensile_pin" = "$TENSILE_COMMIT" ] || die "rocBLAS tensile_tag.txt pins $tensile_pin, expected $TENSILE_COMMIT"
-  local dir="$SRC/msgpack-c"
-  if [ -e "$dir" ] && [ ! -d "$dir/.git" ]; then die "Source path exists but is not a Git checkout: $dir"; fi
-  if [ ! -d "$dir/.git" ]; then
-    git clone --depth 1 --branch "$MSGPACK_TAG" https://github.com/msgpack/msgpack-c.git "$dir"
-  fi
-  verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"
-}
-
-stage_msgpack() {
-  log "Installing header-only msgpack-cxx $MSGPACK_TAG (no Boost) for Tensile's host library"
-  [ -d "$SRC/msgpack-c/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"
-  cmake -S "$SRC/msgpack-c" -B "$BLD/msgpack-c" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$MSGPACK_PREFIX" \
-    -DMSGPACK_USE_BOOST=OFF \
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-    -DMSGPACK_BUILD_TESTS=OFF \
-    -DMSGPACK_BUILD_EXAMPLES=OFF \
-    -DMSGPACK_BUILD_DOCS=OFF
-  cmake --install "$BLD/msgpack-c"
-  [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "msgpack-cxx headers were not installed"
-}
-
-# hip-config.cmake otherwise runs the target's AArch64 hipconfig to learn the
-# platform, which cannot run on the build host; HIP_PLATFORM=amd is set instead.
-# Writes the AArch64+gfx906 HIP compiler wrappers and a toolchain file that
-# uses them, then exports the environment Tensile needs.
-prepare_blas_toolchain() {
-  [ "$CROSS_COMPILER" = clang ] || die "rocBLAS/hipBLAS stages require CROSS_COMPILER=clang"
-  [ -f "$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake" ] || die "Run toolchain stage first"
-  [ -x "$HOST_LLVM/bin/clang++" ] || die "Run host_llvm stage first"
-  [ -x "$HOST_LLVM/bin/clang-offload-bundler" ] || die "Host LLVM has no clang-offload-bundler"
-  [ -f "$TARGET_ROCM/lib/cmake/hip/hip-config.cmake" ] || die "Run hip stage first"
-  [ -d "$TARGET_ROCM/amdgcn/bitcode" ] || die "Missing gfx906 device bitcode: $TARGET_ROCM/amdgcn/bitcode"
-  local gcc_dir="$SYSROOT/usr/lib/gcc/aarch64-linux-gnu/13" wrap_dir="$BLD/blas-cross-bin"
-  local overlay="$BLD/blas-hip-glibc-include" fortran_path fortran_target fortran_wrap tool
-  [ -d "$gcc_dir" ] || die "Missing target GCC runtime directory: $gcc_dir"
-  fortran_path=$(command -v "$FORTRAN_COMPILER") || die "Missing AArch64 Fortran cross-compiler: $FORTRAN_COMPILER"
-  fortran_target=$("$fortran_path" -dumpmachine) || die "Could not identify target for $FORTRAN_COMPILER"
-  case "$fortran_target" in
-    aarch64*) ;;
-    *) die "Fortran compiler targets '$fortran_target', expected AArch64" ;;
-  esac
-  prepare_hip_glibc_compat_overlay "$overlay"
-  mkdir -p "$wrap_dir"
-  for tool in clang clang++; do
-    cat > "$wrap_dir/aarch64-hip-$tool" <<EOF_WRAP
-#!/usr/bin/env bash
-exec "$HOST_LLVM/bin/$tool" --target=aarch64-linux-gnu --sysroot="$SYSROOT" --gcc-install-dir="$gcc_dir" -stdlib=libstdc++ --rocm-path="$TARGET_ROCM" -I"$overlay" "\$@"
-EOF_WRAP
-    chmod +x "$wrap_dir/aarch64-hip-$tool"
-  done
-  # Same as clang++ but without -stdlib for C.
-  sed -i 's/ -stdlib=libstdc++//' "$wrap_dir/aarch64-hip-clang"
-  fortran_wrap="$wrap_dir/aarch64-hip-gfortran"
-  cat > "$fortran_wrap" <<EOF_FORTRAN
-#!/usr/bin/env bash
-exec "$fortran_path" --sysroot="$SYSROOT" "\$@"
-EOF_FORTRAN
-  chmod +x "$fortran_wrap"
-  {
-    printf 'include("%s")\n' "$TOOLCHAIN_DIR/aarch64-noble-toolchain.cmake"
-    printf 'set(CMAKE_C_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
-    printf 'set(CMAKE_CXX_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang++"
-    printf 'set(CMAKE_ASM_COMPILER "%s")\n' "$wrap_dir/aarch64-hip-clang"
-    printf 'set(CMAKE_Fortran_COMPILER "%s")\n' "$fortran_wrap"
-    printf 'list(APPEND CMAKE_FIND_ROOT_PATH "%s")\n' "$MSGPACK_PREFIX"
-    printf 'set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
-    printf 'set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-rpath-link,%s")\n' "$SYSROOT/lib/aarch64-linux-gnu:$SYSROOT/usr/lib/aarch64-linux-gnu:$TARGET_ROCM/lib"
-  } > "$BLAS_TOOLCHAIN"
-  export BLAS_CXX="$wrap_dir/aarch64-hip-clang++"
-  # Tensile (host tool): ROCm root, assembler and bundler from the host LLVM;
-  # its kernel compiler resolves to CMAKE_CXX_COMPILER, the wrapper above.
-  export TENSILE_ROCM_PATH="$HOST_ROCM"
-  export TENSILE_ROCM_ASSEMBLER_PATH="$HOST_LLVM/bin/clang++"
-  export TENSILE_ROCM_OFFLOAD_BUNDLER_PATH="$HOST_LLVM/bin/clang-offload-bundler"
-}
-
-blas_cmake_args() {
-  printf '%s\n' \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_TOOLCHAIN_FILE="$BLAS_TOOLCHAIN" \
-    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DCMAKE_INSTALL_PREFIX="$TARGET_ROCM" \
-    -DCMAKE_PREFIX_PATH="$TARGET_ROCM;$MSGPACK_PREFIX" \
-    -DCMAKE_INSTALL_RPATH=/opt/rocm/lib \
-    -DROCM_PATH="$TARGET_ROCM" \
-    -Dhip_DIR="$TARGET_ROCM/lib/cmake/hip" \
-    -DHIP_PLATFORM=amd \
-    -DAMDGPU_TARGETS=gfx906 \
-    -DGPU_TARGETS=gfx906
-}
-
-stage_hipblas_common() {
-  log "Cross-installing hipBLAS-common"
-  [ -d "$SRC/hipBLAS-common/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
-  prepare_blas_toolchain
-  local args; mapfile -t args < <(blas_cmake_args)
-  cmake -S "$SRC/hipBLAS-common" -B "$BLD/hipBLAS-common" -G Ninja "${args[@]}"
-  cmake --build "$BLD/hipBLAS-common" --parallel "$JOBS"
-  cmake --install "$BLD/hipBLAS-common"
-}
-
-stage_rocblas() {
-  log "Cross-building rocBLAS with gfx906 Tensile kernels (long)"
-  [ -d "$SRC/rocBLAS/.git" ] || die "Run blas_fetch stage first"
-  [ -d "$SRC/Tensile/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"
-  verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
-  [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "Run msgpack stage first"
-  [ -x "$HOST_VENV/bin/python" ] || die "Run host_venv stage first"
-  prepare_blas_toolchain
-  local args pyver; mapfile -t args < <(blas_cmake_args)
-  # rocBLAS installs Tensile into a venv under its build tree; the cross
-  # toolchain re-roots package searches into the target, so name the host
-  # TensileConfig.cmake directly.
-  pyver=$("$HOST_VENV/bin/python" -c 'import sys; print(f"python{sys.version_info[0]}.{sys.version_info[1]}")')
-  # Tensile only takes msgpack's include path, not the no-Boost define.
-  PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake -S "$SRC/rocBLAS" -B "$BLD/rocBLAS" -G Ninja "${args[@]}" \
-    -DCMAKE_CXX_FLAGS="-DMSGPACK_NO_BOOST" \
-    -Dmsgpack_DIR="$MSGPACK_PREFIX/lib/cmake/msgpack-cxx" \
-    -DPython3_EXECUTABLE="$HOST_VENV/bin/python" \
-    -DBUILD_WITH_TENSILE=ON -DBUILD_WITH_HIPBLASLT=OFF \
-    -DTensile_TEST_LOCAL_PATH="$SRC/Tensile" \
-    -DTensile_DIR="$BLD/rocBLAS/virtualenv/lib/$pyver/site-packages/Tensile/cmake" \
-    -DTensile_ROOT="$BLD/rocBLAS/virtualenv/lib/$pyver/site-packages/Tensile" \
-    -DTensile_COMPILER=amdclang++ \
-    -DTensile_LIBRARY_FORMAT=msgpack \
-    -DTensile_LOGIC=asm_full \
-    -DTensile_SEPARATE_ARCHITECTURES=ON \
-    -DTensile_LAZY_LIBRARY_LOADING=ON \
-    -DTensile_CPU_THREADS="$JOBS" \
-    -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF \
-    -DBUILD_TESTING=OFF
-  PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
-  cmake --install "$BLD/rocBLAS"
-  [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "rocBLAS did not install librocblas.so"
-  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/librocblas.so") || die "librocblas.so is not AArch64"
-  local gfx906_kernel
-  gfx906_kernel=$(find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit)
-  [ -n "$gfx906_kernel" ] \
-    || die "rocBLAS installed no gfx906 Tensile kernels under $TARGET_ROCM/lib/rocblas/library"
-}
-
-stage_hipblas() {
-  log "Cross-building hipBLAS"
-  [ -d "$SRC/hipBLAS/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
-  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
-  [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
-  prepare_blas_toolchain
-  local args; mapfile -t args < <(blas_cmake_args)
-  cmake -S "$SRC/hipBLAS" -B "$BLD/hipBLAS" -G Ninja "${args[@]}" \
-    -DBUILD_WITH_SOLVER=OFF \
-    -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF
-  cmake --build "$BLD/hipBLAS" --parallel "$JOBS"
-  cmake --install "$BLD/hipBLAS"
-  [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
-  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/libhipblas.so") || die "libhipblas.so is not AArch64"
-}
-
-stage_blas_verify() {
-  log "Verifying installed rocBLAS/hipBLAS AArch64 artifacts and gfx906 Tensile kernels"
-  local library path
-  for library in rocblas hipblas; do
-    path="$TARGET_ROCM/lib/lib${library}.so"
-    [ -e "$path" ] || die "Missing installed library: $path"
-    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || die "$path is not AArch64"
-    log "Verified AArch64 library: $path"
-  done
-  local tensile_dir="$TARGET_ROCM/lib/rocblas/library" gfx906_entry
-  [ -d "$tensile_dir" ] || die "Missing rocBLAS Tensile library directory: $tensile_dir"
-  gfx906_entry=$(find "$tensile_dir" -type f -iname '*gfx906*' -print -quit)
-  [ -n "$gfx906_entry" ] || die "No gfx906 Tensile library entry found under $tensile_dir"
-
-  python3 - "$tensile_dir" <<'PY_TENSILE'
-from pathlib import Path
-import re
-import subprocess
-import sys
-
-root = Path(sys.argv[1])
-device_objects = []
-gfx906_objects = []
-
-for path in root.rglob("*"):
-    if not path.is_file() or path.is_symlink():
-        continue
-    try:
-        with path.open("rb") as stream:
-            if stream.read(4) != b"\x7fELF":
-                continue
-        header = subprocess.check_output(
-            ["readelf", "-h", str(path)], text=True, stderr=subprocess.STDOUT
-        )
-        if not re.search(r"Machine:\s*(?:AMD GPU|AMDGPU)\b", header, re.IGNORECASE):
-            continue
-        device_objects.append(path)
-        notes = subprocess.check_output(
-            ["readelf", "-n", str(path)], text=True, stderr=subprocess.STDOUT
-        )
-        if (
-            "gfx906" in str(path).lower()
-            or "gfx906" in notes.lower()
-            or re.search(r"AMD:AMDGPU:9:0:[67]\b", notes)
-        ):
-            gfx906_objects.append(path)
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise SystemExit(f"Could not inspect Tensile object {path}: {error}")
-
-if not device_objects:
-    raise SystemExit(f"No AMDGPU ELF code objects found under {root}")
-if not gfx906_objects:
-    raise SystemExit(
-        "Tensile has a gfx906 manifest entry but no AMDGPU code object "
-        "identifies gfx906 by filename or ISA note"
-    )
-
-print(
-    f"Verified {len(device_objects)} AMDGPU ELF code object(s); "
-    f"{len(gfx906_objects)} identify gfx906"
-)
-for path in gfx906_objects[:5]:
-    print(f"[mi50-cross] gfx906 code object: {path}")
-PY_TENSILE
-  log "Verified gfx906 Tensile manifest: $gfx906_entry"
-}
-
 stage_verify() {
   log "Verifying ARM64 ELF, dependency closure, Noble ABI ceilings and QEMU startup"
   [ -x "$TARGET_ROCM/bin/rocminfo" ] || die "Missing $TARGET_ROCM/bin/rocminfo"
@@ -2356,9 +2051,9 @@ stage_verify() {
   HIPCC_LINK_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -fuse-ld=lld -Wl,-rpath,/opt/rocm/lib -Wl,-rpath-link,$rpath_link" \
     "$HOST_ROCM/bin/hipcc" --offload-arch=gfx906 \
       "$REPO_ROOT/tests/hip-smoke.hip" -o "$smoke_bin"
-  grep -q 'Machine:.*AArch64' < <(readelf -h "$smoke_bin") \
+  readelf -h "$smoke_bin" | grep -q 'Machine:.*AArch64' \
     || die "HIP smoke executable is not AArch64: $smoke_bin"
-  grep -q 'libamdhip64\.so' < <(readelf -d "$smoke_bin") \
+  readelf -d "$smoke_bin" | grep -q 'libamdhip64\.so' \
     || die "HIP smoke executable is not linked against libamdhip64.so"
   check_elf_tree "$smoke_bin"
 
@@ -2375,22 +2070,22 @@ stage_verify() {
   rc=$?
   set -e
   printf '%s\n' "$output"
-  if grep -qiE 'error while loading shared libraries|cannot open shared object file|version .*(GLIBC|GLIBCXX)_' <<<"$output"; then
+  if printf '%s\n' "$output" | grep -qiE 'error while loading shared libraries|cannot open shared object file|version .*(GLIBC|GLIBCXX)_'; then
     die "QEMU reported a target dynamic-loader or symbol-version failure"
   fi
   [ "$rc" -lt 128 ] || die "QEMU rocminfo crashed (exit $rc)"
-  if [ "$rc" -eq 0 ] && grep -q 'HSA Agents' <<<"$output"; then
+  if [ "$rc" -eq 0 ] && printf '%s\n' "$output" | grep -q 'HSA Agents'; then
     log "QEMU rocminfo startup passed (HSA Agents reported)"
-  elif [ "$rc" -eq 1 ] && grep -qE 'Unable to open /dev/kfd read-write:|ROCk module is NOT loaded' <<<"$output"; then
+  elif [ "$rc" -eq 1 ] && printf '%s\n' "$output" | grep -qE 'Unable to open /dev/kfd read-write:|ROCk module is NOT loaded'; then
     log "QEMU rocminfo startup passed; expected no-KFD diagnostic received"
   elif [ "$rc" -eq 8 ] \
     && [ -r /dev/kfd ] && [ -w /dev/kfd ] && [ -e /sys/module/amdgpu/initstate ] \
-    && grep -q 'ROCk module is loaded' <<<"$output" \
-    && grep -q 'HSA_STATUS_ERROR_OUT_OF_RESOURCES' <<<"$output"; then
+    && printf '%s\n' "$output" | grep -q 'ROCk module is loaded' \
+    && printf '%s\n' "$output" | grep -q 'HSA_STATUS_ERROR_OUT_OF_RESOURCES'; then
     local strace_out
     strace_out=$(env -u LD_PRELOAD QEMU_LD_PREFIX="$SYSROOT" LD_LIBRARY_PATH="$ldpath" "$qemu" -strace "$TARGET_ROCM/bin/rocminfo" 2>&1 || true)
-    if grep -qE 'openat\(.*"/dev/kfd",.*\) = [0-9]+' <<<"$strace_out" \
-      && grep -qE 'ioctl\([0-9]+,\s*(0x80084b01|AMDKFD_IOC_GET_VERSION),.*\) = -1 errno=25\b' <<<"$strace_out"; then
+    if printf '%s\n' "$strace_out" | grep -qE 'openat\(.*"/dev/kfd",.*\) = [0-9]+' \
+      && printf '%s\n' "$strace_out" | grep -qE 'ioctl\([0-9]+,\s*(0x80084b01|AMDKFD_IOC_GET_VERSION),.*\) = -1 errno=25\b'; then
       log "QEMU rocminfo startup passed (reached HSA/libhsakmt KFD init; AMDKFD_IOC_GET_VERSION ioctl 0x80084b01 is unemulated by qemu-user: ENOTTY)"
     else
       die "QEMU rocminfo failed with HSA_STATUS_ERROR_OUT_OF_RESOURCES without matching unemulated KFD ioctl ENOTTY"
@@ -2418,12 +2113,6 @@ run_stage() {
     rocminfo) stage_rocminfo ;;
     compiler_rt) stage_compiler_rt ;;
     hip) stage_hip ;;
-    blas_fetch) stage_blas_fetch ;;
-    msgpack) stage_msgpack ;;
-    hipblas_common) stage_hipblas_common ;;
-    rocblas) stage_rocblas ;;
-    hipblas) stage_hipblas ;;
-    blas_verify) stage_blas_verify ;;
     verify) stage_verify ;;
     *) die "Unknown stage '$1' (valid: ${STAGES[*]})" ;;
   esac
