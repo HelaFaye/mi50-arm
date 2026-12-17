@@ -1,6 +1,6 @@
 # MI50 on ARM64: running LLMs on an AMD Instinct MI50 32GB from an RK3588 board
 
-This repo has notes, scripts and experimental kernel/ROCm integration work for running LLM
+This repo has notes, scripts and one experimental kernel patch for running LLM
 inference (llama.cpp) on an **AMD Instinct MI50 (Vega 20, gfx906)** attached to an
 **ARM64** host. The main target is an **Orange Pi 5 Plus (RK3588)** with the card
 on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
@@ -102,9 +102,6 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/gpu-parity.sh` | Compares every operation on the GPU with the CPU (llama.cpp's `test-backend-ops`): catches stale reads from non-coherent PCIe |
 | `scripts/build-rocm-aarch64.sh` | Builds a minimal ROCm 6.3.3 for gfx906 from source; can resume from any stage |
 | `scripts/build-rocm-arm64-cross.sh` | Experimental x86-64-to-AArch64 cross-build of the core ROCm/HIP runtime for the Resolute image path; not physical GPU qualification |
-| `scripts/build-therock-arm64-gfx906.sh` | Separate, manual native ARM64 TheRock 10.3.0 gfx906 core build; never writes to the production ROCm prefix |
-| `experiments/therock/` | Immutable TheRock source pin, upstream capability audit, feature allowlist, build procedure, and migration gates |
-| `docs/PATCH-PROVENANCE.md` | Project patch sources, authorship, upstream references, and validation limits |
 | `scripts/run-mi50-resolute-image-local.sh` | Local-first Resolute Orange Pi 5 Plus core-image builder with resource preflight, rootfs audit, hashes and alpha manifest |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
 | `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
@@ -153,33 +150,3 @@ it includes the MI50 platform integration and core ROCm/HIP runtime, but not
 the Carbide inference engine or OmniCortex Studio. The first audited image is
 an alpha pre-release (70/100) with physical board and GPU gates explicitly
 marked untested. See [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md).
-
-
-## Experimental native ARM64 TheRock track
-
-TheRock 10.3.0 is evaluated in a separate, pinned ARM64/gfx906 experiment,
-merged in PR [#10](https://github.com/HelaFaye/mi50-arm/pull/10) at
-[`c45306f`](https://github.com/HelaFaye/mi50-arm/commit/c45306f63cab68b2b09ef789f3333641fde55dc7).
-Exact-head standard CI [49094953971](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953971),
-gfx906 compile/HSACO/bitsandbytes [49094953950](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953950),
-and TheRock source audit [49094953897](https://github.com/HelaFaye/mi50-arm/actions/runs/49094953897)
-all passed. The physical MI50 job was skipped, and the native TheRock build has
-not been performed. This experiment does not replace the ROCm 6.3.3 production
-baseline or enter the Resolute image.
-The PR/main source-audit workflow checks the pinned upstream metadata. The
-native build is manual-only and requires a dedicated Ubuntu 24.04 AArch64
-runner with at least 240 GiB free on a separate persistent filesystem. Its
-artifacts remain in an isolated builder root. See
-[the experiment plan](experiments/therock/README.md) and
-[ROCm build/status notes](docs/ROCM.md).
-
-The HSA declarations in the separate gfx906 DRM/PM4 experiment are a limited,
-project-authored ABI subset. The corrected status constants, queue type width,
-packet layout, and kernel descriptor offsets now have compile-time assertions
-and deterministic source regression checks against the pinned public ROCR 6.3.3
-headers. This does not make the shim a drop-in ROCR runtime or hardware-tested.
-
-
-## Licensing and source provenance
-
-The recommended project license for original MI50 tooling and documentation is Apache-2.0, subject to contributor/rights clearance. Kernel/Armbian-derived patches and each ROCm/LLVM/bitsandbytes component keep their respective upstream terms. See [CREDITS.md](CREDITS.md), [the third-party inventory](THIRD_PARTY_INVENTORY.md), and [patch provenance](docs/PATCH-PROVENANCE.md). No root `LICENSE` has been adopted yet.
