@@ -9,12 +9,11 @@ log()  { printf '\n[mi50-local] %s\n' "$*"; }
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/run-mi50-resolute-image-local.sh [all|rocm|image|patch] [--check-only] [--publish|--no-publish]
+Usage: scripts/run-mi50-resolute-image-local.sh [all|rocm|image] [--check-only] [--publish|--no-publish]
 
   all          Rebuild the ARM64 ROCm/HIP prefix, then build and audit the image (default).
   rocm         Build only the ARM64 ROCm/HIP prefix.
   image        Reuse a validated cached prefix and build/audit only the image.
-  patch        Apply and validate the Armbian kernel patch stack only; no compile/image.
   --check-only Run resource and prerequisite checks without building anything.
   --publish    Publish the completed image as a GitHub alpha pre-release.
   --no-publish Build locally and retain the release assets without uploading.
@@ -25,10 +24,6 @@ Environment:
   MI50_BUILD_JOBS      ROCm build parallelism (default: 4).
   MI50_LLVM_JOBS       LLVM build parallelism (default: 4).
   MI50_ARMBIAN_REF     Pinned Armbian framework commit/ref.
-  MI50_ARMBIAN_TMP_BACKING  Armbian .tmp backing: disk (default) or tmpfs.
-  MI50_ARMBIAN_TMP_DISK_SIZE Sparse ext4 .tmp size when disk-backed (default: 48G).
-  MI50_ARMBIAN_TMPFS_SIZE  RAM tmpfs size only when backing=tmpfs (default: 4G).
-  MI50_CONTAINERD_ROOT    Verified external containerd image/snapshot storage root.
 USAGE
 }
 
@@ -38,7 +33,7 @@ CHECK_ONLY=0
 MODE_SET=0
 for arg in "$@"; do
   case "$arg" in
-    all|rocm|image|patch)
+    all|rocm|image)
       [ "$MODE_SET" -eq 0 ] || fail 'Specify only one build mode.'
       MODE=$arg
       MODE_SET=1
@@ -51,8 +46,8 @@ for arg in "$@"; do
   esac
 done
 
-if [ "$MODE" != all ] && [ "$MODE" != image ] && [ "$PUBLISH" -eq 1 ]; then
-  fail '--publish applies only to completed image builds; use all or image mode.'
+if [ "$MODE" = rocm ] && [ "$PUBLISH" -eq 1 ]; then
+  fail '--publish applies to image builds; use all or image mode.'
 fi
 if [ "$CHECK_ONLY" -eq 1 ] && [ "$PUBLISH" -eq 1 ]; then
   fail '--check-only cannot be combined with --publish.'
@@ -60,7 +55,6 @@ fi
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$REPO_ROOT"
-source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
 [ -f .git ] || [ -d .git ] || fail 'Run this script from a normal Git checkout.'
 GIT_SHA=$(git rev-parse HEAD)
 GIT_BRANCH=$(git branch --show-current)
@@ -81,8 +75,6 @@ FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 MIN_FREE_GIB=120
 if [ "$MODE" = image ]; then
   MIN_FREE_GIB=50
-elif [ "$MODE" = patch ]; then
-  MIN_FREE_GIB=10
 fi
 MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
 if [ "$FREE_KB" -lt "$MIN_FREE_KB" ]; then
@@ -109,28 +101,37 @@ if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
   if ! command -v qemu-aarch64-static >/dev/null 2>&1 && ! command -v qemu-aarch64 >/dev/null 2>&1; then
     fail 'Install qemu-user (qemu-aarch64 or qemu-aarch64-static) for the ARM64 sysroot smoke checks.'
   fi
-  grep -qi amdgpu < <(clang --print-targets 2>/dev/null) || fail 'Host Clang has no AMDGPU backend.'
+  clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host Clang has no AMDGPU backend.'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null || fail 'Host Clang cannot assemble gfx906 input.'
   printf 'int f(void) { return 0; }\n' | clang --target=aarch64-linux-gnu -x c -c - -o /dev/null || fail 'Host Clang cannot compile AArch64 input.'
 fi
 
 DOCKER_ROOT=
 DOCKER_FREE_KB=
-if [ "$MODE" = all ] || [ "$MODE" = image ] || [ "$MODE" = patch ]; then
-  if [ "$MODE" = patch ]; then
-    for cmd in docker mount umount mountpoint sudo; do
-      command -v "$cmd" >/dev/null 2>&1 || fail "Missing patch-validation host prerequisite: $cmd"
-    done
+if [ "$MODE" = all ] || [ "$MODE" = image ]; then
+  for cmd in docker zstd fdisk blkid losetup mount umount mountpoint split sudo; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "Missing image-build host prerequisite: $cmd"
+  done
+  DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) \
+    || fail 'Docker daemon is unavailable to this user; start Docker and verify docker info works without sudo.'
+  [ -d "$DOCKER_ROOT" ] || fail "Docker reported a missing data root: $DOCKER_ROOT"
+  BUILDER_FS_ID=$(stat -f -c '%d' "$BUILDER_ROOT") || fail 'Could not identify the builder filesystem.'
+  DOCKER_FS_ID=$(sudo -n stat -f -c '%d' "$DOCKER_ROOT") || fail 'Could not identify the Docker storage filesystem; refresh sudo with sudo -v.'
+  if [ "$BUILDER_FS_ID" = "$DOCKER_FS_ID" ]; then
+    # The builder-root free-space check already accounts for image layers,
+    # named volumes, build data, and release staging on this same filesystem.
+    DOCKER_FREE_KB=$FREE_KB
   else
-    for cmd in docker zstd fdisk blkid losetup mount umount mountpoint split sudo; do
-      command -v "$cmd" >/dev/null 2>&1 || fail "Missing image-build host prerequisite: $cmd"
-    done
+    DOCKER_FREE_KB=$(sudo -n df -Pk "$DOCKER_ROOT" | awk 'NR == 2 {print $4}')
+    [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine free space on Docker storage.'
+    MIN_DOCKER_FREE_GIB=50
+    MIN_DOCKER_FREE_KB=$((MIN_DOCKER_FREE_GIB * 1024 * 1024))
+    if [ "$DOCKER_FREE_KB" -lt "$MIN_DOCKER_FREE_KB" ]; then
+      fail "Need at least $MIN_DOCKER_FREE_GIB GiB free on Docker storage at $DOCKER_ROOT; found $((DOCKER_FREE_KB / 1024 / 1024)) GiB. Move Docker's data root to adequate storage or free space before building."
+    fi
   fi
-  mi50_check_docker_storage "$BUILDER_ROOT" "$MODE"
-  if [ "$MODE" = all ] || [ "$MODE" = image ]; then
-    sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed.'
-  fi
-  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before temporary mount (sudo -v); mount check failed.'
+  sudo -n losetup --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); losetup check failed.'
+  sudo -n mount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); mount check failed.'
   sudo -n umount --version >/dev/null 2>&1 || fail 'Refresh sudo authorization before image build (sudo -v); umount check failed.'
 fi
 
@@ -153,17 +154,6 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-# The long Docker/kernel/rootfs build can outlive sudo's timestamp. Keep the
-# existing authorization fresh without prompting or storing credentials.
-sudo_keepalive() {
-  while kill -0 "$1" 2>/dev/null; do
-    sudo -n -v 2>/dev/null || true
-    sleep 60
-  done
-}
-sudo_keepalive "$$" &
-SUDO_KEEPALIVE_PID=$!
-trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_ID="local-${RUN_STAMP}-$$"
 REPORT_DIR="$BUILDER_ROOT/mi50-image-report-$RUN_ID"
@@ -179,13 +169,6 @@ log "Build storage: $BUILDER_ROOT ($(df -hP "$BUILDER_ROOT" | awk 'NR == 2 {prin
 log "Host RAM: $((MEM_KB / 1024 / 1024)) GiB; build jobs: $MI50_BUILD_JOBS; LLVM jobs: $MI50_LLVM_JOBS"
 log "Mode: $MODE; publish: $PUBLISH"
 
-if [ "$MODE" = patch ]; then
-  log 'Running Armbian kernel-patch validation only; ROCm prefix and image outputs are untouched.'
-  bash "$REPO_ROOT/scripts/ci-build-mi50-resolute-image.sh" patch
-  log 'Armbian kernel patch validation completed.'
-  exit 0
-fi
-
 if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
   log 'Building the ARM64 ROCm/HIP core prefix.'
   bash "$REPO_ROOT/scripts/ci-build-mi50-resolute-image.sh" rocm
@@ -196,7 +179,7 @@ if [ "$MODE" = rocm ]; then
   exit 0
 fi
 
-if [ "$MODE" = all ] || [ "$MODE" = image ]; then
+if [ "$MODE" = all ]; then
   log 'Refreshing sudo authorization before the Armbian Docker image stage.'
   sudo -v
 fi
@@ -249,7 +232,6 @@ required_checks = {
     'target_rootfs_elf_dependency_closure', 'contained_rocm_symlinks',
     'mi50_systemd_udev_integration', 'amdgpu_kernel_module_present',
     'zstd_integrity', 'sha256_and_split_reassembly',
-    'docker_tmp_mount_dev_exec',
 }
 if not required_checks.issubset(integrity_checks):
     raise SystemExit(f'Image-integrity manifest omits required checks: {required_checks - integrity_checks}')

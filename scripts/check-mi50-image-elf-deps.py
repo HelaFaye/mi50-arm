@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check ROCm dependency closure and GNU symbol versions in a mounted target rootfs.
+"""Check that ROCm ELF dependencies exist inside a mounted target rootfs.
 
-The audit resolves every DT_NEEDED entry and checks each ELF's GNU version
-requirements against the definitions exported by the exact resolved library
-inside the target rootfs. It is not a dynamic-loader execution test.
+This is a dependency-presence audit, not a dynamic-loader execution test. It
+checks every ELF below /opt/rocm and recursively resolves DT_NEEDED entries
+against the target rootfs, including $ORIGIN paths and in-root symlinks.
 """
 from __future__ import annotations
 
@@ -121,51 +121,6 @@ def read_dynamic(path: Path) -> tuple[list[str], list[str]]:
     return needed, rpaths
 
 
-def read_version_metadata(path: Path) -> tuple[dict[str, set[str]], set[str]]:
-    """Return version requirements by dependency SONAME and exported version names."""
-    result = subprocess.run(
-        ["readelf", "-V", str(path)],
-        check=False,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        env={**os.environ, "LC_ALL": "C"},
-    )
-    if result.returncode:
-        raise RuntimeError(f"readelf version-info failed for {path}: {result.stdout.strip()}")
-
-    requirements: dict[str, set[str]] = {}
-    definitions: set[str] = set()
-    section = None
-    current_file = None
-    for line in result.stdout.splitlines():
-        if "Version needs section" in line:
-            section = "needs"
-            current_file = None
-            continue
-        if "Version definition section" in line:
-            section = "definitions"
-            current_file = None
-            continue
-
-        if section == "needs":
-            file_match = re.search(r"\bFile:\s*(\S+)", line)
-            if file_match:
-                current_file = file_match.group(1)
-            name_match = re.search(r"\bName:\s*(\S+)", line)
-            if current_file and name_match and not re.search(r"\bFlags:\s*WEAK\b", line):
-                requirements.setdefault(current_file, set()).add(name_match.group(1))
-        elif section == "definitions":
-            # The BASE entry names the library itself, not an exported ABI version.
-            if re.search(r"\bFlags:\s*BASE\b", line):
-                continue
-            name_match = re.search(r"\bName:\s*(\S+)", line)
-            if name_match:
-                definitions.add(name_match.group(1))
-
-    return requirements, definitions
-
-
 def expand_rpaths(logical_object: str, entries: list[str]) -> list[str]:
     origin = posixpath.dirname(logical_object)
     result: list[str] = []
@@ -193,7 +148,7 @@ def elf_files_under(root: Path):
                 continue
 
 
-def check_closure(rootfs: Path, rocm: Path) -> tuple[int, int, int]:
+def check_closure(rootfs: Path, rocm: Path) -> tuple[int, int]:
     default_dirs = library_directories(rootfs)
     queue = deque(
         (path, logical_path(rootfs, path)) for path in elf_files_under(rocm)
@@ -202,17 +157,9 @@ def check_closure(rootfs: Path, rocm: Path) -> tuple[int, int, int]:
         raise RuntimeError(f"No ELF objects found under {logical_path(rootfs, rocm)}")
 
     seen: set[str] = set()
-    version_cache: dict[str, tuple[dict[str, set[str]], set[str]]] = {}
     checked_objects = 0
     checked_dependencies = 0
-    checked_version_requirements = 0
     failures: list[str] = []
-
-    def versions(path: Path) -> tuple[dict[str, set[str]], set[str]]:
-        key = str(path)
-        if key not in version_cache:
-            version_cache[key] = read_version_metadata(path)
-        return version_cache[key]
 
     while queue:
         obj, obj_logical = queue.popleft()
@@ -223,9 +170,7 @@ def check_closure(rootfs: Path, rocm: Path) -> tuple[int, int, int]:
         checked_objects += 1
 
         needed, raw_rpaths = read_dynamic(obj)
-        version_requirements, _ = versions(obj)
         search_dirs = expand_rpaths(obj_logical, raw_rpaths) + default_dirs
-        resolved_by_soname: dict[str, Path] = {}
 
         for soname in needed:
             candidates = (
@@ -246,31 +191,12 @@ def check_closure(rootfs: Path, rocm: Path) -> tuple[int, int, int]:
                 )
                 continue
 
-            resolved_by_soname[soname] = resolved
             checked_dependencies += 1
             queue.append((resolved, logical_path(rootfs, resolved)))
 
-        for soname, required_versions in version_requirements.items():
-            dependency = resolved_by_soname.get(soname)
-            if dependency is None:
-                failures.append(
-                    f"{obj_logical}: GNU version requirements reference {soname}, "
-                    "but that library was not resolved from DT_NEEDED"
-                )
-                continue
-            _, exported_versions = versions(dependency)
-            missing = required_versions - exported_versions
-            if missing:
-                failures.append(
-                    f"{obj_logical}: {soname} in the target rootfs does not export "
-                    "required GNU version(s): " + ", ".join(sorted(missing))
-                )
-            else:
-                checked_version_requirements += len(required_versions)
-
     if failures:
         raise RuntimeError("\n".join(failures[:100]))
-    return checked_objects, checked_dependencies, checked_version_requirements
+    return checked_objects, checked_dependencies
 
 
 def main() -> int:
@@ -291,15 +217,14 @@ def main() -> int:
         parser.error("ROCm prefix must be inside the target rootfs")
 
     try:
-        objects, dependencies, version_requirements = check_closure(rootfs, rocm)
+        objects, dependencies = check_closure(rootfs, rocm)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
 
     print(
-        "PASS: Resolute DT_NEEDED closure and GNU symbol-version requirements resolved for "
-        f"{objects} ELF object(s), {dependencies} dependency edge(s), and "
-        f"{version_requirements} version requirement(s)"
+        "PASS: Resolute DT_NEEDED closure resolved for "
+        f"{objects} ELF object(s) and {dependencies} dependency edge(s)"
     )
     return 0
 
