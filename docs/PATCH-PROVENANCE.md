@@ -271,18 +271,6 @@ is a separate Vega 8 (gfx90c, run with a gfx900 override) / discrete Vega 10
 evidence that ROCm 6.3.4 shipped MI50/gfx906 kernels. It is not a source for
 this project's gfx906 code or kernel files.
 
-### Research leads supplied by Gemini Hydrogen
-
-The project maintainer identifies **Gemini Hydrogen** as a prior project
-collaborator. Gemini supplied the earlier list of possible contributors and
-source references; that list is credited as prior research, not treated as
-verified code provenance. This review checked the repository tree, pinned
-build inputs and public upstream sources; the corrections and distinctions
-above record what could and could not be substantiated. Git history identifies
-the gfx906 prototype files as introduced under the repository's `HelaFaye`
-account, but does not record file-level authorship contributions from Gemini
-Hydrogen.
-
 ## Maintainer authorship and upstream provenance
 
 The maintainer, Alisha Faye (HelaFaye), declares authorship of original MI50-project code and downstream adaptations unless a specific upstream source, contributor, copied implementation or adapted component is identified in this document. The rewritten repository snapshots record Alisha Faye as author and committer.
