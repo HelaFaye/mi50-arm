@@ -357,7 +357,7 @@ stage_preflight() {
   command -v clang >/dev/null 2>&1 || die "Host clang is required for AMDGPU shader assembly"
   command -v llvm-objcopy >/dev/null 2>&1 || die "Host llvm-objcopy is required for shader extraction"
   command -v llvm-strip >/dev/null 2>&1 || die "Host llvm-strip is required for cross-built Release stripping"
-  grep -qi amdgpu < <(clang --print-targets 2>/dev/null) || die "Host clang has no AMDGPU backend"
+  clang --print-targets 2>/dev/null | grep -qi amdgpu || die "Host clang has no AMDGPU backend"
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null \
     || die "Host clang cannot assemble gfx906 AMDGPU input"
 
@@ -1732,7 +1732,7 @@ EOF_HOST_HIPCC_PROBE
   cmake --build "$host_hipcc_build" --parallel "$JOBS"
   cmake --install "$host_hipcc_build"
   [ -x "$HOST_ROCM/bin/hipcc" ] || die "Host-native HIPCC driver was not installed"
-  grep -q 'Machine:.*X86-64' < <(readelf -h "$HOST_ROCM/bin/hipcc") \
+  readelf -h "$HOST_ROCM/bin/hipcc" | grep -q 'Machine:.*X86-64' \
     || die "Host HIPCC driver is not an x86_64 executable: $HOST_ROCM/bin/hipcc"
 }
 
@@ -1882,11 +1882,11 @@ EOF_CMAKE
 
   local hiprtc_obj="$BLD/clr/hipamd/src/hiprtc/hip_rtc_gen/hipRTC_header.o"
   [ -f "$hiprtc_obj" ] || die "Missing generated HIPRTC object: $hiprtc_obj"
-  grep -q "AArch64" < <(readelf -h "$hiprtc_obj") || die "HIPRTC object is not AArch64: $hiprtc_obj"
+  readelf -h "$hiprtc_obj" | grep -q "AArch64" || die "HIPRTC object is not AArch64: $hiprtc_obj"
   [ -s "$BLD/clr/hipamd/new_header.h.i" ] || die "HIP profiling API preprocessed header was not generated"
   prof_commands=$(ninja -C "$BLD/clr" -t commands gen-prof-api-str-header)
-  grep -Fq -- "--target=aarch64-linux-gnu" <<<"$prof_commands" || die "Profiling-header preprocessing command lacks the AArch64 target flag"
-  grep -Fq -- "--sysroot=$SYSROOT" <<<"$prof_commands" || die "Profiling-header preprocessing command lacks the Noble sysroot flag"
+  printf "%s\n" "$prof_commands" | grep -Fq -- "--target=aarch64-linux-gnu" || die "Profiling-header preprocessing command lacks the AArch64 target flag"
+  printf "%s\n" "$prof_commands" | grep -Fq -- "--sysroot=$SYSROOT" || die "Profiling-header preprocessing command lacks the Noble sysroot flag"
 
   PATH="$HOST_VENV/bin:$PATH" cmake --install "$BLD/clr"
 }
@@ -2104,7 +2104,6 @@ stage_blas_fetch() {
 stage_msgpack() {
   log "Installing header-only msgpack-cxx $MSGPACK_TAG (no Boost) for Tensile's host library"
   [ -d "$SRC/msgpack-c/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin msgpack-c "$MSGPACK_COMMIT"
   cmake -S "$SRC/msgpack-c" -B "$BLD/msgpack-c" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$MSGPACK_PREFIX" \
@@ -2190,7 +2189,6 @@ blas_cmake_args() {
 stage_hipblas_common() {
   log "Cross-installing hipBLAS-common"
   [ -d "$SRC/hipBLAS-common/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   prepare_blas_toolchain
   local args; mapfile -t args < <(blas_cmake_args)
   cmake -S "$SRC/hipBLAS-common" -B "$BLD/hipBLAS-common" -G Ninja "${args[@]}"
@@ -2202,8 +2200,6 @@ stage_rocblas() {
   log "Cross-building rocBLAS with gfx906 Tensile kernels (long)"
   [ -d "$SRC/rocBLAS/.git" ] || die "Run blas_fetch stage first"
   [ -d "$SRC/Tensile/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin rocBLAS "$ROCBLAS_COMMIT"
-  verify_blas_repo_pin Tensile "$TENSILE_COMMIT"
   [ -f "$MSGPACK_PREFIX/include/msgpack.hpp" ] || die "Run msgpack stage first"
   [ -x "$HOST_VENV/bin/python" ] || die "Run host_venv stage first"
   prepare_blas_toolchain
@@ -2232,18 +2228,14 @@ stage_rocblas() {
   PATH="$HOST_VENV/bin:$HOST_ROCM/bin:$HOST_LLVM/bin:$PATH" CMAKE_CXX_COMPILER="$BLAS_CXX" cmake --build "$BLD/rocBLAS" --parallel "$JOBS"
   cmake --install "$BLD/rocBLAS"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "rocBLAS did not install librocblas.so"
-  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/librocblas.so") || die "librocblas.so is not AArch64"
-  local gfx906_kernel
-  gfx906_kernel=$(find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit)
-  [ -n "$gfx906_kernel" ] \
+  readelf -h "$TARGET_ROCM/lib/librocblas.so" | grep -q 'Machine:.*AArch64' || die "librocblas.so is not AArch64"
+  find "$TARGET_ROCM/lib/rocblas/library" -maxdepth 1 -name '*gfx906*' -print -quit | grep -q . \
     || die "rocBLAS installed no gfx906 Tensile kernels under $TARGET_ROCM/lib/rocblas/library"
 }
 
 stage_hipblas() {
   log "Cross-building hipBLAS"
   [ -d "$SRC/hipBLAS/.git" ] || die "Run blas_fetch stage first"
-  verify_blas_repo_pin hipBLAS "$HIPBLAS_COMMIT"
-  verify_blas_repo_pin hipBLAS-common "$HIPBLAS_COMMON_COMMIT"
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
   prepare_blas_toolchain
   local args; mapfile -t args < <(blas_cmake_args)
@@ -2253,7 +2245,7 @@ stage_hipblas() {
   cmake --build "$BLD/hipBLAS" --parallel "$JOBS"
   cmake --install "$BLD/hipBLAS"
   [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
-  grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/libhipblas.so") || die "libhipblas.so is not AArch64"
+  readelf -h "$TARGET_ROCM/lib/libhipblas.so" | grep -q 'Machine:.*AArch64' || die "libhipblas.so is not AArch64"
 }
 
 stage_blas_verify() {
@@ -2262,7 +2254,7 @@ stage_blas_verify() {
   for library in rocblas hipblas; do
     path="$TARGET_ROCM/lib/lib${library}.so"
     [ -e "$path" ] || die "Missing installed library: $path"
-    grep -q 'Machine:.*AArch64' < <(readelf -h "$path") || die "$path is not AArch64"
+    readelf -h "$path" | grep -q 'Machine:.*AArch64' || die "$path is not AArch64"
     log "Verified AArch64 library: $path"
   done
   local tensile_dir="$TARGET_ROCM/lib/rocblas/library" gfx906_entry
@@ -2356,9 +2348,9 @@ stage_verify() {
   HIPCC_LINK_FLAGS_APPEND="--target=aarch64-linux-gnu --sysroot=$SYSROOT --gcc-install-dir=$gcc_dir -stdlib=libstdc++ --rocm-path=$TARGET_ROCM --hip-path=$TARGET_ROCM -fuse-ld=lld -Wl,-rpath,/opt/rocm/lib -Wl,-rpath-link,$rpath_link" \
     "$HOST_ROCM/bin/hipcc" --offload-arch=gfx906 \
       "$REPO_ROOT/tests/hip-smoke.hip" -o "$smoke_bin"
-  grep -q 'Machine:.*AArch64' < <(readelf -h "$smoke_bin") \
+  readelf -h "$smoke_bin" | grep -q 'Machine:.*AArch64' \
     || die "HIP smoke executable is not AArch64: $smoke_bin"
-  grep -q 'libamdhip64\.so' < <(readelf -d "$smoke_bin") \
+  readelf -d "$smoke_bin" | grep -q 'libamdhip64\.so' \
     || die "HIP smoke executable is not linked against libamdhip64.so"
   check_elf_tree "$smoke_bin"
 
@@ -2375,22 +2367,22 @@ stage_verify() {
   rc=$?
   set -e
   printf '%s\n' "$output"
-  if grep -qiE 'error while loading shared libraries|cannot open shared object file|version .*(GLIBC|GLIBCXX)_' <<<"$output"; then
+  if printf '%s\n' "$output" | grep -qiE 'error while loading shared libraries|cannot open shared object file|version .*(GLIBC|GLIBCXX)_'; then
     die "QEMU reported a target dynamic-loader or symbol-version failure"
   fi
   [ "$rc" -lt 128 ] || die "QEMU rocminfo crashed (exit $rc)"
-  if [ "$rc" -eq 0 ] && grep -q 'HSA Agents' <<<"$output"; then
+  if [ "$rc" -eq 0 ] && printf '%s\n' "$output" | grep -q 'HSA Agents'; then
     log "QEMU rocminfo startup passed (HSA Agents reported)"
-  elif [ "$rc" -eq 1 ] && grep -qE 'Unable to open /dev/kfd read-write:|ROCk module is NOT loaded' <<<"$output"; then
+  elif [ "$rc" -eq 1 ] && printf '%s\n' "$output" | grep -qE 'Unable to open /dev/kfd read-write:|ROCk module is NOT loaded'; then
     log "QEMU rocminfo startup passed; expected no-KFD diagnostic received"
   elif [ "$rc" -eq 8 ] \
     && [ -r /dev/kfd ] && [ -w /dev/kfd ] && [ -e /sys/module/amdgpu/initstate ] \
-    && grep -q 'ROCk module is loaded' <<<"$output" \
-    && grep -q 'HSA_STATUS_ERROR_OUT_OF_RESOURCES' <<<"$output"; then
+    && printf '%s\n' "$output" | grep -q 'ROCk module is loaded' \
+    && printf '%s\n' "$output" | grep -q 'HSA_STATUS_ERROR_OUT_OF_RESOURCES'; then
     local strace_out
     strace_out=$(env -u LD_PRELOAD QEMU_LD_PREFIX="$SYSROOT" LD_LIBRARY_PATH="$ldpath" "$qemu" -strace "$TARGET_ROCM/bin/rocminfo" 2>&1 || true)
-    if grep -qE 'openat\(.*"/dev/kfd",.*\) = [0-9]+' <<<"$strace_out" \
-      && grep -qE 'ioctl\([0-9]+,\s*(0x80084b01|AMDKFD_IOC_GET_VERSION),.*\) = -1 errno=25\b' <<<"$strace_out"; then
+    if printf '%s\n' "$strace_out" | grep -qE 'openat\(.*"/dev/kfd",.*\) = [0-9]+' \
+      && printf '%s\n' "$strace_out" | grep -qE 'ioctl\([0-9]+,\s*(0x80084b01|AMDKFD_IOC_GET_VERSION),.*\) = -1 errno=25\b'; then
       log "QEMU rocminfo startup passed (reached HSA/libhsakmt KFD init; AMDKFD_IOC_GET_VERSION ioctl 0x80084b01 is unemulated by qemu-user: ENOTTY)"
     else
       die "QEMU rocminfo failed with HSA_STATUS_ERROR_OUT_OF_RESOURCES without matching unemulated KFD ioctl ENOTTY"

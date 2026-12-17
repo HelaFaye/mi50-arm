@@ -261,7 +261,7 @@ Install the host prerequisites once:
 ```bash
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  build-essential cmake ninja-build clang llvm lld gfortran-aarch64-linux-gnu \
+  build-essential cmake ninja-build clang llvm lld \
   mmdebstrap qemu-user-static binfmt-support \
   python3 python3-venv python3-dev pkg-config \
   git curl wget rsync patch zstd xz-utils \
@@ -509,23 +509,3 @@ cannot accept the old manifest. The original cache manifest is read-only for
 this compatibility path. Synthetic tests cover path independence, v2
 acceptance, v1 success, missing/wrong legacy label, wrong source/ref, changed
 inputs, duplicate fields, and unsupported digest formats.
-
-## Pipefail-safe grep checks; existing prefix retired — 2026-12-15
-
-ShellCheck 0.12.0 (Arch's current package) reports SC2337 on 32 pipelines of
-the form `cmd | grep -q ...` across nine pipefail bash scripts, so Carbide's
-pinned-source gate failed on a maintainer host even though CI, which installs
-Ubuntu's older ShellCheck, passed. The warning is a real race: `grep -q`, `-m`
-and `-L` can exit at the first match, the producer can then die from SIGPIPE,
-and `pipefail` reports the whole check as failed. Each such check now feeds grep
-with `grep ... <<<"$var"` or `grep ... < <(cmd)`, keeping the same patterns and
-failure messages. `tests/test-shell-pipefail-grep.py` (CI step after
-ShellCheck) rejects the pattern independently of the installed ShellCheck
-version; it found the same 32 sites before the fix and none after.
-
-This change edits `scripts/build-rocm-arm64-cross.sh`, which is a
-`PREFIX_INPUTS_SHA` input. The existing unversioned ROCm 6.3.3 prefix
-(`MI50_REPO_SHA=bb2bcf5...`) therefore no longer matches any checkout that
-contains this change, and image mode will refuse it as intended. Rebuild the
-prefix with the `rocm` (or `all`) mode from the new pin; the new manifest uses
-the v2 digest. No physical MI50/RK3588 result is implied by this change.

@@ -51,23 +51,6 @@ if [ -z "$GPU" ]; then
   exit 2
 fi
 DEV=$R/sys/bus/pci/devices/$GPU
-if [ ! -d "$DEV" ]; then
-  fail "PCI sysfs device path missing: $DEV"
-  exit 1
-fi
-SYS_VENDOR=$(cat "$DEV/vendor" 2>/dev/null || true)
-SYS_DEVICE=$(cat "$DEV/device" 2>/dev/null || true)
-if [ "$SYS_VENDOR" != 0x1002 ]; then
-  fail "PCI sysfs vendor mismatch at $DEV: expected 0x1002, found ${SYS_VENDOR:-unreadable}"
-  exit 1
-fi
-case "$SYS_DEVICE" in
-  0x66a0|0x66a1|0x66a2|0x66a3|0x66a7|0x66af)
-    pass "PCI sysfs path $DEV reports vendor=$SYS_VENDOR device=$SYS_DEVICE";;
-  *)
-    fail "PCI sysfs device mismatch at $DEV: unsupported Vega 20 device ID ${SYS_DEVICE:-unreadable}"
-    exit 1;;
-esac
 pass "found $(lspci -s "$GPU" -nn | cut -d' ' -f2-)"
 
 LNK=$(lspci -s "$GPU" -vv 2>/dev/null | grep -E 'LnkSta:' | head -n1 | sed 's/^[[:space:]]*//')

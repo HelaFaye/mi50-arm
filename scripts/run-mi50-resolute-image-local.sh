@@ -109,7 +109,7 @@ if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
   if ! command -v qemu-aarch64-static >/dev/null 2>&1 && ! command -v qemu-aarch64 >/dev/null 2>&1; then
     fail 'Install qemu-user (qemu-aarch64 or qemu-aarch64-static) for the ARM64 sysroot smoke checks.'
   fi
-  grep -qi amdgpu < <(clang --print-targets 2>/dev/null) || fail 'Host Clang has no AMDGPU backend.'
+  clang --print-targets 2>/dev/null | grep -qi amdgpu || fail 'Host Clang has no AMDGPU backend.'
   printf '.text\n' | clang -x assembler -target amdgcn-amd-amdhsa -mcpu=gfx906 -c - -o /dev/null || fail 'Host Clang cannot assemble gfx906 input.'
   printf 'int f(void) { return 0; }\n' | clang --target=aarch64-linux-gnu -x c -c - -o /dev/null || fail 'Host Clang cannot compile AArch64 input.'
 fi

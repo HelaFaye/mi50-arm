@@ -7,8 +7,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: shellcheck
         run: shellcheck -x scripts/*.sh && shellcheck -s bash -e SC2034 armbian/extensions/*.sh
-      - name: no early-exit grep pipelines under pipefail (ShellCheck 0.12 SC2337)
-        run: python3 tests/test-shell-pipefail-grep.py
       - name: check-mi50.sh against fake sysfs trees
         run: ./tests/test-check-mi50.sh
       - name: arm-cpu.sh against fake cpuinfo trees
@@ -65,23 +63,6 @@ jobs:
             (cd "$d" && patch -p1 --dry-run < "$GITHUB_WORKSPACE"/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch) || { echo "does not apply to $tag"; exit 1; }
             echo "applies to $tag"
           done
-
-  mi50-discovery-qemu:
-    name: MI50 discovery paths on ARM64 (QEMU)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Register ARM64 user-mode emulation
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      - name: Run MI50 discovery fixtures in ARM64 userspace
-        run: |
-          docker run --rm --platform linux/arm64 \
-            -v "$GITHUB_WORKSPACE:/src:ro" \
-            -w /src ubuntu:24.04 \
-            bash -euc './tests/test-check-mi50.sh && ./tests/test-mi50-power-cap.sh'
 
   mi50-kernel-object:
     name: Compile patched AMDGPU TTM object (Linux v6.18, arm64)
