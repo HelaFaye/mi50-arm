@@ -52,6 +52,7 @@ jobs:
           armbian/image/overlay/mi50-customize-image.sh
           armbian/image/overlay/mi50-customize-image-resolute.sh
           armbian/image/overlay/usr/local/sbin/mi50-*
+          scripts/create-mi50-resolute-notice-bundle.sh
           tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh
       - name: kernel patch applies to supported kernels
         env:
