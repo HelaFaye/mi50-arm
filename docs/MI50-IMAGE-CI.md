@@ -181,11 +181,23 @@ MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
   ./scripts/run-mi50-resolute-image-local.sh all --publish
 ```
 
+Before publication, the builder mounts the finished image read-only,
+checks its raw SHA-256 against the manifest, generates an SPDX 2.3 inventory
+from the installed dpkg database and immutable ROCm/Armbian/Linux/project
+source commits, and retains the exact pinned-source and installed license,
+copyright, package and firmware notice files. The report includes the SBOM,
+notice archive, checksums and `README-notices.txt`; the local publisher refuses
+to publish if any of these assets or checksums are missing.
+
 The `--publish` option checks that the build commit is visible in the target
-GitHub repository, then uploads the split image, checksums, manifest, download
-instructions, and Armbian build log as a GitHub prerelease. It does not promote
-the artifact beyond alpha: beta and release-candidate promotion require the
-hardware evidence specified in [RELEASE-READINESS.md](RELEASE-READINESS.md).
+GitHub repository, then uploads the split image, checksums, manifest, SBOM,
+notice archive, download instructions, and Armbian build log as a GitHub
+prerelease. SPDX license fields remain `NOASSERTION` where the package/source
+metadata does not support a reliable expression; the accompanying notice
+archive preserves the underlying texts for review. This is not legal clearance
+or a legal opinion. The artifact does not promote beyond alpha: beta and
+release-candidate promotion require the hardware evidence specified in
+[RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 Other modes are available:
 
