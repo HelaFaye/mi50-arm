@@ -198,6 +198,17 @@ checks = {
         and 'prepare_hip_glibc_compat_overlay "$hip_glibc_include_overlay"' in SCRIPT
         and '-I$hip_glibc_include_overlay' in SCRIPT
     ),
+    "Fortran smoke compiles with cross-GFortran but links only through Noble sysroot LLD": (
+        '"$fortran_wrap" --sysroot="$SYSROOT" -fPIC -O3 -c "$smoke_src" -o "$smoke_obj"' in SCRIPT
+        and '"$HOST_LLVM/bin/lld" -flavor gnu -m aarch64linux --sysroot="$SYSROOT" -shared' in SCRIPT
+        and 'local sysroot_lib="$SYSROOT/usr/lib/aarch64-linux-gnu"' in SCRIPT
+        and 'local sysroot_lib_arch="$SYSROOT/lib/aarch64-linux-gnu"' in SCRIPT
+        and '-L"$sysroot_lib" -L"$sysroot_lib_arch"' in SCRIPT
+        and '-soname libmi50-fortran-link-smoke.so "$smoke_obj" -lc -o "$smoke_so" -t' in SCRIPT
+        and 'grep -Fq "$sysroot_lib/libc.so" "$smoke_log"' in SCRIPT
+        and "Shared library: [libc.so.6]" in SCRIPT
+        and ' -shared -fuse-ld=lld ' not in SCRIPT
+    ),
     "HIP smoke uses host HIPCC with target runtime paths and AArch64 compiler flags": (
         '"$HOST_ROCM/bin/hipcc" --offload-arch=gfx906' in SCRIPT
         and '"$TARGET_ROCM/bin/hipcc"' not in SCRIPT
