@@ -178,7 +178,7 @@ def main():
         )
         run(["git", "-C", str(downstream_source), "add", "scripts/vexrock-customize-image.sh"])
         run(["git", "-C", str(downstream_source), "commit", "-qm", "fixture VexRock hook"])
-        downstream_commit = run(["git", "-C", str(downstream_source), "rev-parse", "HEAD"])
+        downstream_commit = run(["git", "-C", str(downstream_source), "rev-parse", "HEAD"]).strip()
         downstream_hash = hashlib.sha256(downstream_hook.read_bytes()).hexdigest()
 
         env = os.environ.copy()
