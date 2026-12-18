@@ -2295,7 +2295,7 @@ EOF_FORTRAN_SMOKE
 
   if ! "$lld" -flavor gnu -m aarch64linux --sysroot="$SYSROOT" -shared \
       -L"$sysroot_lib" -L"$sysroot_lib_arch" \
-      -soname,libmi50-fortran-link-smoke.so "$smoke_obj" -lc -o "$smoke_so" -t \
+      -soname libmi50-fortran-link-smoke.so "$smoke_obj" -lc -o "$smoke_so" -t \
       >"$smoke_log" 2>&1; then
     tail -n 80 "$smoke_log" >&2 || true
     die "AArch64 Fortran shared-link smoke test failed with the Noble sysroot libc linker script"
