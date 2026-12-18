@@ -2,6 +2,9 @@
 set -Eeuo pipefail
 
 [ "$(dpkg --print-architecture)" = arm64 ]
+
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd udev passwd
 mkdir -p /tmp/overlay /tmp/payload-root/opt/rocm/{bin,llvm/bin,lib}
 cp /workspace/armbian/image/overlay/mi50-customize-image-resolute.sh \
   /tmp/overlay/mi50-customize-image.sh
