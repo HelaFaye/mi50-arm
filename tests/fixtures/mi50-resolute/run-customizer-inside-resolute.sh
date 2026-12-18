@@ -91,16 +91,16 @@ printf 'PASS: systemd unit files and udev rules parse on ARM64 userspace\n'
 
 # The installed login profile must provide the target ROCm environment without
 # adding duplicate PATH entries when a shell sources it more than once.
-env -i HOME=/root PATH=/usr/bin:/bin /bin/bash --noprofile --norc -c '
-  . /etc/profile.d/mi50-rocm.sh
-  . /etc/profile.d/mi50-rocm.sh
-  [ "$ROCM_PATH" = /opt/rocm ]
-  [ "$HIP_PATH" = /opt/rocm ]
-  [ "$HIP_PLATFORM" = amd ]
-  [ "$HSA_USERPTR_FOR_PAGED_MEM" = 0 ]
-  [ "$(printf "%s" "$PATH" | tr ":" "\\n" | grep -xc /opt/rocm/bin)" -eq 1 ]
-  [ "$(printf "%s" "$PATH" | tr ":" "\\n" | grep -xc /opt/rocm/llvm/bin)" -eq 1 ]
-'
+env -i HOME=/root PATH=/usr/bin:/bin /bin/bash --noprofile --norc -s <<'PROFILE'
+. /etc/profile.d/mi50-rocm.sh
+. /etc/profile.d/mi50-rocm.sh
+[ "$ROCM_PATH" = /opt/rocm ]
+[ "$HIP_PATH" = /opt/rocm ]
+[ "$HIP_PLATFORM" = amd ]
+[ "$HSA_USERPTR_FOR_PAGED_MEM" = 0 ]
+[ "$(printf "%s" "$PATH" | tr ":" "\\n" | grep -xc /opt/rocm/bin)" -eq 1 ]
+[ "$(printf "%s" "$PATH" | tr ":" "\\n" | grep -xc /opt/rocm/llvm/bin)" -eq 1 ]
+PROFILE
 printf 'PASS: login ROCm environment and PATH setup is idempotent\n'
 
 # Exercise the real first-boot group helper in this disposable ARM64 container.
