@@ -44,6 +44,49 @@ test "$(git -C "$RKQEMU_DIR" rev-parse HEAD)" = "$RKQEMU_COMMIT"
 git -C "$RKQEMU_DIR" submodule sync --recursive
 git -C "$RKQEMU_DIR" submodule update --init --recursive --depth 1
 test "$(git -C "$RKQEMU_DIR/qemu" rev-parse HEAD)" = "$QEMU_COMMIT"
+
+# The Orange Pi 5 Plus DTB enables UART9 at 0xFEBC0000 (GIC SPI 340),
+# used by the board for onboard Bluetooth. The pinned rkqemu model maps only
+# UART0 and UART2; without this test-only mapping Linux 6.18.68 takes a
+# synchronous external abort in dw8250_setup_port. Add the same DW-APB UART
+# device model at the board's real MMIO/IRQ, with no host serial backend.
+python3 - "$RKQEMU_DIR/src/rk3588.c" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+
+replacements = (
+    (
+        "#define RK3588_UART2_BASE           0xFEB50000ULL\n",
+        "#define RK3588_UART2_BASE           0xFEB50000ULL\n"
+        "#define RK3588_UART9_BASE           0xFEBC0000ULL\n",
+    ),
+    (
+        "        { RK3588_UART2_BASE, 0, 333 }, /* firmware console (plat_get_uart_base) */\n",
+        "        { RK3588_UART2_BASE, 0, 333 }, /* firmware console (plat_get_uart_base) */\n"
+        "        { RK3588_UART9_BASE, -1, 340 }, /* Orange Pi 5 Plus UART9; no host chardev */\n",
+    ),
+    (
+        "        Chardev *chr = serial_hd(uarts[i].serial_index);\n",
+        "        Chardev *chr = uarts[i].serial_index >= 0\n"
+        "                           ? serial_hd(uarts[i].serial_index) : NULL;\n",
+    ),
+)
+for old, new in replacements:
+    if source.count(old) != 1:
+        raise SystemExit(f"RKQEMU UART9 patch anchor mismatch: {old!r}")
+    source = source.replace(old, new, 1)
+
+path.write_text(source)
+print("PASS: test-only RK3588 QEMU mapping for Orange Pi 5 Plus UART9 @0xFEBC0000/IRQ340")
+PY
+git -C "$RKQEMU_DIR" diff --check
+git -C "$RKQEMU_DIR" diff -- src/rk3588.c > "$REPORT_DIR/rk3588-opi5plus-uart9-ci.patch"
+UART9_PATCH_SHA="$(sha256sum "$REPORT_DIR/rk3588-opi5plus-uart9-ci.patch" | awk '{print $1}')"
+printf 'RK3588 UART9 CI patch SHA-256: %s\n' "$UART9_PATCH_SHA" | tee -a "$REPORT_DIR/emulator-pins.txt"
+
 make -C "$RKQEMU_DIR" qemu
 test -x "$QEMU_BIN"
 MACHINE_LIST="$("$QEMU_BIN" -M help)"
