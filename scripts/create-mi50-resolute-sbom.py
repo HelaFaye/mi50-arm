@@ -164,7 +164,10 @@ def main() -> int:
 
     tag = str(manifest.get("rocm_source_tag", "unknown"))
     for key, (name, repository) in SOURCE_COMPONENTS.items():
-        add_source(name, repository, source_commits[key], tag)
+        # The ROCm tag describes the coordinated stack, not each independent
+        # upstream repository's own version. Use the immutable commit as the
+        # package version so the SBOM does not mislabel msgpack-c, Tensile, etc.
+        add_source(name, repository, source_commits[key], source_commits[key])
 
     armbian_commit = manifest.get("armbian_build_commit")
     mi50_commit = manifest.get("mi50_arm_commit")
