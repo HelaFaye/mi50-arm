@@ -200,7 +200,6 @@ def main() -> int:
         "creationInfo": {
             "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "creators": ["Tool: mi50-arm-create-sbom/1.0"],
-            "licenseListVersion": "3.27",
         },
         "documentComment": (
             "Artifact-derived package/source inventory. License and copyright "
