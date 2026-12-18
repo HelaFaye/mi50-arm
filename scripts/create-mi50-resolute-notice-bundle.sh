@@ -126,6 +126,41 @@ PY
   printf '[mi50-notices] %s: %s license/notice files at %s\n' "$name" "$count" "$actual"
 done
 
+# Retain the exact Linux kernel source licensing materials corresponding
+# to kernel_source_ref. Armbian's pinned framework defines the default tree as
+# cache/sources/linux-kernel-worktree/<major>__<family>__<arch>; match by commit
+# rather than assuming a directory name or trusting a version label.
+KERNEL_COMMIT=$(python3 - "$MANIFEST" <<'PY'
+import json, re, sys
+value = json.load(open(sys.argv[1], encoding="utf-8")).get("kernel_source_ref", "")
+match = re.fullmatch(r"commit:([0-9a-f]{40})", value)
+if not match:
+    raise SystemExit("manifest kernel_source_ref is not an immutable commit")
+print(match.group(1))
+PY
+)
+KERNEL_SOURCE_BASE="$ARMBIAN_ROOT/cache/sources/linux-kernel-worktree"
+[ -d "$KERNEL_SOURCE_BASE" ] || fail "Armbian kernel source worktree root is missing: $KERNEL_SOURCE_BASE"
+KERNEL_SOURCE_DIR=""
+while IFS= read -r -d '' candidate; do
+  [ -f "$candidate/.git" ] || [ -d "$candidate/.git" ] || continue
+  actual=$(git -C "$candidate" rev-parse HEAD 2>/dev/null || true)
+  if [ "$actual" = "$KERNEL_COMMIT" ]; then
+    if [ -n "$KERNEL_SOURCE_DIR" ]; then
+      fail "multiple kernel source worktrees match commit $KERNEL_COMMIT"
+    fi
+    KERNEL_SOURCE_DIR=$candidate
+  fi
+done < <(find "$KERNEL_SOURCE_BASE" -mindepth 1 -maxdepth 1 -type d -print0)
+[ -n "$KERNEL_SOURCE_DIR" ] || fail "no Armbian kernel source worktree matches manifest commit $KERNEL_COMMIT"
+mkdir -p "$NOTICE_ROOT/kernel-source-licenses"
+[ -s "$KERNEL_SOURCE_DIR/COPYING" ] || fail "pinned Linux source tree has no COPYING file"
+cp -p "$KERNEL_SOURCE_DIR/COPYING" "$NOTICE_ROOT/kernel-source-licenses/COPYING"
+[ -d "$KERNEL_SOURCE_DIR/LICENSES" ] || fail "pinned Linux source tree has no LICENSES directory"
+cp -a "$KERNEL_SOURCE_DIR/LICENSES" "$NOTICE_ROOT/kernel-source-licenses/LICENSES"
+printf '%s\n' "Linux kernel source commit: $KERNEL_COMMIT" \
+  > "$NOTICE_ROOT/kernel-source-licenses/SOURCE-COMMIT.txt"
+
 # Retain Armbian framework license/copyright texts at the exact image pin.
 armbian_count=0
 while IFS= read -r -d '' file; do
