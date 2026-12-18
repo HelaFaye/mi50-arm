@@ -27,7 +27,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             build-essential git ninja-build libglib2.0-dev libpixman-1-dev \
-            zlib1g-dev pkg-config qemu-utils gdb-multiarch zstd curl jq
+            zlib1g-dev pkg-config qemu-utils gdb-multiarch zstd curl jq shellcheck
+
+      - name: Lint the image/QEMU validation harness
+        run: |
+          bash -n scripts/ci/test-mi50-resolute-rk3588-qemu.sh
+          shellcheck --severity=warning scripts/ci/test-mi50-resolute-rk3588-qemu.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path("scripts/ci/test-mi50-resolute-rk3588-qemu.sh").read_text()
+          blocks = re.findall(r"<<'PY'\\n(.*?)\\nPY(?:\\n|$)", source, re.S)
+          if len(blocks) != 2:
+              raise SystemExit(f"expected 2 embedded Python blocks, found {len(blocks)}")
+          for index, block in enumerate(blocks, 1):
+              compile(block, f"<embedded-python-{index}>", "exec")
+          print("PASS: both embedded Python blocks compile")
+          PY
 
       - name: Download, verify and boot exact published release image
         env:
