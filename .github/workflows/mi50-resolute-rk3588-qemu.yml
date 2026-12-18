@@ -1,6 +1,7 @@
 name: MI50 Resolute disk-image boot on RK3588 QEMU
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/mi50-resolute-rk3588-qemu.yml
@@ -11,7 +12,7 @@ permissions:
 
 concurrency:
   group: mi50-resolute-rk3588-qemu-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   rk3588-image-boot:
@@ -42,7 +43,7 @@ jobs:
               raise SystemExit(f"expected 3 embedded Python blocks, found {len(blocks)}")
           for index, block in enumerate(blocks, 1):
               compile(block, f"<embedded-python-{index}>", "exec")
-          print("PASS: both embedded Python blocks compile")
+          print("PASS: all embedded Python blocks compile")
           PY
 
       - name: Download, verify and boot exact published release image
