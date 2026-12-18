@@ -18,7 +18,9 @@ for command in realpath sha256sum python3 git find tar mount umount losetup read
 sudo -n true 2>/dev/null || fail "sudo authorization is required; run sudo -v first"
 
 MANIFEST=$(find "$REPORT_DIR" -maxdepth 1 -type f -name '*.manifest.json' -print -quit)
-[ -n "$MANIFEST" ] && [ -s "$MANIFEST" ] || fail "image manifest is missing from $REPORT_DIR"
+if [ -z "$MANIFEST" ] || [ ! -s "$MANIFEST" ]; then
+  fail "image manifest is missing from $REPORT_DIR"
+fi
 IMAGE_SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
 MANIFEST_IMAGE_SHA=$(python3 - "$MANIFEST" <<'PY'
 import json, sys
@@ -57,8 +59,9 @@ trap cleanup EXIT
 LOOP=$(sudo -n losetup --find --show --read-only --partscan "$IMAGE")   || fail "could not attach the raw image read-only"
 PART="${LOOP}p1"
 sudo -n udevadm settle >/dev/null 2>&1 || true
-for attempt in {1..50}; do
-  [ -b "$PART" ] && break
+tries=0
+while [ ! -b "$PART" ] && [ "$tries" -lt 50 ]; do
+  tries=$((tries + 1))
   sleep 0.1
 done
 [ -b "$PART" ] || fail "root partition device did not appear: $PART"
