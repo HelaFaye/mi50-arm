@@ -568,7 +568,7 @@ for token in (
     "MI50_DOWNSTREAM_HOOK_SHA256",
     "status --porcelain --untracked-files=all",
     "remote get-url origin",
-    "git ls-files --error-unmatch",
+    "ls-files --error-unmatch",
     "realpath -e",
     "bash -n",
 ):
