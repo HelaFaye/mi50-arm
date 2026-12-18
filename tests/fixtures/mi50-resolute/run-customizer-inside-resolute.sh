@@ -106,8 +106,8 @@ useradd --uid 4243 --no-create-home --shell /usr/sbin/nologin mi50-qemu-nologin
 rm -f /var/lib/mi50-rocm/device-groups-configured
 /usr/local/sbin/mi50-add-users-to-gpu-groups
 id -nG mi50-qemu-test | tr ' ' '\n' | grep -Fxq video
-id -nG mi50-qemu-test | tr ' ' '\\n' | grep -Fxq render
-if id -nG mi50-qemu-nologin | tr ' ' '\\n' | grep -Eq '^(video|render)$'; then
+id -nG mi50-qemu-test | tr ' ' '\n' | grep -Fxq render
+if id -nG mi50-qemu-nologin | tr ' ' '\n' | grep -Eq '^(video|render)$'; then
   echo 'nologin account was unexpectedly added to GPU groups' >&2
   exit 1
 fi
