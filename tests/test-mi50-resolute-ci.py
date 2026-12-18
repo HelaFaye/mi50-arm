@@ -609,7 +609,7 @@ for token in (
 
 for token in (
     "SPDX 2.3 inventory",
-    "actual pinned-source and installed license",
+    "exact pinned-source and installed license",
     "NOASSERTION",
 ):
     if token not in doc:

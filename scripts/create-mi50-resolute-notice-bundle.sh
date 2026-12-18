@@ -178,11 +178,19 @@ OS_LIST="$WORK/os-notices.list0"
 [ -s "$OS_LIST" ] || fail "installed package/firmware notice inventory is empty"
 tar -C "$MNT" --null --files-from="$OS_LIST" \
   -czf "$NOTICE_ROOT/os-package-and-firmware/installed-package-copyright-and-firmware-notices.tar.gz"
+FW_AMDGPU_ROOT=$(realpath -e "$MNT/lib/firmware/amdgpu" 2>/dev/null || true)
+if [ -z "$FW_AMDGPU_ROOT" ]; then
+  FW_AMDGPU_ROOT=$(realpath -e "$MNT/usr/lib/firmware/amdgpu" 2>/dev/null || true)
+fi
+[ -n "$FW_AMDGPU_ROOT" ] || fail "no AMDGPU firmware directory was found"
+case "$FW_AMDGPU_ROOT" in
+  "$MNT"/*) ;;
+  *) fail "resolved AMDGPU firmware path escaped the mounted image: $FW_AMDGPU_ROOT" ;;
+esac
+FW_AMDGPU_REL=${FW_AMDGPU_ROOT#"$MNT"/}
 (
   cd "$MNT"
-  if [ -d lib/firmware/amdgpu ]; then
-    find lib/firmware/amdgpu -type f -print0 | sort -z | xargs -0 -r sha256sum
-  fi
+  find "$FW_AMDGPU_REL" -type f -print0 | sort -z | xargs -0 -r sha256sum
 ) > "$NOTICE_ROOT/os-package-and-firmware/amdgpu-firmware.sha256"
 [ -s "$NOTICE_ROOT/os-package-and-firmware/amdgpu-firmware.sha256" ] \
   || fail "no AMDGPU firmware files were found to inventory"
