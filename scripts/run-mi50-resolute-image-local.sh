@@ -210,8 +210,9 @@ MANIFEST=$(find "$REPORT_DIR" -maxdepth 1 -type f -name '*.manifest.json' -print
 [ -s "$REPORT_DIR/README-notices.txt" ] || fail 'The image SBOM/notice bundle is missing its scope README.'
 [ -s "$REPORT_DIR/mi50-image-sbom.spdx.json" ] || fail 'The artifact-derived SPDX SBOM is missing.'
 NOTICE_ASSETS=("$REPORT_DIR"/mi50-resolute-notices-*.tar.gz)
-[ "${#NOTICE_ASSETS[@]}" -eq 1 ] && [ -s "${NOTICE_ASSETS[0]}" ] \
-  || fail 'Exactly one non-empty image-bound notice archive is required.'
+if [ "${#NOTICE_ASSETS[@]}" -ne 1 ] || [ ! -s "${NOTICE_ASSETS[0]}" ]; then
+  fail 'Exactly one non-empty image-bound notice archive is required.'
+fi
 (
   cd "$REPORT_DIR"
   sha256sum --check mi50-image-sbom.spdx.json.sha256
