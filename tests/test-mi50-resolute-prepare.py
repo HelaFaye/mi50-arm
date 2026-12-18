@@ -17,6 +17,7 @@ CUSTOMIZER_SOURCE = REPO / "armbian/image/overlay/mi50-customize-image-resolute.
 EXTENSION = REPO / "armbian/extensions/mi50-amdgpu.sh"
 KERNEL_PATCH = REPO / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 KERNEL_FAMILY_CONFIG_SOURCE = REPO / "armbian/config/sources/families/rockchip-rk3588.conf"
+DOWNSTREAM_HELPER = REPO / "scripts/mi50-downstream-layer.sh"
 HDMI_FIX_PATCH = REPO / "patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
 
 
@@ -91,7 +92,7 @@ def make_target_prefix(prefix: Path):
 
 
 def main():
-    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, HDMI_FIX_PATCH):
+    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, DOWNSTREAM_HELPER, HDMI_FIX_PATCH):
         if not required.is_file():
             raise SystemExit(f"Required fixture source missing: {required}")
     prepare_text = PREPARE.read_text()
@@ -150,6 +151,7 @@ def main():
             (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
             (HDMI_FIX_PATCH, "patches/" + HDMI_FIX_PATCH.name),
             (KERNEL_FAMILY_CONFIG_SOURCE, "armbian/config/sources/families/rockchip-rk3588.conf"),
+            (DOWNSTREAM_HELPER, "scripts/mi50-downstream-layer.sh"),
         )
         for source, relative in source_files:
             destination = mi50_source / relative
@@ -159,6 +161,25 @@ def main():
         run(["git", "-C", str(mi50_source), "commit", "-qm", "fixture MI50 source"])
         if not (mi50_source / ".git").is_file():
             raise AssertionError("fixture must use a separate-git-dir worktree with a .git file")
+
+        downstream_source = tmp / "vexrock-source"
+        init_git(downstream_source)
+        run([
+            "git", "-C", str(downstream_source), "remote", "add", "origin",
+            "https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git",
+        ])
+        downstream_hook = downstream_source / "scripts/vexrock-customize-image.sh"
+        downstream_hook.parent.mkdir(parents=True, exist_ok=True)
+        downstream_hook.write_text(
+            "#!/usr/bin/env bash\\n"
+            "set -euo pipefail\\n"
+            "[ \\"$1\\" = resolute ]\\n"
+            "[ \\"$3\\" = orangepi5-plus ]\\n"
+        )
+        run(["git", "-C", str(downstream_source), "add", "scripts/vexrock-customize-image.sh"])
+        run(["git", "-C", str(downstream_source), "commit", "-qm", "fixture VexRock hook"])
+        downstream_commit = run(["git", "-C", str(downstream_source), "rev-parse", "HEAD"])
+        downstream_hash = hashlib.sha256(downstream_hook.read_bytes()).hexdigest()
 
         env = os.environ.copy()
         env.update({
@@ -294,6 +315,40 @@ def main():
 
         if (stage / "opt/rocm/hip/bin/hipcc.bat").exists() or (stage / "opt/rocm/hip/bin/hipcc.bat").is_symlink():
             raise AssertionError("Windows-only alias remains in staged image tree")
+
+        # VexRock is an optional downstream user-space layer. It is supplied
+        # from its own clean, immutable checkout and must run after the MI50
+        # core customizer without replacing the shared kernel/ROCm setup.
+        downstream_env = env.copy()
+        downstream_env.update({
+            "MI50_DOWNSTREAM_ID": "vexrock",
+            "MI50_DOWNSTREAM_ROOT": str(downstream_source),
+            "MI50_DOWNSTREAM_REPOSITORY": "https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git",
+            "MI50_DOWNSTREAM_COMMIT": downstream_commit,
+            "MI50_DOWNSTREAM_HOOK_PATH": "scripts/vexrock-customize-image.sh",
+            "MI50_DOWNSTREAM_HOOK_SHA256": downstream_hash,
+        })
+        third = run(["bash", str(PREPARE)], env=downstream_env, cwd=tmp)
+        fourth = run(["bash", str(PREPARE)], env=downstream_env, cwd=tmp)
+        downstream_staged = clean / "userpatches/overlay/mi50-downstream-vexrock-customize-image.sh"
+        if downstream_staged.read_bytes() != downstream_hook.read_bytes():
+            raise AssertionError("staged VexRock customizer differs from its pinned source")
+        if hashlib.sha256(downstream_staged.read_bytes()).hexdigest() != downstream_hash:
+            raise AssertionError("staged VexRock customizer does not match its declared SHA-256")
+        hook_text = hook.read_text()
+        core_end = hook_text.index("# END mi50-arm Resolute core image integration")
+        downstream_begin = hook_text.index("# BEGIN mi50-arm downstream image integration")
+        downstream_end = hook_text.index("# END mi50-arm downstream image integration")
+        if not (core_end < downstream_begin < downstream_end):
+            raise AssertionError("downstream hook must run after the MI50 core customizer")
+        if hook_text.count("# BEGIN mi50-arm downstream image integration") != 1:
+            raise AssertionError("downstream hook block is missing or duplicated")
+        if "vexrock @ " + downstream_commit not in hook_text:
+            raise AssertionError("downstream hook block does not record its pinned source identity")
+        stale = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                               capture_output=True, text=True)
+        if stale.returncode == 0 or "previous downstream image layer remains" not in stale.stderr:
+            raise AssertionError("core-only preparation silently retained a previous downstream hook")
 
         status_after = run(["git", "-C", str(original), "status", "--porcelain"])
         if status_after != original_status_before:
