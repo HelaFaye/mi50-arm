@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Prepare a separate, core-only MI50 ROCm overlay for a clean Armbian Resolute
+# Prepare the MI50 ROCm/HIP plus rocBLAS/hipBLAS overlay for a clean Armbian Resolute
 # Orange Pi 5 Plus image. Run from the mi50-arm repository root:
 #   bash /path/to/prepare-mi50-resolute-image.sh
 
@@ -38,7 +38,7 @@ FAMILY_CONFIG_SOURCE="$MI50_REPO/armbian/config/sources/families/rockchip-rk3588
 [ -x "$PREFIX/llvm/bin/clang++" ] || fail "Missing target LLVM clang++: $PREFIX/llvm/bin/clang++"
 [ -f "$MI50_REPO/armbian/extensions/mi50-amdgpu.sh" ] || fail 'MI50 Armbian extension missing from repo.'
 [ -f "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" ] || fail 'GTT coherency patch missing from repo.'
-[ -f "$MI50_REPO/armbian/image/overlay/mi50-customize-image-resolute.sh" ] || fail 'Resolute core-only image customizer missing from repo.'
+[ -f "$MI50_REPO/armbian/image/overlay/mi50-customize-image-resolute.sh" ] || fail 'Resolute MI50 image customizer missing from repo.'
 [ -s "$FAMILY_CONFIG_SOURCE" ] || fail "Pinned Armbian family override missing from repo: $FAMILY_CONFIG_SOURCE"
 
 log 'Checking that the original Armbian checkout remains untouched by this setup.'
@@ -122,7 +122,7 @@ for rel in ("bin/hipcc", "bin/rocminfo", "llvm/bin/clang", "llvm/bin/clang++"):
 print("Staged ROCm prefix: relative symlinks contained; key binaries are ELF64 AArch64")
 PY
 
-log 'Creating compressed core-only ROCm payload.'
+log 'Creating compressed ROCm/HIP plus rocBLAS/hipBLAS payload.'
 mkdir -p "$OVERLAY"
 TMP_PAYLOAD="$PAYLOAD.tmp.$$"
 trap 'rm -f "$TMP_PAYLOAD"' EXIT
@@ -231,7 +231,7 @@ fi
 cp -a "$MI50_REPO/armbian/image/overlay/etc" "$OVERLAY/"
 cp -a "$MI50_REPO/armbian/image/overlay/usr" "$OVERLAY/"
 
-log 'Writing the Resolute core-only image customizer.'
+log 'Writing the Resolute MI50 image customizer.'
 install -m 0755 "$MI50_REPO/armbian/image/overlay/mi50-customize-image-resolute.sh" \
     "$OVERLAY/mi50-customize-image.sh"
 
