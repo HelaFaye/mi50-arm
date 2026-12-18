@@ -764,6 +764,10 @@ if [ "$KERNEL_LOG" != "$BUILD_LOG" ]; then
   cp -f "$KERNEL_LOG" "$REPORT_DIR/armbian-kernel-build.log.ans"
 fi
 
+log 'Generating the image-bound SPDX SBOM and third-party notice bundle.'
+bash "$REPO_ROOT/scripts/create-mi50-resolute-notice-bundle.sh" \
+  "$IMAGE" "$REPORT_DIR" "$REPO_ROOT" "$WORK_ROOT" "$CLEAN"
+
 log 'Build and audit complete.'
 printf 'Raw image:        %s\n' "$IMAGE"
 printf 'Raw image SHA256: %s\n' "$IMAGE_SHA"
