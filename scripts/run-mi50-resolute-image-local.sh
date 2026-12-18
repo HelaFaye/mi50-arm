@@ -207,6 +207,16 @@ bash "$REPO_ROOT/scripts/ci-build-mi50-resolute-image.sh" image
 MANIFEST=$(find "$REPORT_DIR" -maxdepth 1 -type f -name '*.manifest.json' -print -quit)
 [ -n "$MANIFEST" ] || fail 'The image build did not stage a readiness manifest.'
 [ -s "$REPORT_DIR/README-download.txt" ] || fail 'The image build did not stage download instructions.'
+[ -s "$REPORT_DIR/README-notices.txt" ] || fail 'The image SBOM/notice bundle is missing its scope README.'
+[ -s "$REPORT_DIR/mi50-image-sbom.spdx.json" ] || fail 'The artifact-derived SPDX SBOM is missing.'
+NOTICE_ASSETS=("$REPORT_DIR"/mi50-resolute-notices-*.tar.gz)
+[ "${#NOTICE_ASSETS[@]}" -eq 1 ] && [ -s "${NOTICE_ASSETS[0]}" ] \
+  || fail 'Exactly one non-empty image-bound notice archive is required.'
+(
+  cd "$REPORT_DIR"
+  sha256sum --check mi50-image-sbom.spdx.json.sha256
+  sha256sum --check "$(basename "${NOTICE_ASSETS[0]}").sha256"
+) || fail 'The image SBOM/notice bundle checksum failed.'
 
 readiness=$(python3 - "$MANIFEST" <<'PY'
 import json, re, sys
