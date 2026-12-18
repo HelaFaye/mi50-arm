@@ -143,15 +143,14 @@ when a build resumes directly at an individual consumer stage. The Fortran
 cross-compiler is checked for an AArch64 target triple and wrapped with the
 Noble sysroot. The sysroot must contain the AArch64 dynamic loader and libc
 linker script. The hipBLAS stage compiles a small position-independent Fortran
-object with cross-GFortran, then links it with host LLD directly. The linker's
-library search is explicitly limited to the Noble sysroot, so `-lc` selects
-the sysroot's own libc linker script. This separation is deliberate: some
-distribution cross-GFortran drivers retain built-in host cross-library paths
-ahead of a command-line `--sysroot`; feeding their resulting host linker
-script to LLD leaves absolute loader paths outside the target sysroot. LLD
-rebases absolute paths in a linker script only when that script is itself
-resolved from within the sysroot. The smoke test checks the AArch64 ELF and
-its `libc.so.6` dependency before the full hipBLAS build.
+object with cross-GFortran, then links it with host LLD directly, passing
+the Noble sysroot's `usr/lib/aarch64-linux-gnu/libc.so` linker script as an
+explicit input. This avoids relying on the cross-GFortran driver's built-in
+host cross-library paths or on LLD trace formatting to establish which
+`libc.so` was selected. LLD rebases absolute paths in a linker script against
+`--sysroot` when that script is loaded from inside the sysroot. The smoke test
+checks the AArch64 ELF and its `libc.so.6` dependency before the full hipBLAS
+build.
 `blas_verify` requires AArch64 rocBLAS/hipBLAS libraries and verifies that
 the installed Tensile tree contains AMDGPU ELF code objects identifying gfx906.
 
