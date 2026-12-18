@@ -2161,7 +2161,21 @@ EOF_WRAP
   fortran_wrap="$wrap_dir/aarch64-hip-gfortran"
   cat > "$fortran_wrap" <<EOF_FORTRAN
 #!/usr/bin/env bash
-exec "$fortran_path" --sysroot="$SYSROOT" "\$@"
+set -euo pipefail
+compile_only=0
+for arg in "\$@"; do
+  case "\$arg" in
+    -c|-S|-E) compile_only=1 ;;
+  esac
+done
+if [ "\$compile_only" -eq 1 ]; then
+  exec "$fortran_path" --sysroot="$SYSROOT" "\$@"
+fi
+# GCC's AArch64 driver has built-in host cross-library paths. Prepend the
+# Noble directories so its implicit -lc resolves the target libc linker script.
+exec "$fortran_path" --sysroot="$SYSROOT" "\$@" \
+  -L"$SYSROOT/usr/lib/aarch64-linux-gnu" \
+  -L"$SYSROOT/lib/aarch64-linux-gnu"
 EOF_FORTRAN
   chmod +x "$fortran_wrap"
   {
@@ -2261,13 +2275,10 @@ verify_blas_fortran_link() {
   local smoke_src="$smoke_dir/fortran-link-smoke.f90"
   local smoke_obj="$smoke_dir/fortran-link-smoke.o"
   local smoke_so="$smoke_dir/libmi50-fortran-link-smoke.so"
-  local smoke_log="$smoke_dir/fortran-link-smoke.lld.log"
-  local lld="$HOST_LLVM/bin/lld"
+  local smoke_log="$smoke_dir/fortran-link-smoke.gfortran.log"
   local sysroot_lib="$SYSROOT/usr/lib/aarch64-linux-gnu"
-  local sysroot_lib_arch="$SYSROOT/lib/aarch64-linux-gnu"
 
   [ -x "$fortran_wrap" ] || die "AArch64 Fortran compiler wrapper is missing: $fortran_wrap"
-  [ -x "$lld" ] || die "Host LLD linker is missing: $lld"
   [ -f "$sysroot_lib/libc.so" ] || die "Noble sysroot libc linker script is missing: $sysroot_lib/libc.so"
   [ -f "$SYSROOT/lib/ld-linux-aarch64.so.1" ] || die "Noble sysroot AArch64 loader is missing"
   mkdir -p "$smoke_dir"
@@ -2279,14 +2290,10 @@ end subroutine mi50_fortran_link_smoke
 EOF_FORTRAN_SMOKE
 
   # Arch's cross-GFortran is configured with /usr/aarch64-linux-gnu as its
-  # built-in sysroot. Even with --sysroot="$SYSROOT", its driver adds that
-  # host cross-library directory before the requested Noble sysroot. Compile
-  # the Fortran object with GFortran, then pass Noble's libc linker script to
-  # LLD by its explicit sysroot path. This avoids relying on driver search paths
-  # or on linker trace formatting to prove which libc script was selected.
-  # LLD rebases absolute GROUP paths against --sysroot when the script itself
-  # is loaded from inside that sysroot.
-  log "Compiling the AArch64 Fortran object and linking it with LLD against Noble glibc"
+  # built-in sysroot. Its wrapper puts Noble library directories ahead of the
+  # host cross-library defaults for link invocations. Exercise that same driver
+  # path here rather than bypassing it with a direct linker invocation.
+  log "Compiling and linking the AArch64 Fortran smoke object against Noble glibc"
   if ! "$fortran_wrap" --sysroot="$SYSROOT" -fPIC -O3 -c "$smoke_src" -o "$smoke_obj"; then
     die "AArch64 Fortran object compilation failed"
   fi
@@ -2295,12 +2302,11 @@ EOF_FORTRAN_SMOKE
   grep -q 'Class:.*ELF64' <<<"$object_header" || die "Fortran smoke object is not ELF64: $smoke_obj"
   grep -q 'Machine:.*AArch64' <<<"$object_header" || die "Fortran smoke object is not AArch64: $smoke_obj"
 
-  if ! "$lld" -flavor gnu -m aarch64linux --sysroot="$SYSROOT" -shared \
-      -L"$sysroot_lib" -L"$sysroot_lib_arch" \
-      -soname libmi50-fortran-link-smoke.so "$smoke_obj" "$sysroot_lib/libc.so" -o "$smoke_so" -t \
-      >"$smoke_log" 2>&1; then
+  if ! "$fortran_wrap" --sysroot="$SYSROOT" -fPIC -O3 -shared \
+      "$smoke_obj" -o "$smoke_so" -fuse-ld=lld \
+      -Wl,--sysroot="$SYSROOT" >"$smoke_log" 2>&1; then
     tail -n 80 "$smoke_log" >&2 || true
-    die "AArch64 Fortran shared-link smoke test failed with the Noble sysroot libc linker script"
+    die "AArch64 Fortran shared-link smoke test failed with the Noble sysroot"
   fi
   local header dynamic
   header=$(readelf -h "$smoke_so") || die "Cannot read Fortran link smoke ELF: $smoke_so"
@@ -2309,7 +2315,7 @@ EOF_FORTRAN_SMOKE
   dynamic=$(readelf -d "$smoke_so") || die "Cannot read Fortran link smoke dynamic section: $smoke_so"
   grep -Fq 'Shared library: [libc.so.6]' <<<"$dynamic" \
     || die "Fortran smoke link did not record the Noble libc dependency"
-  log "AArch64 Fortran object and Noble sysroot LLD shared-link smoke test passed"
+  log "AArch64 Fortran wrapper and Noble sysroot LLD shared-link smoke test passed"
 }
 
 stage_hipblas() {
@@ -2320,12 +2326,19 @@ stage_hipblas() {
   [ -e "$TARGET_ROCM/lib/librocblas.so" ] || die "Run rocblas stage first"
   prepare_blas_toolchain
   verify_blas_fortran_link
-  local args; mapfile -t args < <(blas_cmake_args)
-  cmake -S "$SRC/hipBLAS" -B "$BLD/hipBLAS" -G Ninja "${args[@]}" \
+  local args fortran_wrap hipblas_build
+  mapfile -t args < <(blas_cmake_args)
+  fortran_wrap="$BLD/blas-cross-bin/aarch64-hip-gfortran"
+  [ -x "$fortran_wrap" ] || die "AArch64 Fortran compiler wrapper is missing: $fortran_wrap"
+  # Keep the failed/older cache intact; configure with the wrapper in a fresh
+  # build tree so CMake cannot retain /usr/bin/aarch64-linux-gnu-gfortran.
+  hipblas_build="$BLD/hipBLAS-noble-fortran"
+  cmake -S "$SRC/hipBLAS" -B "$hipblas_build" -G Ninja "${args[@]}" \
+    -DCMAKE_Fortran_COMPILER="$fortran_wrap" \
     -DBUILD_WITH_SOLVER=OFF \
     -DBUILD_CLIENTS_TESTS=OFF -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF
-  cmake --build "$BLD/hipBLAS" --parallel "$JOBS"
-  cmake --install "$BLD/hipBLAS"
+  cmake --build "$hipblas_build" --parallel "$JOBS"
+  cmake --install "$hipblas_build"
   [ -e "$TARGET_ROCM/lib/libhipblas.so" ] || die "hipBLAS did not install libhipblas.so"
   grep -q 'Machine:.*AArch64' < <(readelf -h "$TARGET_ROCM/lib/libhipblas.so") || die "libhipblas.so is not AArch64"
 }
