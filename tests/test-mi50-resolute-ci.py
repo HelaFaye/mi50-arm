@@ -23,11 +23,14 @@ PATCH_LOG_CHECKER = ROOT / "scripts/verify-armbian-kernel-patch-log.py"
 PATCH_LOG_TEST = ROOT / "tests/test-armbian-kernel-patch-log.py"
 PREFIX_PROVENANCE = ROOT / "scripts/mi50-prefix-provenance.py"
 PREFIX_PROVENANCE_TEST = ROOT / "tests/test-mi50-prefix-provenance.py"
+SBOM_GENERATOR = ROOT / "scripts/create-mi50-resolute-sbom.py"
+NOTICE_COLLECTOR = ROOT / "scripts/create-mi50-resolute-notice-bundle.sh"
+SBOM_TEST = ROOT / "tests/test-mi50-resolute-sbom.py"
 
 for path in (WORKFLOW, CI_WORKFLOW, BUILDER, LOCAL_RUNNER, STORAGE_CHECKER, VERIFIER,
              ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG,
              PATCH_LOG_CHECKER, PATCH_LOG_TEST, PREFIX_PROVENANCE,
-             PREFIX_PROVENANCE_TEST):
+             PREFIX_PROVENANCE_TEST, SBOM_GENERATOR, NOTICE_COLLECTOR, SBOM_TEST):
     if not path.is_file():
         raise SystemExit(f"Required MI50 image-build file is missing: {path.relative_to(ROOT)}")
 
@@ -574,6 +577,35 @@ for token in (
 for token in ('lib/librocblas.so', 'lib/libhipblas.so', 'gfx906'):
     if token not in verifier:
         raise SystemExit(f"Final image verifier does not require BLAS/gfx906 artifact: {token}")
+
+
+notice_collector = NOTICE_COLLECTOR.read_text()
+for token in (
+    "losetup --find --show --read-only --partscan",
+    "mount -o ro,noload",
+    "rocm_source_commits",
+    "rocm-source-licenses",
+    "os-package-and-firmware",
+    "create-mi50-resolute-sbom.py",
+    "mi50-resolute-notices-",
+):
+    if token not in notice_collector:
+        raise SystemExit(f"Image notice collector is missing required artifact evidence: {token}")
+for token in (
+    "create-mi50-resolute-notice-bundle.sh",
+    "mi50-image-sbom.spdx.json",
+    "mi50-resolute-notices-",
+):
+    if token not in builder:
+        raise SystemExit(f"Image builder does not stage required SBOM/notice assets: {token}")
+for token in (
+    "README-notices.txt",
+    "mi50-image-sbom.spdx.json",
+    "mi50-resolute-notices-",
+    "sha256sum --check",
+):
+    if token not in local_runner:
+        raise SystemExit(f"Local pre-release gate does not require verified SBOM/notice assets: {token}")
 
 print("PASS: ordinary CI is separate from the manual full-image workflow")
 if "PREFER_DOCKER=yes" not in builder:
