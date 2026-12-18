@@ -65,6 +65,17 @@ with tempfile.TemporaryDirectory(prefix="mi50-sbom-test-") as tmp:
     assert "Armbian build framework" in names
     assert "Linux kernel source" in names
     assert "mi50-arm image integration" in names
+    source_versions = {
+        item["name"]: item["versionInfo"]
+        for item in sbom["packages"]
+        if item["name"] in {"rocBLAS", "hipBLAS", "msgpack-c", "Tensile"}
+    }
+    assert source_versions == {
+        "rocBLAS": SOURCE_COMMITS["ROCBLAS_COMMIT"],
+        "hipBLAS": SOURCE_COMMITS["HIPBLAS_COMMIT"],
+        "msgpack-c": SOURCE_COMMITS["MSGPACK_COMMIT"],
+        "Tensile": SOURCE_COMMITS["TENSILE_COMMIT"],
+    }
     assert len(sbom["relationships"]) == len(sbom["packages"])
     assert all(item["licenseDeclared"] == "NOASSERTION" for item in sbom["packages"])
     assert all(item["filesAnalyzed"] is False for item in sbom["packages"])
