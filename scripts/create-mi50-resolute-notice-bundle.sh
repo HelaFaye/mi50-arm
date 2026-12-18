@@ -136,7 +136,9 @@ while IFS= read -r -d '' file; do
   armbian_count=$((armbian_count+1))
 done < <(
   find "$ARMBIAN_ROOT" -path "$ARMBIAN_ROOT/.git" -prune -o \
-    -path "$ARMBIAN_ROOT/.tmp" -prune -o -type f \
+    -path "$ARMBIAN_ROOT/.tmp" -prune -o \
+    -path "$ARMBIAN_ROOT/cache" -prune -o \
+    -path "$ARMBIAN_ROOT/output" -prune -o -type f \
     \( -iname 'license' -o -iname 'license.*' -o -iname 'licence' \
        -o -iname 'licence.*' -o -iname 'copying*' -o -iname 'notice*' \
        -o -iname 'copyright' \) -print0
@@ -152,6 +154,7 @@ ROCM_LIST="$WORK/rocm-installed.list0"
     -o -iname 'licence' -o -iname 'licence.*' -o -iname 'copying*' \
     -o -iname 'notice*' \) -print0
 ) > "$ROCM_LIST"
+sort -zu "$ROCM_LIST" -o "$ROCM_LIST"
 [ -s "$ROCM_LIST" ] || fail "installed /opt/rocm license and documentation files are missing"
 tar -C "$MNT" --null --files-from="$ROCM_LIST" \
   -czf "$NOTICE_ROOT/installed-prefix/rocm-installed-docs-and-licenses.tar.gz"
