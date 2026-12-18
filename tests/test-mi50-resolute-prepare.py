@@ -347,8 +347,17 @@ def main():
             raise AssertionError("downstream hook block does not record its pinned source identity")
         stale = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
                                capture_output=True, text=True)
-        if stale.returncode == 0 or "previous downstream image layer remains" not in stale.stderr:
-            raise AssertionError("core-only preparation silently retained a previous downstream hook")
+        stale_diagnostics = (
+            "A downstream customizer remains staged without a pinned downstream source",
+            "previous downstream image layer remains",
+        )
+        if stale.returncode == 0 or not any(
+            message in stale.stderr for message in stale_diagnostics
+        ):
+            raise AssertionError(
+                "core-only preparation did not reject a stale downstream layer: "
+                f"exit={stale.returncode}, stderr={stale.stderr!r}"
+            )
 
         status_after = run(["git", "-C", str(original), "status", "--porcelain"])
         if status_after != original_status_before:
