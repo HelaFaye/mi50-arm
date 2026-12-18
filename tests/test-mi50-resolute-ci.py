@@ -607,6 +607,14 @@ for token in (
     if token not in local_runner:
         raise SystemExit(f"Local pre-release gate does not require verified SBOM/notice assets: {token}")
 
+for token in (
+    "SPDX 2.3 inventory",
+    "actual pinned-source and installed license",
+    "NOASSERTION",
+):
+    if token not in doc:
+        raise SystemExit(f"Image build documentation omits SBOM/notice publication requirements: {token}")
+
 print("PASS: ordinary CI is separate from the manual full-image workflow")
 if "PREFER_DOCKER=yes" not in builder:
     raise SystemExit("The Armbian image build must use the supported Docker container path")
