@@ -211,6 +211,20 @@ for token in (
         raise SystemExit(f"Hosted CI is missing required ARM64/kernel check: {token}")
 
 for token in (
+    "mi50-discovery-qemu:",
+    "docker/setup-qemu-action@v3",
+    "platforms: arm64",
+    "timeout-minutes: 30",
+    "ubuntu:26.04",
+    "tests/test-mi50-kfd-abi.py",
+    "tests/test-check-mi50.sh",
+    "tests/test-mi50-power-cap.sh",
+    "tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh",
+):
+    if token not in ci_workflow:
+        raise SystemExit(f"ARM64 QEMU job is missing a protocol or runtime-path test: {token}")
+
+for token in (
     "scripts/build-rocm-arm64-cross.sh",
     "scripts/mi50-prefix-provenance.py",
     "PREFIX_INPUTS_SHA_VERSION=2",
