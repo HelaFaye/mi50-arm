@@ -141,16 +141,15 @@ The stage sequence includes `blas_fetch`, `msgpack`,
 Checkout HEADs and clean-tree state are validated at fetch and revalidated
 when a build resumes directly at an individual consumer stage. The Fortran
 cross-compiler is checked for an AArch64 target triple and wrapped with the
-Noble sysroot. The sysroot must contain the AArch64 dynamic loader and libc
-linker script. The hipBLAS stage compiles a small position-independent Fortran
-object with cross-GFortran, then links it with host LLD directly, passing
-the Noble sysroot's `usr/lib/aarch64-linux-gnu/libc.so` linker script as an
-explicit input. This avoids relying on the cross-GFortran driver's built-in
-host cross-library paths or on LLD trace formatting to establish which
-`libc.so` was selected. LLD rebases absolute paths in a linker script against
-`--sysroot` when that script is loaded from inside the sysroot. The smoke test
-checks the AArch64 ELF and its `libc.so.6` dependency before the full hipBLAS
-build.
+Noble sysroot. For link invocations, that wrapper places the Noble AArch64
+library directories ahead of the cross-compiler's built-in host paths so its
+implicit `-lc` resolves against the target libc linker script. The hipBLAS
+stage runs a position-independent Fortran shared-link smoke test through the
+same wrapped GFortran driver and LLD flags used by the CMake build. It checks
+the resulting AArch64 ELF and its `libc.so.6` dependency. hipBLAS is configured
+in a separate build directory with `CMAKE_Fortran_COMPILER` explicitly set to
+the wrapper, preventing an older CMake cache from retaining the unwrapped
+`/usr/bin/aarch64-linux-gnu-gfortran` path.
 `blas_verify` requires AArch64 rocBLAS/hipBLAS libraries and verifies that
 the installed Tensile tree contains AMDGPU ELF code objects identifying gfx906.
 
