@@ -299,7 +299,7 @@ DOWNSTREAM_END_MARKER='# END mi50-arm downstream image integration'
 DOWNSTREAM_BLOCK_TMP="$CLEAN/.mi50-downstream-block.tmp.${BASHPID}"
 DOWNSTREAM_EXISTING_TMP="$CLEAN/.mi50-downstream-existing.tmp.${BASHPID}"
 if [ "$MI50_DOWNSTREAM_ENABLED" -eq 1 ]; then
-    DOWNSTREAM_CUSTOMIZER_NAME="mi50-downstream-\${MI50_DOWNSTREAM_ID}-customize-image.sh"
+    DOWNSTREAM_CUSTOMIZER_NAME="mi50-downstream-${MI50_DOWNSTREAM_ID}-customize-image.sh"
     DOWNSTREAM_CUSTOMIZER="$OVERLAY/$DOWNSTREAM_CUSTOMIZER_NAME"
     stale_customizer=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-*-customize-image.sh' ! -name "$DOWNSTREAM_CUSTOMIZER_NAME" -print -quit)
     [ -z "$stale_customizer" ] || fail "A different downstream customizer is already staged: $stale_customizer"
@@ -325,7 +325,7 @@ HOOK
     end_count=$(grep -Fc "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE" || true)
     if [ "$begin_count" -eq 0 ] && [ "$end_count" -eq 0 ]; then
         {
-            printf '\\n'
+            printf '\n'
             cat "$DOWNSTREAM_BLOCK_TMP"
         } >> "$CUSTOMIZE"
     elif [ "$begin_count" -eq 1 ] && [ "$end_count" -eq 1 ]; then
