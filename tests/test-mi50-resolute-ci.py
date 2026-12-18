@@ -594,13 +594,17 @@ for token in (
 ):
     if token not in notice_collector:
         raise SystemExit(f"Image notice collector is missing required artifact evidence: {token}")
+if 'bash "$REPO_ROOT/scripts/create-mi50-resolute-notice-bundle.sh"' not in builder:
+    raise SystemExit("Image builder does not invoke the artifact-bound SBOM/notice collector.")
 for token in (
-    "create-mi50-resolute-notice-bundle.sh",
+    "create-mi50-resolute-sbom.py",
     "mi50-image-sbom.spdx.json",
     "mi50-resolute-notices-",
+    "README-notices.txt",
+    "sha256sum",
 ):
-    if token not in builder:
-        raise SystemExit(f"Image builder does not stage required SBOM/notice assets: {token}")
+    if token not in notice_collector:
+        raise SystemExit(f"Image notice collector does not stage required SBOM/notice assets: {token}")
 for token in (
     "README-notices.txt",
     "mi50-image-sbom.spdx.json",
