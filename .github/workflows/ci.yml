@@ -91,6 +91,15 @@ jobs:
               ./tests/test-mi50-power-cap.sh
               python3 ./tests/test-mi50-kfd-abi.py
               ./tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh
+              ./tests/test-arm-cpu.sh
+              ./tests/test-cpu-threads-bench.sh
+              ./tests/test-gpu-parity.sh
+              python3 ./tests/test-mi50-armbian-image.py
+              python3 ./tests/test-mi50-prefix-provenance.py
+              python3 ./tests/test-mi50-resolute-elf-deps.py
+              python3 ./tests/test-mi50-resolute-prepare.py
+              python3 ./tests/test-mi50-resolute-sbom.py
+              python3 ./tests/test-armbian-kernel-patch-log.py
             '
 
   mi50-kernel-object:
