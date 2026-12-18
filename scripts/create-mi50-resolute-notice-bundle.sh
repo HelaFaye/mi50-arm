@@ -165,9 +165,13 @@ OS_LIST="$WORK/os-notices.list0"
 (
   cd "$MNT"
   find usr/share/doc -type f -name copyright -print0 2>/dev/null
-  find lib/firmware usr/lib/firmware -type f \
-    \( -iname 'license*' -o -iname 'licence*' -o -iname 'copyright*' -o -iname 'notice*' \) \
-    -print0 2>/dev/null
+  for firmware_root in lib/firmware usr/lib/firmware; do
+    if [ -d "$firmware_root" ]; then
+      find "$firmware_root" -type f \
+        \( -iname 'license*' -o -iname 'licence*' -o -iname 'copyright*' -o -iname 'notice*' \) \
+        -print0
+    fi
+  done
   [ ! -d usr/share/common-licenses ] || printf '%s\0' usr/share/common-licenses
   printf '%s\0' var/lib/dpkg/status etc/os-release
 ) > "$OS_LIST"
