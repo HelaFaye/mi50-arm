@@ -80,6 +80,8 @@ for package in libdrm2 libdrm-amdgpu1 libelf1t64 libnuma1 libzstd1 zlib1g; do
 done
 
 # Validate the installed unit and udev syntax with the actual ARM64 tools.
+getent group video >/dev/null || groupadd --system video
+getent group render >/dev/null || groupadd --system render
 systemd-analyze verify \
   /etc/systemd/system/mi50-power-cap.service \
   /etc/systemd/system/mi50-device-access.service \
