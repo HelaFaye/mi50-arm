@@ -84,4 +84,4 @@ systemctl --root=/ enable mi50-power-cap.service mi50-device-access.timer
 apt-get clean
 
 log "Installed core ROCm/HIP runtime: release=$RELEASE family=$LINUXFAMILY board=$BOARD desktop=$BUILD_DESKTOP"
-log "rocBLAS, hipBLAS and gfx906 Tensile kernels are included; Python, PyTorch and bitsandbytes are not included."
+log "gfx906 Tensile kernels are included; PyTorch and bitsandbytes are separate and are not preinstalled."
