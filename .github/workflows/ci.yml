@@ -86,7 +86,7 @@ jobs:
             -w /workspace ubuntu:26.04 \
             bash -euc '
               apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 build-essential binutils git
               ./tests/test-check-mi50.sh
               ./tests/test-mi50-power-cap.sh
               python3 ./tests/test-mi50-kfd-abi.py
