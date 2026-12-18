@@ -31,11 +31,16 @@ visible in the manifest and release notes.
 Award all 40 points only when every source-built component included in that
 image has passed its build and target-architecture checks.
 
-For the current core-only Resolute image, that means:
+For the current Resolute MI50 platform image, that means:
 
-- **ARM64 ROCm/HIP core prefix:** the pinned cross-build completes; required
-  target executables (hipcc, rocminfo, clang, and clang++) exist, are
-  executable where required, and are identified as AArch64 ELF.
+- **ARM64 ROCm/HIP runtime:** the pinned cross-build completes; hipcc,
+  rocminfo, clang and clang++ exist, are executable where required, and are
+  identified as AArch64 ELF.
+- **rocBLAS and hipBLAS:** both shared libraries are built and identified as
+  AArch64 ELF, and the image's target-rootfs dependency audit resolves their
+  complete dynamic dependency closure.
+- **gfx906 Tensile kernels:** the packaged rocBLAS library contains validated
+  AMDGPU code objects identifying gfx906.
 - **MI50 AMDGPU kernel module:** the kernel patch applies to the selected
   kernel source, the patched amdgpu_ttm.o compiles for the target kernel,
   Armbian completes the kernel build, and the finished image contains
@@ -46,9 +51,10 @@ Compile success does not establish that the binaries execute on the board or
 that the driver works with a physical MI50.
 
 Only components actually included in the image count. The current Resolute
-core image does **not** include PyTorch, rocBLAS, hipBLAS, or bitsandbytes.
-Their separate repository compile jobs do not count as included image
-components and must not be advertised as installed in this image.
+MI50 image includes the ROCm/HIP runtime, rocBLAS, hipBLAS and gfx906 Tensile
+kernels. It does **not** include PyTorch or bitsandbytes; separate compile
+jobs for those projects do not mean those packages are installed in this
+image.
 
 ### 2. Image integrity — 30 points
 
@@ -162,6 +168,19 @@ The current build workflow cannot claim any maturity tier until an actual
 image has been built, audited, checksummed, and published. Workflow YAML
 validation, source tests, and component CI jobs alone are not an image
 artifact.
+
+## QEMU and protocol-validation scope
+
+The hosted ARM64 QEMU job exercises MI50 discovery fixtures against synthetic
+PCI/sysfs/firmware trees, the power-cap helper against a disposable synthetic
+sysfs tree, the AArch64 KFD GET_VERSION ioctl request layout, and the Resolute
+image customizer plus installed systemd, udev, login-environment and first-boot
+GPU-group paths. The KFD ABI test deliberately submits the request to
+`/dev/null` and expects `ENOTTY`; it checks the ARM64 ioctl encoding and
+expected non-KFD error boundary only. QEMU user-mode does not emulate the
+RK3588 PCIe root complex, an MI50, /dev/kfd, AMDGPU scheduling, DMA coherency,
+GPU BAR allocation, HIP dispatch, or GPU execution. These CI results do not
+earn hardware-readiness points.
 
 ## Licensing and third-party notice gate — 2026-12-17
 
