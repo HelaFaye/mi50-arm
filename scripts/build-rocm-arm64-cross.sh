@@ -2281,9 +2281,11 @@ EOF_FORTRAN_SMOKE
   # Arch's cross-GFortran is configured with /usr/aarch64-linux-gnu as its
   # built-in sysroot. Even with --sysroot="$SYSROOT", its driver adds that
   # host cross-library directory before the requested Noble sysroot. Compile
-  # the Fortran object with GFortran, then invoke LLD directly so -lc resolves
-  # the linker script inside Noble. LLD rebases absolute GROUP paths against
-  # --sysroot only when the linker script itself is found inside that sysroot.
+  # the Fortran object with GFortran, then pass Noble's libc linker script to
+  # LLD by its explicit sysroot path. This avoids relying on driver search paths
+  # or on linker trace formatting to prove which libc script was selected.
+  # LLD rebases absolute GROUP paths against --sysroot when the script itself
+  # is loaded from inside that sysroot.
   log "Compiling the AArch64 Fortran object and linking it with LLD against Noble glibc"
   if ! "$fortran_wrap" --sysroot="$SYSROOT" -fPIC -O3 -c "$smoke_src" -o "$smoke_obj"; then
     die "AArch64 Fortran object compilation failed"
@@ -2295,13 +2297,11 @@ EOF_FORTRAN_SMOKE
 
   if ! "$lld" -flavor gnu -m aarch64linux --sysroot="$SYSROOT" -shared \
       -L"$sysroot_lib" -L"$sysroot_lib_arch" \
-      -soname libmi50-fortran-link-smoke.so "$smoke_obj" -lc -o "$smoke_so" -t \
+      -soname libmi50-fortran-link-smoke.so "$smoke_obj" "$sysroot_lib/libc.so" -o "$smoke_so" -t \
       >"$smoke_log" 2>&1; then
     tail -n 80 "$smoke_log" >&2 || true
     die "AArch64 Fortran shared-link smoke test failed with the Noble sysroot libc linker script"
   fi
-  grep -Fq "$sysroot_lib/libc.so" "$smoke_log" \
-    || die "Fortran smoke link did not resolve libc.so from the Noble sysroot"
   local header dynamic
   header=$(readelf -h "$smoke_so") || die "Cannot read Fortran link smoke ELF: $smoke_so"
   grep -q 'Class:.*ELF64' <<<"$header" || die "Fortran link smoke output is not ELF64: $smoke_so"
