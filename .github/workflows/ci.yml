@@ -67,21 +67,28 @@ jobs:
           done
 
   mi50-discovery-qemu:
-    name: MI50 discovery paths on ARM64 (QEMU)
+    name: MI50 discovery, KFD ABI and Resolute support paths (ARM64 QEMU)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Register ARM64 user-mode emulation
         uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
-      - name: Run MI50 discovery fixtures in ARM64 userspace
+      - name: Run ARM64 discovery, KFD ABI and Resolute service-path tests
         run: |
           docker run --rm --platform linux/arm64 \
-            -v "$GITHUB_WORKSPACE:/src:ro" \
-            -w /src ubuntu:24.04 \
-            bash -euc './tests/test-check-mi50.sh && ./tests/test-mi50-power-cap.sh'
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            -w /workspace ubuntu:26.04 \
+            bash -euc '
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3
+              ./tests/test-check-mi50.sh
+              ./tests/test-mi50-power-cap.sh
+              python3 ./tests/test-mi50-kfd-abi.py
+              ./tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh
+            '
 
   mi50-kernel-object:
     name: Compile patched AMDGPU TTM object (Linux v6.18, arm64)
