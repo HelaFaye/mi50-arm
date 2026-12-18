@@ -80,12 +80,10 @@ if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
   fail 'The checkout is dirty. Commit or stash all changes before building so the image manifest identifies its exact source.'
 fi
 
-if [ "$MODE" = all ] || [ "$MODE" = image ]; then
-  mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.'
-else
-  MI50_DOWNSTREAM_ENABLED=0
-  export MI50_DOWNSTREAM_ENABLED
-fi
+case "$MODE" in
+  all|image) mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.' ;;
+  *) MI50_DOWNSTREAM_ENABLED=0; export MI50_DOWNSTREAM_ENABLED ;;
+esac
 
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-$HOME/mi50-builder}
 mkdir -p "$BUILDER_ROOT"
