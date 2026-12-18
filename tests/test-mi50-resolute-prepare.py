@@ -171,10 +171,10 @@ def main():
         downstream_hook = downstream_source / "scripts/vexrock-customize-image.sh"
         downstream_hook.parent.mkdir(parents=True, exist_ok=True)
         downstream_hook.write_text(
-            "#!/usr/bin/env bash\\n"
-            "set -euo pipefail\\n"
-            "[ \\"$1\\" = resolute ]\\n"
-            "[ \\"$3\\" = orangepi5-plus ]\\n"
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            '[[ "$1" == "resolute" ]]\n'
+            '[[ "$3" == "orangepi5-plus" ]]\n'
         )
         run(["git", "-C", str(downstream_source), "add", "scripts/vexrock-customize-image.sh"])
         run(["git", "-C", str(downstream_source), "commit", "-qm", "fixture VexRock hook"])
