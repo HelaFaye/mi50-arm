@@ -46,7 +46,8 @@ git -C "$RKQEMU_DIR" submodule update --init --recursive --depth 1
 test "$(git -C "$RKQEMU_DIR/qemu" rev-parse HEAD)" = "$QEMU_COMMIT"
 make -C "$RKQEMU_DIR" qemu
 test -x "$QEMU_BIN"
-"$QEMU_BIN" -M help | grep --fixed-strings --quiet rk3588
+MACHINE_LIST="$("$QEMU_BIN" -M help)"
+grep --fixed-strings --quiet rk3588 <<<"$MACHINE_LIST"
 cp "$RKQEMU_DIR/scripts/run-opi5-raw.py" "$REPORT_DIR/run-mi50-image-upstream.py"
 printf 'RKQEMU commit: %s\nQEMU submodule commit: %s\n' "$RKQEMU_COMMIT" "$QEMU_COMMIT" | tee "$REPORT_DIR/emulator-pins.txt"
 
@@ -60,6 +61,8 @@ from pathlib import Path
 import sys
 
 source = Path(sys.argv[1]).read_text()
+if 'b"orangepi5 login:"' not in source:
+    raise SystemExit("upstream Orange Pi login marker changed; review the serial acceptance marker")
 source = source.replace('b"orangepi5 login:"', 'b"login:"')
 old_cpu = 'if label == "login":\n                                check_cpus(mon)'
 new_cpu = 'if label == "login" and os.environ.get("RKQEMU_REQUIRE_CPU_PROOF") == "1":\n                                check_cpus(mon)'
@@ -114,14 +117,10 @@ download_asset() {
 download_asset "$MANIFEST_NAME"
 download_asset "$RAW_SHA_NAME"
 download_asset "$ZST_SHA_NAME"
-download_asset "$PART0_NAME"
-download_asset "$PART1_NAME"
 
 MANIFEST="$WORK_ROOT/$MANIFEST_NAME"
 RAW_SHA="$WORK_ROOT/$RAW_SHA_NAME"
 ZST_SHA="$WORK_ROOT/$ZST_SHA_NAME"
-PART0="$WORK_ROOT/$PART0_NAME"
-PART1="$WORK_ROOT/$PART1_NAME"
 RAW_EXPECTED="$(awk 'NR == 1 {print $1}' "$RAW_SHA")"
 ZST_EXPECTED="$(awk 'NR == 1 {print $1}' "$ZST_SHA")"
 MANIFEST_RAW="$(jq -er '.image_sha256' "$MANIFEST")"
@@ -134,17 +133,122 @@ printf 'Image source commit: %s\nRaw SHA-256: %s\nCompressed SHA-256: %s\n' \
     "$MANIFEST_COMMIT" "$RAW_EXPECTED" "$ZST_EXPECTED" | tee "$REPORT_DIR/image-provenance.txt"
 
 FREE_KIB="$(df -Pk "$WORK_ROOT" | awk 'NR == 2 {print $4}')"
-printf 'Available disk after QEMU build and asset downloads: %s KiB\n' "$FREE_KIB"
-if [ "$FREE_KIB" -lt 6291456 ]; then
-    printf 'Insufficient space for a safe sparse image expansion and QEMU COW overlay.\n' >&2
+printf 'Available disk before sparse image expansion: %s KiB\n' "$FREE_KIB"
+if [ "$FREE_KIB" -lt 7340032 ]; then
+    printf 'Insufficient free disk for a safe sparse image expansion and QEMU COW overlay.\n' >&2
     exit 1
 fi
 
-printf '=== Reassemble-check and sparsely decompress the uploaded image ===\n'
-ACTUAL_ZST="$(cat "$PART0" "$PART1" | sha256sum | awk '{print $1}')"
-test "$ACTUAL_ZST" = "$ZST_EXPECTED"
-cat "$PART0" "$PART1" | zstd --decompress --stdout | \
-    dd of="$IMAGE" bs=4M conv=sparse status=progress
+PART0_URL="$(asset_url "$PART0_NAME")"
+PART1_URL="$(asset_url "$PART1_NAME")"
+PART0_DIGEST="$(asset_digest "$PART0_NAME")"
+PART1_DIGEST="$(asset_digest "$PART1_NAME")"
+PART0_SIZE="$(asset_size "$PART0_NAME")"
+PART1_SIZE="$(asset_size "$PART1_NAME")"
+
+printf '=== Stream-verify release parts into a sparse raw image ===\n'
+python3 - "$PART0_URL" "$PART0_DIGEST" "$PART0_SIZE" \
+    "$PART1_URL" "$PART1_DIGEST" "$PART1_SIZE" \
+    "$ZST_EXPECTED" "$IMAGE" "$GITHUB_TOKEN" <<'PY'
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import urllib.request
+
+part_specs = (
+    (sys.argv[1], sys.argv[2], int(sys.argv[3]), "part-000"),
+    (sys.argv[4], sys.argv[5], int(sys.argv[6]), "part-001"),
+)
+expected_stream_sha = sys.argv[7]
+image = Path(sys.argv[8])
+token = sys.argv[9]
+compressed_hash = hashlib.sha256()
+part_results = []
+zstd = subprocess.Popen(
+    ["zstd", "--decompress", "--stdout"],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+)
+dd = subprocess.Popen(
+    ["dd", f"of={image}", "bs=4M", "conv=sparse", "status=progress"],
+    stdin=zstd.stdout,
+)
+zstd.stdout.close()
+
+try:
+    for url, expected_digest, expected_size, label in part_specs:
+        part_hash = hashlib.sha256()
+        part_size = 0
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/octet-stream",
+                "User-Agent": "mi50-arm-rk3588-image-qemu-ci",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=90) as response:
+            while True:
+                block = response.read(1024 * 1024)
+                if not block:
+                    break
+                part_size += len(block)
+                part_hash.update(block)
+                compressed_hash.update(block)
+                zstd.stdin.write(block)
+        actual_digest = "sha256:" + part_hash.hexdigest()
+        if actual_digest != expected_digest:
+            raise RuntimeError(
+                f"{label} digest mismatch: {actual_digest} != {expected_digest}"
+            )
+        if part_size != expected_size:
+            raise RuntimeError(
+                f"{label} size mismatch: {part_size} != {expected_size}"
+            )
+        part_results.append(
+            f"{label} size={part_size} digest={actual_digest}"
+        )
+        print("VERIFIED " + part_results[-1], flush=True)
+
+    zstd.stdin.close()
+    zstd_status = zstd.wait(timeout=120)
+    dd_status = dd.wait(timeout=120)
+    if zstd_status != 0:
+        raise RuntimeError(f"zstd decompressor exited {zstd_status}")
+    if dd_status != 0:
+        raise RuntimeError(f"sparse image writer exited {dd_status}")
+except Exception:
+    try:
+        zstd.stdin.close()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
+    for process in (zstd, dd):
+        if process.poll() is None:
+            process.terminate()
+    for process in (zstd, dd):
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
+    image.unlink(missing_ok=True)
+    raise
+
+actual_stream_sha = compressed_hash.hexdigest()
+if actual_stream_sha != expected_stream_sha:
+    image.unlink(missing_ok=True)
+    raise RuntimeError(
+        f"compressed stream digest mismatch: {actual_stream_sha} != {expected_stream_sha}"
+    )
+print("VERIFIED compressed stream SHA-256=" + actual_stream_sha)
+print("SPARSE_IMAGE_BYTES=" + str(image.stat().st_size))
+Path(image.parent / "streamed-part-verification.txt").write_text(
+    "\n".join(part_results + [f"compressed-stream sha256:{actual_stream_sha}"]) + "\n",
+    encoding="utf-8",
+)
+PY
+
 (
     cd "$WORK_ROOT"
     sha256sum --check "$RAW_SHA"
@@ -152,7 +256,6 @@ cat "$PART0" "$PART1" | zstd --decompress --stdout | \
 ACTUAL_RAW="$(sha256sum "$IMAGE" | awk '{print $1}')"
 test "$ACTUAL_RAW" = "$RAW_EXPECTED"
 printf 'PASS: exact published raw image SHA-256 verified (%s)\n' "$ACTUAL_RAW"
-rm -f "$PART0" "$PART1" "$ZST_SHA"
 
 printf '=== Boot exact Orange Pi 5 Plus image on RK3588 QEMU ===\n'
 set +e
