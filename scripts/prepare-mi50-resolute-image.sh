@@ -296,12 +296,14 @@ chmod 0755 "$CUSTOMIZE"
 
 DOWNSTREAM_BEGIN_MARKER='# BEGIN mi50-arm downstream image integration'
 DOWNSTREAM_END_MARKER='# END mi50-arm downstream image integration'
-DOWNSTREAM_BLOCK_TMP="$CLEAN/.mi50-downstream-block.tmp.$"
-DOWNSTREAM_EXISTING_TMP="$CLEAN/.mi50-downstream-existing.tmp.$"
+DOWNSTREAM_BLOCK_TMP="$CLEAN/.mi50-downstream-block.tmp.${BASHPID}"
+DOWNSTREAM_EXISTING_TMP="$CLEAN/.mi50-downstream-existing.tmp.${BASHPID}"
 if [ "$MI50_DOWNSTREAM_ENABLED" -eq 1 ]; then
     DOWNSTREAM_CUSTOMIZER_NAME="mi50-downstream-\${MI50_DOWNSTREAM_ID}-customize-image.sh"
     DOWNSTREAM_CUSTOMIZER="$OVERLAY/$DOWNSTREAM_CUSTOMIZER_NAME"
-    DOWNSTREAM_CUSTOMIZER_TMP="$DOWNSTREAM_CUSTOMIZER.tmp.$"
+    stale_customizer=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-*-customize-image.sh' ! -name "$DOWNSTREAM_CUSTOMIZER_NAME" -print -quit)
+    [ -z "$stale_customizer" ] || fail "A different downstream customizer is already staged: $stale_customizer"
+    DOWNSTREAM_CUSTOMIZER_TMP="$DOWNSTREAM_CUSTOMIZER.tmp.${BASHPID}"
     cp -- "$MI50_DOWNSTREAM_HOOK_ABS" "$DOWNSTREAM_CUSTOMIZER_TMP"
     chmod 0755 "$DOWNSTREAM_CUSTOMIZER_TMP"
     staged_sha=$(sha256sum "$DOWNSTREAM_CUSTOMIZER_TMP" | awk '{print $1}')
@@ -342,6 +344,8 @@ HOOK
     rm -f -- "$DOWNSTREAM_CUSTOMIZER_TMP" "$DOWNSTREAM_BLOCK_TMP" "$DOWNSTREAM_EXISTING_TMP"
     log "Staged downstream layer $MI50_DOWNSTREAM_ID at $MI50_DOWNSTREAM_COMMIT."
 else
+    stale_customizer=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-*-customize-image.sh' -print -quit)
+    [ -z "$stale_customizer" ] || fail "A downstream customizer remains staged without a pinned downstream source: $stale_customizer"
     begin_count=$(grep -Fc "$DOWNSTREAM_BEGIN_MARKER" "$CUSTOMIZE" || true)
     end_count=$(grep -Fc "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE" || true)
     if [ "$begin_count" -ne 0 ] || [ "$end_count" -ne 0 ]; then
