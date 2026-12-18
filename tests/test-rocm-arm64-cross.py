@@ -200,7 +200,8 @@ checks = {
     ),
     "Fortran smoke compiles with cross-GFortran but links only through Noble sysroot LLD": (
         '"$fortran_wrap" --sysroot="$SYSROOT" -fPIC -O3 -c "$smoke_src" -o "$smoke_obj"' in SCRIPT
-        and '"$HOST_LLVM/bin/lld" -flavor gnu -m aarch64linux --sysroot="$SYSROOT" -shared' in SCRIPT
+        and 'local lld="$HOST_LLVM/bin/lld"' in SCRIPT
+        and '"$lld" -flavor gnu -m aarch64linux --sysroot="$SYSROOT" -shared' in SCRIPT
         and 'local sysroot_lib="$SYSROOT/usr/lib/aarch64-linux-gnu"' in SCRIPT
         and 'local sysroot_lib_arch="$SYSROOT/lib/aarch64-linux-gnu"' in SCRIPT
         and '-L"$sysroot_lib" -L"$sysroot_lib_arch"' in SCRIPT
