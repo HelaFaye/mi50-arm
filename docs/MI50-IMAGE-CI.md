@@ -195,8 +195,8 @@ notice archive, download instructions, and Armbian build log as a GitHub
 prerelease. SPDX license fields remain `NOASSERTION` where the package/source
 metadata does not support a reliable expression; the accompanying notice
 archive preserves the underlying texts for review. This is not legal clearance
-or a legal opinion. The artifact does not promote beyond alpha: beta and
-release-candidate promotion require the hardware evidence specified in
+or a legal opinion. The artifact does not promote beyond ALPHA: beta and release-candidate
+promotion require the hardware evidence specified in
 [RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 Other modes are available:
