@@ -566,7 +566,7 @@ for token in (
     "MI50_DOWNSTREAM_COMMIT",
     "MI50_DOWNSTREAM_HOOK_PATH",
     "MI50_DOWNSTREAM_HOOK_SHA256",
-    "git status --porcelain --untracked-files=all",
+    "status --porcelain --untracked-files=all",
     "remote get-url origin",
     "git ls-files --error-unmatch",
     "realpath -e",
