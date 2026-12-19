@@ -114,6 +114,18 @@ ROCm 6.3.3 core and gfx906 BLAS stack from an x86_64 host for an AArch64
 Resolute target. It is separate from the native ARM64 build described above
 and is not evidence of physical MI50 support.
 
+The six primary ROCm 6.3.3 repositories are locked to immutable commits
+resolved from the release tag:
+
+| Component | Commit |
+| --- | --- |
+| rocm-cmake | `d70c538dd6897b7a4d6006a625cc7cb51d7cbfcd` |
+| llvm-project | `e5bf7e55c91490b07c49d8960fa7983d864936c4` |
+| ROCR-Runtime | `637eaec61186cc1f73480d99095ac4a3b2597242` |
+| rocminfo | `245f5e7d21f7a49c89a2ff304eaa80131c33dbf9` |
+| HIP | `4f263b6e90770c55c694af6beb0924db084b952f` |
+| clr | `a9a80e791da96df2abca177321d11a0af5f1064a` |
+
 The five BLAS source repositories are locked to reviewed commits:
 
 | Component | Commit |
@@ -129,9 +141,17 @@ The stage sequence includes `blas_fetch`, `msgpack`,
 Checkout HEADs and clean-tree state are validated at fetch and revalidated
 when a build resumes directly at an individual consumer stage. The Fortran
 cross-compiler is checked for an AArch64 target triple and wrapped with the
-Noble sysroot. `blas_verify` requires AArch64 rocBLAS/hipBLAS libraries and
-verifies that the installed Tensile tree contains AMDGPU ELF code objects
-identifying gfx906.
+Noble sysroot. For link invocations, that wrapper places the Noble AArch64
+library directories ahead of the cross-compiler's built-in host paths so its
+implicit `-lc` resolves against the target libc linker script. The hipBLAS
+stage runs a position-independent Fortran shared-link smoke test through the
+same wrapped GFortran driver and LLD flags used by the CMake build. It checks
+the resulting AArch64 ELF and its `libc.so.6` dependency. hipBLAS is configured
+in a separate build directory with `CMAKE_Fortran_COMPILER` explicitly set to
+the wrapper, preventing an older CMake cache from retaining the unwrapped
+`/usr/bin/aarch64-linux-gnu-gfortran` path.
+`blas_verify` requires AArch64 rocBLAS/hipBLAS libraries and verifies that
+the installed Tensile tree contains AMDGPU ELF code objects identifying gfx906.
 
 A full cross-BLAS build on 2026-12-15 from source commit
 `05128d80d8967e26476ce21b70e8893e807d5675` completed all five stages and

@@ -23,11 +23,14 @@ PATCH_LOG_CHECKER = ROOT / "scripts/verify-armbian-kernel-patch-log.py"
 PATCH_LOG_TEST = ROOT / "tests/test-armbian-kernel-patch-log.py"
 PREFIX_PROVENANCE = ROOT / "scripts/mi50-prefix-provenance.py"
 PREFIX_PROVENANCE_TEST = ROOT / "tests/test-mi50-prefix-provenance.py"
+SBOM_GENERATOR = ROOT / "scripts/create-mi50-resolute-sbom.py"
+NOTICE_COLLECTOR = ROOT / "scripts/create-mi50-resolute-notice-bundle.sh"
+SBOM_TEST = ROOT / "tests/test-mi50-resolute-sbom.py"
 
 for path in (WORKFLOW, CI_WORKFLOW, BUILDER, LOCAL_RUNNER, STORAGE_CHECKER, VERIFIER,
              ELF_CHECKER, DOC, READINESS, ARMBIAN_TMP_PATCH, KERNEL_FAMILY_CONFIG,
              PATCH_LOG_CHECKER, PATCH_LOG_TEST, PREFIX_PROVENANCE,
-             PREFIX_PROVENANCE_TEST):
+             PREFIX_PROVENANCE_TEST, SBOM_GENERATOR, NOTICE_COLLECTOR, SBOM_TEST):
     if not path.is_file():
         raise SystemExit(f"Required MI50 image-build file is missing: {path.relative_to(ROOT)}")
 
@@ -53,8 +56,8 @@ if re.search(r'\$CLEAN/\.git', before_clean_update):
 if 'fail "Refusing to use non-Git Armbian path: $path"' not in builder:
     raise SystemExit("update_armbian_checkout must still refuse a non-Git Armbian path")
 
-if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in kernel_family_config:
-    raise SystemExit("Orange Pi 5 Plus current family override must pin Linux 6.18.67")
+if 'declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' not in kernel_family_config:
+    raise SystemExit("Orange Pi 5 Plus current family override must pin Linux 6.18.68")
 
 old_mount = '[".tmp"]="docker_kind_linux=anonymous docker_kind_darwin=anonymous"'
 new_mount = '[".tmp"]="docker_kind_linux=bind docker_kind_darwin=anonymous"'
@@ -211,6 +214,20 @@ for token in (
         raise SystemExit(f"Hosted CI is missing required ARM64/kernel check: {token}")
 
 for token in (
+    "mi50-discovery-qemu:",
+    "docker/setup-qemu-action@v3",
+    "platforms: arm64",
+    "timeout-minutes: 30",
+    "ubuntu:26.04",
+    "tests/test-mi50-kfd-abi.py",
+    "tests/test-check-mi50.sh",
+    "tests/test-mi50-power-cap.sh",
+    "tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh",
+):
+    if token not in ci_workflow:
+        raise SystemExit(f"ARM64 QEMU job is missing a protocol or runtime-path test: {token}")
+
+for token in (
     "scripts/build-rocm-arm64-cross.sh",
     "scripts/mi50-prefix-provenance.py",
     "PREFIX_INPUTS_SHA_VERSION=2",
@@ -226,7 +243,7 @@ for token in (
     "PREFER_DOCKER=yes",
     "scripts/verify-mi50-resolute-image.sh",
     "amdgpu_ttm.o",
-    "KERNEL_SOURCE_REF=commit:18432203ad73e7a43af5a25973d8c8f0746a8121",
+    "KERNEL_SOURCE_REF=commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60",
     "KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf",
     "kernel_family_config_sha256",
     "rocm_prefix_source_commit",
@@ -479,7 +496,7 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
 for token in (
     "rockchip-rk3588.conf",
     "kernel-patches-to-git",
-    "Linux 6.18.67",
+    "Linux 6.18.68",
     "PREFIX_INPUTS_SHA",
     "rocm_prefix_source_commit",
     "run-mi50-resolute-image-local.sh all",
@@ -510,6 +527,100 @@ for token in (
 ):
     if token not in readiness:
         raise SystemExit(f"Release-readiness policy is missing a quantified qualification rule: {token}")
+
+# The ARM64 BLAS cross-build must be reproducible and must validate the
+# target dynamic loader before invoking the full hipBLAS Fortran link.
+CROSS_BUILDER = ROOT / "scripts/build-rocm-arm64-cross.sh"
+cross_builder = CROSS_BUILDER.read_text()
+PREPARE_IMAGE = ROOT / "scripts/prepare-mi50-resolute-image.sh"
+prepare_image = PREPARE_IMAGE.read_text()
+legacy_family_sha = "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9"
+for label, script in (("patch mode", builder), ("image preparation", prepare_image)):
+    for token in (
+        legacy_family_sha,
+        "Migrating the exact previous Linux 6.18.67 family override",
+        'sha256sum "$FAMILY_CONFIG"',
+        'cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"',
+    ):
+        if token not in script:
+            raise SystemExit(f"{label} must migrate only the exact known previous family override: {token}")
+    if '[ -L "$FAMILY_CONFIG" ]' not in script or '[ ! -f "$FAMILY_CONFIG" ]' not in script:
+        raise SystemExit(f"{label} must reject symlink/non-regular family override paths")
+for token in (
+    "ROCM_CMAKE_COMMIT=d70c538dd6897b7a4d6006a625cc7cb51d7cbfcd",
+    "LLVM_PROJECT_COMMIT=e5bf7e55c91490b07c49d8960fa7983d864936c4",
+    "ROCR_RUNTIME_COMMIT=637eaec61186cc1f73480d99095ac4a3b2597242",
+    "ROCMINFO_COMMIT=245f5e7d21f7a49c89a2ff304eaa80131c33dbf9",
+    "HIP_COMMIT=4f263b6e90770c55c694af6beb0924db084b952f",
+    "CLR_COMMIT=a9a80e791da96df2abca177321d11a0af5f1064a",
+):
+    if token not in cross_builder:
+        raise SystemExit(f"ROCm cross-build is missing immutable source pin: {token}")
+for token in (
+    'lib/ld-linux-aarch64.so.1',
+    'usr/lib/aarch64-linux-gnu/libc.so',
+    '-Wl,--sysroot=$SYSROOT',
+    '"-DCMAKE_SHARED_LINKER_FLAGS=$ld_flags"',
+    '"-DCMAKE_MODULE_LINKER_FLAGS=$ld_flags"',
+    'verify_blas_fortran_link()',
+    'verify_blas_fortran_link',
+    'aarch64-hip-gfortran',
+):
+    if token not in cross_builder:
+        raise SystemExit(f"ROCm BLAS linker/sysroot validation is missing: {token}")
+for token in (
+    'opt/rocm/lib/librocblas.so',
+    'opt/rocm/lib/libhipblas.so',
+):
+    if token not in prepare_image:
+        raise SystemExit(f"Prepared image payload does not require BLAS library: {token}")
+for token in ('lib/librocblas.so', 'lib/libhipblas.so', 'gfx906'):
+    if token not in verifier:
+        raise SystemExit(f"Final image verifier does not require BLAS/gfx906 artifact: {token}")
+
+
+notice_collector = NOTICE_COLLECTOR.read_text()
+for token in (
+    "losetup --find --show --read-only --partscan",
+    "mount -o ro,noload",
+    "rocm_source_commits",
+    "rocm-source-licenses",
+    "kernel-source-licenses",
+    "KERNEL_SOURCE_BASE",
+    "kernel_source_ref",
+    "os-package-and-firmware",
+    "create-mi50-resolute-sbom.py",
+    "mi50-resolute-notices-",
+):
+    if token not in notice_collector:
+        raise SystemExit(f"Image notice collector is missing required artifact evidence: {token}")
+if 'bash "$REPO_ROOT/scripts/create-mi50-resolute-notice-bundle.sh"' not in builder:
+    raise SystemExit("Image builder does not invoke the artifact-bound SBOM/notice collector.")
+for token in (
+    "create-mi50-resolute-sbom.py",
+    "mi50-image-sbom.spdx.json",
+    "mi50-resolute-notices-",
+    "README-notices.txt",
+    "sha256sum",
+):
+    if token not in notice_collector:
+        raise SystemExit(f"Image notice collector does not stage required SBOM/notice assets: {token}")
+for token in (
+    "README-notices.txt",
+    "mi50-image-sbom.spdx.json",
+    "mi50-resolute-notices-",
+    "sha256sum --check",
+):
+    if token not in local_runner:
+        raise SystemExit(f"Local pre-release gate does not require verified SBOM/notice assets: {token}")
+
+for token in (
+    "SPDX 2.3 inventory",
+    "exact pinned-source and installed license",
+    "NOASSERTION",
+):
+    if token not in doc:
+        raise SystemExit(f"Image build documentation omits SBOM/notice publication requirements: {token}")
 
 print("PASS: ordinary CI is separate from the manual full-image workflow")
 if "PREFER_DOCKER=yes" not in builder:

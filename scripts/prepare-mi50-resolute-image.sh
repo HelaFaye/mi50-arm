@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Prepare a separate, core-only MI50 ROCm overlay for a clean Armbian Resolute
+# Prepare the MI50 ROCm/HIP plus rocBLAS/hipBLAS overlay for a clean Armbian Resolute
 # Orange Pi 5 Plus image. Run from the mi50-arm repository root:
 #   bash /path/to/prepare-mi50-resolute-image.sh
 
@@ -38,7 +38,7 @@ FAMILY_CONFIG_SOURCE="$MI50_REPO/armbian/config/sources/families/rockchip-rk3588
 [ -x "$PREFIX/llvm/bin/clang++" ] || fail "Missing target LLVM clang++: $PREFIX/llvm/bin/clang++"
 [ -f "$MI50_REPO/armbian/extensions/mi50-amdgpu.sh" ] || fail 'MI50 Armbian extension missing from repo.'
 [ -f "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" ] || fail 'GTT coherency patch missing from repo.'
-[ -f "$MI50_REPO/armbian/image/overlay/mi50-customize-image-resolute.sh" ] || fail 'Resolute core-only image customizer missing from repo.'
+[ -f "$MI50_REPO/armbian/image/overlay/mi50-customize-image-resolute.sh" ] || fail 'Resolute MI50 image customizer missing from repo.'
 [ -s "$FAMILY_CONFIG_SOURCE" ] || fail "Pinned Armbian family override missing from repo: $FAMILY_CONFIG_SOURCE"
 
 log 'Checking that the original Armbian checkout remains untouched by this setup.'
@@ -122,7 +122,7 @@ for rel in ("bin/hipcc", "bin/rocminfo", "llvm/bin/clang", "llvm/bin/clang++"):
 print("Staged ROCm prefix: relative symlinks contained; key binaries are ELF64 AArch64")
 PY
 
-log 'Creating compressed core-only ROCm payload.'
+log 'Creating compressed ROCm/HIP plus rocBLAS/hipBLAS payload.'
 mkdir -p "$OVERLAY"
 TMP_PAYLOAD="$PAYLOAD.tmp.$$"
 trap 'rm -f "$TMP_PAYLOAD"' EXIT
@@ -139,6 +139,8 @@ required = {
     "opt/rocm/llvm/bin/clang++",
     "opt/rocm/lib/libamdhip64.so",
     "opt/rocm/lib/libhsa-runtime64.so",
+    "opt/rocm/lib/librocblas.so",
+    "opt/rocm/lib/libhipblas.so",
 }
 with tarfile.open(path, "r:gz") as archive:
     names = set(archive.getnames())
@@ -167,12 +169,23 @@ mkdir -p \
 FAMILY_CONFIG="$USERPATCHES/config/sources/families/rockchip-rk3588.conf"
 FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$"
 install -m 0644 "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG_TMP"
-if [ -e "$FAMILY_CONFIG" ]; then
-    if ! cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+if [ -e "$FAMILY_CONFIG" ] || [ -L "$FAMILY_CONFIG" ]; then
+    if [ -L "$FAMILY_CONFIG" ] || [ ! -f "$FAMILY_CONFIG" ]; then
         rm -f "$FAMILY_CONFIG_TMP"
-        fail "Existing $FAMILY_CONFIG differs from the pinned MI50 family override; inspect it before replacing."
+        fail "Existing $FAMILY_CONFIG is not a regular file; refusing to replace it."
     fi
-    rm -f "$FAMILY_CONFIG_TMP"
+    if cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+        rm -f "$FAMILY_CONFIG_TMP"
+    else
+        EXISTING_FAMILY_CONFIG_SHA=$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')
+        if [ "$EXISTING_FAMILY_CONFIG_SHA" = '648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9' ]; then
+            log 'Migrating the exact previous Linux 6.18.67 family override to the pinned Linux 6.18.68 override.'
+            mv -f -- "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
+        else
+            rm -f "$FAMILY_CONFIG_TMP"
+            fail "Existing $FAMILY_CONFIG differs from both the current pin and the recognized previous pin; inspect it before replacing."
+        fi
+    fi
 else
     mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
 fi
@@ -182,19 +195,19 @@ install -m 0644 \
     "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 
-# Build fix for Armbian's rk3588-1301 HDMI series on Linux 6.18.67 (see the
+# Build fix for Armbian's rk3588-1301 HDMI series on Linux 6.18.68 (see the
 # patch header). Armbian applies core and user patches in one name-sorted
 # list, so this must sort directly after the series it repairs; refuse if the
 # pinned Armbian ref no longer ships rk3588-1301 under that name.
 HDMI_FIX_NAME='rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch'
 HDMI_SERIES="$CLEAN/patch/kernel/archive/rockchip64-6.18/rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
 if [ ! -f "$HDMI_SERIES" ] || [ -L "$HDMI_SERIES" ] || [ ! -s "$HDMI_SERIES" ]; then
-    fail "Pinned Armbian ref has no rk3588-1301 HDMI series for $HDMI_FIX_NAME to repair; re-check it against Linux 6.18.67."
+    fail "Pinned Armbian ref has no rk3588-1301 HDMI series for $HDMI_FIX_NAME to repair; re-check it against Linux 6.18.68."
 fi
 install -m 0644 "$MI50_REPO/patches/$HDMI_FIX_NAME" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
 
-# The pinned family kernel, Linux 6.18.67, already contains Armbian's CAN fix
+# The pinned family kernel, Linux 6.18.68, already contains Armbian's CAN fix
 # "can: skb: make echo skb freeing safe in any IRQ context": its
 # drivers/net/can/dev/skb.c and include/linux/can/skb.h use dev_kfree_skb_any()
 # and dev_consume_skb_any() at every site the patch changes, so applying it
@@ -206,7 +219,7 @@ CAN_OVERRIDE_NAME='general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-conte
 CAN_CORE_PATCH="$CLEAN/patch/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
 CAN_OVERRIDE="$USERPATCHES/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
 if [ ! -f "$CAN_CORE_PATCH" ] || [ -L "$CAN_CORE_PATCH" ] || [ ! -s "$CAN_CORE_PATCH" ]; then
-    fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.67."
+    fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.68."
 fi
 if [ -e "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ]; then
     if [ ! -f "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ] || [ -s "$CAN_OVERRIDE" ]; then
@@ -218,7 +231,7 @@ fi
 cp -a "$MI50_REPO/armbian/image/overlay/etc" "$OVERLAY/"
 cp -a "$MI50_REPO/armbian/image/overlay/usr" "$OVERLAY/"
 
-log 'Writing the Resolute core-only image customizer.'
+log 'Writing the Resolute MI50 image customizer.'
 install -m 0755 "$MI50_REPO/armbian/image/overlay/mi50-customize-image-resolute.sh" \
     "$OVERLAY/mi50-customize-image.sh"
 
@@ -232,7 +245,7 @@ log 'Installing a reproducible Armbian image profile.'
 CONFIG="$USERPATCHES/config-mi50-resolute.conf"
 TMP_CONFIG="$CONFIG.tmp.$$"
 cat > "$TMP_CONFIG" <<'CONFIG'
-# Clean Orange Pi 5 Plus + KDE Plasma + preinstalled MI50 ROCm/HIP core.
+# Clean Orange Pi 5 Plus + KDE Plasma + MI50 ROCm/HIP, rocBLAS and hipBLAS.
 BOARD="orangepi5-plus"
 BRANCH="current"
 RELEASE="resolute"
@@ -301,7 +314,7 @@ test -x "$OVERLAY/mi50-customize-image.sh"
 test -s "$PAYLOAD"
 test -s "$USERPATCHES/extensions/mi50-amdgpu.sh"
 cmp -s "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG"
-grep -Fqx '    declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' "$FAMILY_CONFIG"
+grep -Fqx '    declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' "$FAMILY_CONFIG"
 test -s "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 test -f "$CAN_OVERRIDE" && test ! -s "$CAN_OVERRIDE"
 cmp -s "$MI50_REPO/patches/$HDMI_FIX_NAME" "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
@@ -318,7 +331,7 @@ printf 'Image profile:     %s\n' "$CONFIG"
 printf 'Config profile:    %s\n' "$CONFIG"
 printf 'Kernel patch dir:  %s\n' "$USERPATCHES/kernel/archive/rockchip64-6.18"
 printf 'Kernel family config: %s\n' "$FAMILY_CONFIG"
-printf 'Kernel source ref: %s\n' "commit:18432203ad73e7a43af5a25973d8c8f0746a8121"
+printf 'Kernel source ref: %s\n' "commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"
 printf 'Kernel family config SHA256: %s\n' "$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')"
 printf '\nNext build command (run manually after reviewing the profile):\n'
 printf '  cd %q && ./compile.sh mi50-resolute PREFER_DOCKER=yes\n' "$CLEAN"

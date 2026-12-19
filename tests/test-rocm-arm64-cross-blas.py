@@ -176,7 +176,11 @@ class CrossBlasTests(unittest.TestCase):
         stage = function_body("stage_hipblas", "stage_blas_verify")
         self.assertIn('"$TARGET_ROCM/lib/librocblas.so"', stage)
         self.assertIn("BUILD_WITH_SOLVER=OFF", stage)
-        self.assertIn('cmake --install "$BLD/hipBLAS"', stage)
+        self.assertIn('hipblas_build="$BLD/hipBLAS-noble-fortran"', stage)
+        self.assertIn('cmake -S "$SRC/hipBLAS" -B "$hipblas_build"', stage)
+        self.assertIn('-DCMAKE_Fortran_COMPILER="$fortran_wrap"', stage)
+        self.assertIn('cmake --build "$hipblas_build" --parallel "$JOBS"', stage)
+        self.assertIn('cmake --install "$hipblas_build"', stage)
 
     def test_final_blas_gate_requires_aarch64_libraries_and_gfx906_kernel_inventory(self):
         stage = function_body("stage_blas_verify", "stage_verify")

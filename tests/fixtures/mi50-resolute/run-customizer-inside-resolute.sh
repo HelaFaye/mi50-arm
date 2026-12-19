@@ -2,6 +2,9 @@
 set -Eeuo pipefail
 
 [ "$(dpkg --print-architecture)" = arm64 ]
+
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd udev passwd
 mkdir -p /tmp/overlay /tmp/payload-root/opt/rocm/{bin,llvm/bin,lib}
 cp /workspace/armbian/image/overlay/mi50-customize-image-resolute.sh \
   /tmp/overlay/mi50-customize-image.sh
@@ -14,8 +17,27 @@ chmod 0755 /tmp/overlay/mi50-customize-image.sh \
 # --root enables units offline without starting systemd in this container.
 cat > /usr/local/sbin/systemctl <<'EOF'
 #!/bin/sh
-[ "$1" = "--root=/" ] && [ "$2" = "enable" ] || exit 2
-printf '%s\n' "$*" > /run/mi50-systemctl-test.log
+if [ "$1" = "--root=/" ] && [ "$2" = "enable" ]; then
+  printf '%s\n' "$*" > /run/mi50-systemctl-test.log
+  shift 2
+elif [ "$1" = "disable" ] && [ "$2" = "--now" ]; then
+  exit 0
+else
+  exit 2
+fi
+for unit in "$@"; do
+  case "$unit" in
+    mi50-power-cap.service)
+      mkdir -p /etc/systemd/system/multi-user.target.wants
+      ln -sfn ../mi50-power-cap.service /etc/systemd/system/multi-user.target.wants/mi50-power-cap.service
+      ;;
+    mi50-device-access.timer)
+      mkdir -p /etc/systemd/system/timers.target.wants
+      ln -sfn ../mi50-device-access.timer /etc/systemd/system/timers.target.wants/mi50-device-access.timer
+      ;;
+    *) exit 2 ;;
+  esac
+done
 EOF
 chmod 0755 /usr/local/sbin/systemctl
 
@@ -56,6 +78,50 @@ for package in libdrm2 libdrm-amdgpu1 libelf1t64 libnuma1 libzstd1 zlib1g; do
   # shellcheck disable=SC2016 # dpkg-query needs its own format variable expansion.
   [ "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed ]
 done
+
+# Validate the installed unit and udev syntax with the actual ARM64 tools.
+getent group video >/dev/null || groupadd --system video
+getent group render >/dev/null || groupadd --system render
+systemd-analyze verify \
+  /etc/systemd/system/mi50-power-cap.service \
+  /etc/systemd/system/mi50-device-access.service \
+  /etc/systemd/system/mi50-device-access.timer
+udevadm verify /etc/udev/rules.d/70-mi50-rocm.rules
+printf 'PASS: systemd unit files and udev rules parse on ARM64 userspace\n'
+
+# The installed login profile must provide the target ROCm environment without
+# adding duplicate PATH entries when a shell sources it more than once.
+env -i HOME=/root PATH=/usr/bin:/bin /bin/bash --noprofile --norc -s <<'PROFILE'
+. /etc/profile.d/mi50-rocm.sh
+. /etc/profile.d/mi50-rocm.sh
+[ "$ROCM_PATH" = /opt/rocm ]
+[ "$HIP_PATH" = /opt/rocm ]
+[ "$HIP_PLATFORM" = amd ]
+[ "$HSA_USERPTR_FOR_PAGED_MEM" = 0 ]
+[ "$(printf "%s" "$PATH" | tr ":" "\\n" | grep -xc /opt/rocm/bin)" -eq 1 ]
+[ "$(printf "%s" "$PATH" | tr ":" "\\n" | grep -xc /opt/rocm/llvm/bin)" -eq 1 ]
+PROFILE
+printf 'PASS: login ROCm environment and PATH setup is idempotent\n'
+
+# Exercise the real first-boot group helper in this disposable ARM64 container.
+getent group video >/dev/null || groupadd --system video
+getent group render >/dev/null || groupadd --system render
+useradd --uid 4242 --no-create-home --shell /bin/bash mi50-qemu-test
+useradd --uid 4243 --no-create-home --shell /usr/sbin/nologin mi50-qemu-nologin
+rm -f /var/lib/mi50-rocm/device-groups-configured
+/usr/local/sbin/mi50-add-users-to-gpu-groups
+test_groups=$(id -nG mi50-qemu-test)
+grep -Eq '(^| )video( |$)' <<< "$test_groups"
+grep -Eq '(^| )render( |$)' <<< "$test_groups"
+nologin_groups=$(id -nG mi50-qemu-nologin)
+if grep -Eq '(^| )(video|render)( |$)' <<< "$nologin_groups"; then
+  echo 'nologin account was unexpectedly added to GPU groups' >&2
+  exit 1
+fi
+[ -f /var/lib/mi50-rocm/device-groups-configured ]
+SECOND_RUN=$(/usr/local/sbin/mi50-add-users-to-gpu-groups 2>&1)
+[ -z "$SECOND_RUN" ]
+printf 'PASS: first-boot GPU group assignment, nologin exclusion and idempotence\n'
 
 # A payload containing anything outside opt/rocm must be rejected before use.
 mkdir -p /tmp/unsafe-payload
