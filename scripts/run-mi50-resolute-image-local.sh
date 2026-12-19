@@ -29,6 +29,12 @@ Environment:
   MI50_ARMBIAN_TMP_DISK_SIZE Sparse ext4 .tmp size when disk-backed (default: 48G).
   MI50_ARMBIAN_TMPFS_SIZE  RAM tmpfs size only when backing=tmpfs (default: 4G).
   MI50_CONTAINERD_ROOT    Verified external containerd image/snapshot storage root.
+  MI50_DOWNSTREAM_ID         Short downstream layer ID (unset for core-only image).
+  MI50_DOWNSTREAM_ROOT       Clean Git checkout root for the downstream distribution.
+  MI50_DOWNSTREAM_REPOSITORY Exact HTTPS origin URL for that checkout.
+  MI50_DOWNSTREAM_COMMIT     Full 40-character downstream source commit.
+  MI50_DOWNSTREAM_HOOK_PATH  Tracked relative path to its Bash image customizer.
+  MI50_DOWNSTREAM_HOOK_SHA256 SHA-256 of the tracked customizer script.
 USAGE
 }
 
@@ -61,6 +67,7 @@ fi
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$REPO_ROOT"
 source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
+source "$REPO_ROOT/scripts/mi50-downstream-layer.sh"
 [ -f .git ] || [ -d .git ] || fail 'Run this script from a normal Git checkout.'
 GIT_SHA=$(git rev-parse HEAD)
 GIT_BRANCH=$(git branch --show-current)
@@ -72,6 +79,11 @@ fi
 if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
   fail 'The checkout is dirty. Commit or stash all changes before building so the image manifest identifies its exact source.'
 fi
+
+case "$MODE" in
+  all|image) mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.' ;;
+  *) MI50_DOWNSTREAM_ENABLED=0; export MI50_DOWNSTREAM_ENABLED ;;
+esac
 
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-$HOME/mi50-builder}
 mkdir -p "$BUILDER_ROOT"

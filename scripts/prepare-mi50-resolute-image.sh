@@ -15,6 +15,8 @@ if [ -z "$MI50_REPO" ] || ! git -C "$MI50_REPO" rev-parse --is-inside-work-tree 
 fi
 MI50_REPO="$(git -C "$MI50_REPO" rev-parse --show-toplevel)"
 MI50_REPO="$(cd "$MI50_REPO" && pwd -P)"
+source "$MI50_REPO/scripts/mi50-downstream-layer.sh"
+mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.'
 
 VOLUME="${MI50_VOLUME:-/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7}"
 AREA="${MI50_AREA:-$VOLUME/ArmbianOPi5P}"
@@ -305,12 +307,78 @@ HOOK
 fi
 chmod 0755 "$CUSTOMIZE"
 
+DOWNSTREAM_BEGIN_MARKER='# BEGIN mi50-arm downstream image integration'
+DOWNSTREAM_END_MARKER='# END mi50-arm downstream image integration'
+DOWNSTREAM_BLOCK_TMP="$CLEAN/.mi50-downstream-block.tmp.${BASHPID}"
+DOWNSTREAM_EXISTING_TMP="$CLEAN/.mi50-downstream-existing.tmp.${BASHPID}"
+if [ "$MI50_DOWNSTREAM_ENABLED" -eq 1 ]; then
+    DOWNSTREAM_CUSTOMIZER_NAME="mi50-downstream-${MI50_DOWNSTREAM_ID}-customize-image.sh"
+    DOWNSTREAM_CUSTOMIZER="$OVERLAY/$DOWNSTREAM_CUSTOMIZER_NAME"
+    stale_customizer=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-*-customize-image.sh' ! -name "$DOWNSTREAM_CUSTOMIZER_NAME" -print -quit)
+    [ -z "$stale_customizer" ] || fail "A different downstream customizer is already staged: $stale_customizer"
+    DOWNSTREAM_CUSTOMIZER_TMP="$DOWNSTREAM_CUSTOMIZER.tmp.${BASHPID}"
+    cp -- "$MI50_DOWNSTREAM_HOOK_ABS" "$DOWNSTREAM_CUSTOMIZER_TMP"
+    chmod 0755 "$DOWNSTREAM_CUSTOMIZER_TMP"
+    staged_sha=$(sha256sum "$DOWNSTREAM_CUSTOMIZER_TMP" | awk '{print $1}')
+    [ "$staged_sha" = "$MI50_DOWNSTREAM_HOOK_SHA256" ] || fail 'Staged downstream image customizer hash changed during copy.'
+    mv -f -- "$DOWNSTREAM_CUSTOMIZER_TMP" "$DOWNSTREAM_CUSTOMIZER"
+
+    cat > "$DOWNSTREAM_BLOCK_TMP" <<HOOK
+$DOWNSTREAM_BEGIN_MARKER
+# Source identity: $MI50_DOWNSTREAM_ID @ $MI50_DOWNSTREAM_COMMIT
+DOWNSTREAM_CUSTOMIZER="/tmp/overlay/$DOWNSTREAM_CUSTOMIZER_NAME"
+if [ ! -f "\$DOWNSTREAM_CUSTOMIZER" ]; then
+  echo "mi50-arm: downstream customizer missing: \$DOWNSTREAM_CUSTOMIZER" >&2
+  exit 1
+fi
+bash "\$DOWNSTREAM_CUSTOMIZER" "\$@"
+$DOWNSTREAM_END_MARKER
+HOOK
+    begin_count=$(grep -Fc "$DOWNSTREAM_BEGIN_MARKER" "$CUSTOMIZE" || true)
+    end_count=$(grep -Fc "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE" || true)
+    if [ "$begin_count" -eq 0 ] && [ "$end_count" -eq 0 ]; then
+        {
+            printf '\n'
+            cat "$DOWNSTREAM_BLOCK_TMP"
+        } >> "$CUSTOMIZE"
+    elif [ "$begin_count" -eq 1 ] && [ "$end_count" -eq 1 ]; then
+        awk -v begin="$DOWNSTREAM_BEGIN_MARKER" -v end="$DOWNSTREAM_END_MARKER" '
+            $0 == begin { inside = 1; begins++ }
+            inside { print }
+            $0 == end { inside = 0; ends++ }
+            END { if (begins != 1 || ends != 1 || inside) exit 2 }
+        ' "$CUSTOMIZE" > "$DOWNSTREAM_EXISTING_TMP" \
+          || fail 'Existing downstream image-hook block is malformed.'
+        cmp -s "$DOWNSTREAM_BLOCK_TMP" "$DOWNSTREAM_EXISTING_TMP" \
+          || fail 'Existing downstream image-hook block differs from the pinned downstream source; inspect the Armbian worktree before rebuilding.'
+    else
+        fail 'Downstream image-hook begin/end markers are duplicated or incomplete.'
+    fi
+    rm -f -- "$DOWNSTREAM_CUSTOMIZER_TMP" "$DOWNSTREAM_BLOCK_TMP" "$DOWNSTREAM_EXISTING_TMP"
+    log "Staged downstream layer $MI50_DOWNSTREAM_ID at $MI50_DOWNSTREAM_COMMIT."
+else
+    stale_customizer=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-*-customize-image.sh' -print -quit)
+    [ -z "$stale_customizer" ] || fail "A downstream customizer remains staged without a pinned downstream source: $stale_customizer"
+    begin_count=$(grep -Fc "$DOWNSTREAM_BEGIN_MARKER" "$CUSTOMIZE" || true)
+    end_count=$(grep -Fc "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE" || true)
+    if [ "$begin_count" -ne 0 ] || [ "$end_count" -ne 0 ]; then
+        fail 'A previous downstream image layer remains in this Armbian worktree, but no downstream source was supplied. Use a fresh isolated Armbian worktree or supply the exact pinned downstream layer.'
+    fi
+fi
+
 log 'Validating installed profile, hooks, family override, extension, patch, and payload.'
 grep -Fqx 'RELEASE="resolute"' "$CONFIG"
 grep -Fqx 'ENABLE_EXTENSIONS="mi50-amdgpu"' "$CONFIG"
 grep -Fq "$BEGIN_MARKER" "$CUSTOMIZE"
 grep -Fq "$END_MARKER" "$CUSTOMIZE"
 test -x "$OVERLAY/mi50-customize-image.sh"
+if [ "$MI50_DOWNSTREAM_ENABLED" -eq 1 ]; then
+    test -x "$OVERLAY/mi50-downstream-${MI50_DOWNSTREAM_ID}-customize-image.sh"
+    test -s "$OVERLAY/mi50-downstream-${MI50_DOWNSTREAM_ID}-customize-image.sh"
+    [ "$(sha256sum "$OVERLAY/mi50-downstream-${MI50_DOWNSTREAM_ID}-customize-image.sh" | awk '{print $1}')" = "$MI50_DOWNSTREAM_HOOK_SHA256" ]
+    grep -Fq "$DOWNSTREAM_BEGIN_MARKER" "$CUSTOMIZE"
+    grep -Fq "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE"
+fi
 test -s "$PAYLOAD"
 test -s "$USERPATCHES/extensions/mi50-amdgpu.sh"
 cmp -s "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG"

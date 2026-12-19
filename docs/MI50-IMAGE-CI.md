@@ -106,6 +106,69 @@ disk-backed default.
 The workspace is unmounted and the Armbian source patch is reversed after the
 compile, including on normal failure cleanup.
 
+## Optional downstream distribution layer
+
+The core image builder accepts one optional, pinned downstream customization
+hook. This is the supported boundary for a distribution such as VexRock:
+`mi50-arm` continues to own the kernel, AMDGPU/KFD, PCIe coherency, firmware,
+and ROCm/HIP platform base; the downstream hook may add user-space packages,
+desktop/game configuration, launchers, controller rules, and other
+distribution-owned files.
+
+The six `MI50_DOWNSTREAM_*` values are all-or-none. When they are all unset,
+the output remains a core-only MI50 platform image. To include a downstream
+layer, provide:
+
+| Variable | Required value |
+| --- | --- |
+| `MI50_DOWNSTREAM_ID` | Short lowercase ID, such as `vexrock` |
+| `MI50_DOWNSTREAM_ROOT` | Root of the downstream Git checkout |
+| `MI50_DOWNSTREAM_REPOSITORY` | Exact HTTPS GitHub URL expected as its `origin` |
+| `MI50_DOWNSTREAM_COMMIT` | Full 40-character commit SHA at `HEAD` |
+| `MI50_DOWNSTREAM_HOOK_PATH` | Tracked relative path to a Bash image customizer |
+| `MI50_DOWNSTREAM_HOOK_SHA256` | SHA-256 of that hook file |
+
+The validator refuses a partial configuration, a dirty or nested checkout, a
+wrong origin URL, a commit mismatch, an untracked or symlinked hook, a path
+that escapes the checkout, a checksum mismatch, or invalid Bash syntax. The
+core stages a byte-checked copy into Armbian's `/tmp/overlay` and invokes it
+**after** the MI50 core customizer with Armbian's four arguments:
+`RELEASE LINUXFAMILY BOARD BUILD_DESKTOP`. The script executes during
+Armbian's rootfs customization phase; it is not installed as a runtime hook
+unless the downstream script explicitly installs runtime files.
+
+A core-only rerun refuses to reuse an Armbian worktree that still contains a
+downstream customization block or staged downstream hook. A different
+downstream source cannot silently replace an existing block. Start with a
+fresh isolated Armbian worktree or explicitly review and remove stale staged
+downstream files before changing the pin.
+
+Example preflight after the downstream repository has a committed hook:
+
+```bash
+VEXROCK=/path/to/OrangePi5P-Gaming-Armbian
+MI50_DOWNSTREAM_ID=vexrock \
+MI50_DOWNSTREAM_ROOT="$VEXROCK" \
+MI50_DOWNSTREAM_REPOSITORY=https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git \
+MI50_DOWNSTREAM_COMMIT="$(git -C "$VEXROCK" rev-parse HEAD)" \
+MI50_DOWNSTREAM_HOOK_PATH=scripts/vexrock-customize-image.sh \
+MI50_DOWNSTREAM_HOOK_SHA256="$(sha256sum "$VEXROCK/scripts/vexrock-customize-image.sh" | awk '{print $1}')" \
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh image --check-only
+```
+
+After preflight passes, rerun the same command without `--check-only` to
+assemble the image. The resulting JSON manifest records the downstream ID,
+repository, exact commit, hook path, and hook SHA-256. The hardware readiness
+score remains unchanged: adding a downstream script does not earn Orange Pi
+boot, MI50 PCIe/KFD, HIP, Vulkan, or game-compatibility qualification.
+
+The core contract is now implemented and tested in `scripts/mi50-downstream-layer.sh`
+and `tests/test-mi50-downstream-layer.sh`. The VexRock repository still needs
+to add its own reviewed, tracked game-distribution customizer before this
+option can build a VexRock gaming image. Do not supply an empty/no-op hook as
+evidence that the gaming layer is integrated.
+
 ## Patch-only kernel validation
 
 The `patch` mode reuses the same pinned Armbian checkout, Docker `.tmp`

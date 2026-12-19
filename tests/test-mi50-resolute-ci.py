@@ -660,3 +660,45 @@ for token in (
     if token not in prefix_provenance:
         raise SystemExit(f"MI50 prefix provenance checker is missing a required guard: {token}")
 
+# Optional downstream distribution hooks must be tied to a clean, immutable
+# Git checkout and remain separate from the shared kernel/ROCm platform layer.
+DOWNSTREAM_HELPER = ROOT / "scripts/mi50-downstream-layer.sh"
+DOWNSTREAM_TEST = ROOT / "tests/test-mi50-downstream-layer.sh"
+PREPARE_IMAGE = ROOT / "scripts/prepare-mi50-resolute-image.sh"
+for path in (DOWNSTREAM_HELPER, DOWNSTREAM_TEST, PREPARE_IMAGE):
+    if not path.is_file():
+        raise SystemExit(f"Downstream image-layer contract file is missing: {path.relative_to(ROOT)}")
+
+downstream_helper = DOWNSTREAM_HELPER.read_text()
+prepare_image = PREPARE_IMAGE.read_text()
+for token in (
+    "MI50_DOWNSTREAM_ID",
+    "MI50_DOWNSTREAM_REPOSITORY",
+    "MI50_DOWNSTREAM_COMMIT",
+    "MI50_DOWNSTREAM_HOOK_PATH",
+    "MI50_DOWNSTREAM_HOOK_SHA256",
+    "status --porcelain --untracked-files=all",
+    "remote get-url origin",
+    "ls-files --error-unmatch",
+    "realpath -e",
+    "bash -n",
+):
+    if token not in downstream_helper:
+        raise SystemExit(f"Downstream source validation is missing a required guard: {token}")
+for script in (local_runner, builder, prepare_image):
+    if "mi50-downstream-layer.sh" not in script or "mi50_validate_downstream_layer" not in script:
+        raise SystemExit("Every image entry point must validate an optional downstream layer.")
+if '"downstream_layer": downstream_layer' not in builder:
+    raise SystemExit("The image provenance manifest must record the optional downstream layer.")
+for token in (
+    "MI50_DOWNSTREAM_HOOK_ABS",
+    "mi50-downstream-",
+    "DOWNSTREAM_BEGIN_MARKER",
+    "cmp -s",
+    "previous downstream image layer remains",
+):
+    if token not in prepare_image:
+        raise SystemExit(f"Downstream image staging is missing its safety/idempotence guard: {token}")
+if "tests/test-mi50-downstream-layer.sh" not in ci_workflow:
+    raise SystemExit("The standard CI workflow must run the downstream layer validation fixture.")
+print("PASS: downstream distro customization is clean, pinned, hash-verified, ordered after the core, and recorded in image provenance")

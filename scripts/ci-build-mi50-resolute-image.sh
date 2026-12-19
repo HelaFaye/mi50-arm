@@ -17,6 +17,13 @@ case "$MODE" in rocm|image|patch) ;; *) fail "Usage: $0 rocm|image|patch" ;; esa
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
+source "$REPO_ROOT/scripts/mi50-downstream-layer.sh"
+if [ "$MODE" = image ]; then
+  mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.'
+else
+  MI50_DOWNSTREAM_ENABLED=0
+  export MI50_DOWNSTREAM_ENABLED
+fi
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
@@ -544,7 +551,7 @@ printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA PREFIX_INPUTS_SHA_VERIFIED_VERSION PREFIX_INPUTS_SHA_VERIFIED
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA PREFIX_INPUTS_SHA_VERIFIED_VERSION PREFIX_INPUTS_SHA_VERIFIED MI50_DOWNSTREAM_ENABLED MI50_DOWNSTREAM_ID MI50_DOWNSTREAM_REPOSITORY MI50_DOWNSTREAM_COMMIT MI50_DOWNSTREAM_HOOK_PATH MI50_DOWNSTREAM_HOOK_SHA256
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
@@ -568,6 +575,15 @@ for name in ["ROCM_CMAKE_COMMIT","LLVM_PROJECT_COMMIT","ROCR_RUNTIME_COMMIT","RO
     if match is None:
         raise SystemExit(f"Missing or invalid immutable ROCm source pin: {name}")
     source_commits[name] = match.group(1)
+downstream_layer = None
+if os.environ.get("MI50_DOWNSTREAM_ENABLED") == "1":
+    downstream_layer = {
+        "id": os.environ["MI50_DOWNSTREAM_ID"],
+        "repository": os.environ["MI50_DOWNSTREAM_REPOSITORY"],
+        "commit": os.environ["MI50_DOWNSTREAM_COMMIT"],
+        "customizer_path": os.environ["MI50_DOWNSTREAM_HOOK_PATH"],
+        "customizer_sha256": os.environ["MI50_DOWNSTREAM_HOOK_SHA256"],
+    }
 manifest = {
     "schema": 1,
     "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -586,6 +602,7 @@ manifest = {
     "kernel_family_config_sha256": os.environ["KERNEL_FAMILY_CONFIG_SHA"],
     "rocm_source_tag": os.environ["ROCM_VER"],
     "rocm_source_commits": source_commits,
+    "downstream_layer": downstream_layer,
     # Alpha is awarded only after the two included source-build gates and the
     # full image-integrity audit pass. Hardware gates remain independently
     # recorded and earn no points until evidence is attached to this image SHA.
