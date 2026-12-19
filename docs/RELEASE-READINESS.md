@@ -181,3 +181,29 @@ earn hardware-readiness points.
 The proposed Apache-2.0 scope is limited to verified project-authored tooling, diagnostics, tests and documentation. Linux/Armbian-derived patches remain GPL-2.0-only/GPL-2.0 as applicable; ROCm component patches retain the exact component license files at the selected source pins; bitsandbytes remains MIT. See [`../CREDITS.md`](../CREDITS.md) and [`../THIRD_PARTY_INVENTORY.md`](../THIRD_PARTY_INVENTORY.md).
 
 Do not publish an image until the exact image source closure, installed ROCm prefix license files, package notices, firmware terms and artifact-derived SBOM are retained in the release report. The local builder's notice collector binds the SBOM to the raw image SHA-256, verifies all pinned ROCm source checkout commits, retains the actual installed and source license/copyright texts, and records firmware hashes. License expressions remain `NOASSERTION` unless they can be substantiated. The kernel patch placeholder author metadata must be resolved before upstream submission. This inventory is not a legal opinion or proof of clearance.
+
+
+## 2026-12-19 — exact published-image RK3588 QEMU result
+
+The exact published Resolute prerelease image was integrity-verified and tested
+in [MI50 run #50515105548](https://github.com/HelaFaye/mi50-arm/actions/runs/50515105548).
+The release is
+`mi50-resolute-alpha-448b0c8347d6-local-20261218T043538Z-936813`,
+source commit `448b0c8347d6185b788f4e785c699dff71d9b566`, and raw image
+SHA-256 `a5e82f47ff7698b56a2b32eac1474fa9e72e06c1aadbd4563214acd4a420f610`.
+The job verified the release asset digests, reconstructed the raw image, and
+confirmed that the pristine image remained unchanged after the test.
+
+The on-disk RK3588 boot chain reached ROM/TPL/SPL, TF-A/BL31, U-Boot proper,
+and `/boot/boot.scr`. U-Boot's EFI-manager probe for `mmc 1` failed, but
+U-Boot then found the ext4 boot script and loaded the kernel, initramfs, and
+device tree from the disk. The serial log reached `Starting kernel`, after
+which no Linux login marker appeared before the 1,500-second timeout.
+
+This is a **failed diagnostic emulation run**, not a cold boot of physical
+hardware. It does not establish whether the remaining hang is caused by the
+kernel, firmware handoff, or a limitation/bug in the experimental RK3588
+QEMU model. Do not describe this as an MMC image-read failure or a successful
+Linux boot. The image has not earned the 15-point Orange Pi boot gate: that
+gate requires 3/3 physical cold boots of the exact image SHA-256. MI50 PCIe,
+KFD, and HIP physical gates remain untested.
