@@ -207,3 +207,22 @@ QEMU model. Do not describe this as an MMC image-read failure or a successful
 Linux boot. The image has not earned the 15-point Orange Pi boot gate: that
 gate requires 3/3 physical cold boots of the exact image SHA-256. MI50 PCIe,
 KFD, and HIP physical gates remain untested.
+
+
+## 2026-12-19 — repeat exact-image QEMU result
+
+The repeat on the same published image was run in
+[MI50 workflow #50520542936](https://github.com/HelaFaye/mi50-arm/actions/runs/50520542936)
+against integration candidate `cbfff728b40cc3c90d4ec88dba6ee363cd76865e`.
+It independently rebuilt the experimental RK3588 QEMU emulator and
+re-verified the exact raw image digest
+`a5e82f47ff7698b56a2b32eac1474fa9e72e06c1aadbd4563214acd4a420f610`.
+The serial sequence again reached ROM/TPL/SPL, TF-A/BL31, U-Boot, loaded
+`/boot/boot.scr`, the kernel, initramfs and DTB, and printed
+`Starting kernel`. It then produced no Linux login marker before the
+1,500-second timeout.
+
+This repeat confirms the previous emulator observation; it is not a new
+successful boot. It also does not establish a physical-board failure. The
+published image remains outside the physical 3/3 cold-boot gate, and the
+Linux/emulator firmware handoff is unresolved.
