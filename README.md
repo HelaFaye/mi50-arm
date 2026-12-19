@@ -110,6 +110,8 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
 | `patches/rk3588-1302-mi50-…` | Build fix for Armbian's rk3588-1301 HDMI series on the pinned Linux 6.18.67 (attaches `hdmi->connector`); staged by the Resolute image preparation |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
+| `scripts/tune-rk3588-pcie.sh` | Conservative, dry-run-first host tuning; discovers the highest-capacity online CPU and only targets amdgpu-labelled IRQs; leaves MRRS/MPS and zram unchanged |
+| `tests/test-tune-rk3588-pcie.sh` | Simulates RK3588 CPU capacities, IRQ labels and KSM sysfs; verifies dry-run non-mutation and fixture write protection |
 | `tests/test-check-mi50.sh` | Runs `check-mi50.sh` against six simulated systems (no hardware needed) |
 | `tests/hip-smoke.hip` | Error-checking HIP test: verifies 1 Mi values round-trip through the GPU |
 | `docs/HARDWARE-TESTS.md` | Ordered test commands for the real board, with pass criteria and what to send back |
@@ -178,8 +180,3 @@ project-authored ABI subset. The corrected status constants, queue type width,
 packet layout, and kernel descriptor offsets now have compile-time assertions
 and deterministic source regression checks against the pinned public ROCR 6.3.3
 headers. This does not make the shim a drop-in ROCR runtime or hardware-tested.
-
-
-## Licensing and source provenance
-
-The recommended project license for original MI50 tooling and documentation is Apache-2.0, subject to contributor/rights clearance. Kernel/Armbian-derived patches and each ROCm/LLVM/bitsandbytes component keep their respective upstream terms. See [CREDITS.md](CREDITS.md), [the third-party inventory](THIRD_PARTY_INVENTORY.md), and [patch provenance](docs/PATCH-PROVENANCE.md). No root `LICENSE` has been adopted yet.

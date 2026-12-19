@@ -6,13 +6,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck -x scripts/*.sh && shellcheck -s bash -e SC2034 armbian/extensions/*.sh
+        run: shellcheck -x scripts/*.sh tests/test-tune-rk3588-pcie.sh && shellcheck -s bash -e SC2034 armbian/extensions/*.sh
       - name: no early-exit grep pipelines under pipefail (ShellCheck 0.12 SC2337)
         run: python3 tests/test-shell-pipefail-grep.py
       - name: check-mi50.sh against fake sysfs trees
         run: ./tests/test-check-mi50.sh
       - name: arm-cpu.sh against fake cpuinfo trees
         run: ./tests/test-arm-cpu.sh
+      - name: RK3588 host tuning against simulated sysfs/procfs
+        run: bash tests/test-tune-rk3588-pcie.sh
       - name: cpu-threads-bench.sh with a stand-in llama-bench
         run: ./tests/test-cpu-threads-bench.sh
       - name: gpu-parity.sh with a stand-in test-backend-ops
