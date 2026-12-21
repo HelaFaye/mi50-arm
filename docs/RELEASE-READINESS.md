@@ -226,3 +226,14 @@ This repeat confirms the previous emulator observation; it is not a new
 successful boot. It also does not establish a physical-board failure. The
 published image remains outside the physical 3/3 cold-boot gate, and the
 Linux/emulator firmware handoff is unresolved.
+
+
+## 2026-12-21 — current synchronized PR #23 candidate
+
+The release-readiness candidate is `integration/all-open-prs-20261219@4f5fdf89ffc3a26a78b0dd2fbba57714d1ae79de`. It includes current MI50 `main` at `c3a8d3bb6f95feec85cb4f10cab3ee57c56a7cd1` as its second merge parent and compares 106 commits ahead / zero behind. This is a candidate-branch synchronization, not a release or production-main update.
+
+Exact-head standard CI [#50766024983](https://github.com/HelaFaye/mi50-arm/actions/runs/50766024983), gfx906 compile [#50766024998](https://github.com/HelaFaye/mi50-arm/actions/runs/50766024998), and published-image RK3588 QEMU [#50766024989](https://github.com/HelaFaye/mi50-arm/actions/runs/50766024989) were all in progress when this section was recorded. Do not infer a pass from queued or running jobs.
+
+The last completed exact-image run [#50524359016](https://github.com/HelaFaye/mi50-arm/actions/runs/50524359016) reached `Starting kernel` but timed out without a Linux userspace marker. It does not meet the physical cold-boot gate and does not establish a physical-board failure. The boot-handoff diagnosis is still open. MI50 device, PCIe/BAR, KFD, HIP and hardware inference qualification remain untested.
+
+Keep the published Resolute image as alpha / hardware untested. ROCm 6.3.3 remains the production baseline; TheRock remains an isolated experiment. Preserve raw image hashes, manifests, SBOM and notice artifacts for any new release candidate.
