@@ -190,3 +190,17 @@ the physical MI50 at the RK3588 PCIe sysfs BDF, confirming BAR allocation and
 amdgpu/KFD initialization, and running HIP smoke/parity/inference workloads.
 Keep the current image labelled alpha / hardware untested until those
 hardware gates pass.
+
+
+## 2026-12-21 — synchronized integration candidate
+
+MI50 PR #23 branch `integration/all-open-prs-20261219` was forward-synchronized with current `main` at `c3a8d3bb6f95feec85cb4f10cab3ee57c56a7cd1` using a two-parent merge commit. The integration candidate's previous first parent was `36816d5144301c821e47dd8d0d74e337eb2a2c60`; the new exact head is `4f5fdf89ffc3a26a78b0dd2fbba57714d1ae79de`. Compare against current `main`: 106 commits ahead, zero behind. No image release, production `main` update or physical hardware test was performed by this sync.
+
+Exact-head CI triggered on 2026-12-21:
+- Standard CI [#50766024983](https://github.com/HelaFaye/mi50-arm/actions/runs/50766024983): in progress at this update.
+- gfx906 compile checks [#50766024998](https://github.com/HelaFaye/mi50-arm/actions/runs/50766024998): in progress at this update.
+- Published Resolute disk-image RK3588 QEMU boot [#50766024989](https://github.com/HelaFaye/mi50-arm/actions/runs/50766024989): in progress at this update.
+
+The immediately preceding exact-image QEMU run [#50524359016](https://github.com/HelaFaye/mi50-arm/actions/runs/50524359016) verified the published raw image SHA-256 and preserved the pristine image, then observed ROM/SPL, TF-A, U-Boot, `/boot/boot.scr`, kernel/initramfs/DTB loading and `Starting kernel`. It produced no Linux userspace/login marker within 1,500 seconds. U-Boot's EFI `mmc 1` probe failure was recovered by the boot script; this is not an image-read failure. The outcome is an unresolved emulator/kernel handoff, not a physical boot result.
+
+Keep the image alpha/hardware-untested. The physical 3/3 Orange Pi cold-boot gate, MI50 PCIe/BAR allocation, AMDGPU/KFD, HIP parity and inference remain outstanding and separate.
