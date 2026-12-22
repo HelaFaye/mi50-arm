@@ -1,6 +1,6 @@
 ## QEMU image-boot workflow selection
 
-The RK3588 QEMU image-boot workflow has two distinct paths. Pull requests that
+The RK3588 QEMU image-boot workflow was changed on PR #23 head `fcf9d6cf0748045ed4cc20c892e9e817cb31af58` (PR harness run [#51037675866](https://github.com/HelaFaye/mi50-arm/actions/runs/51037675866) passed) and has two distinct paths. Pull requests that
 touch the harness run only shell/Python lint and static release-selection
 contract tests; they do not boot an arbitrary previously published image.
 An actual QEMU boot is manual-only and requires the operator to supply both
