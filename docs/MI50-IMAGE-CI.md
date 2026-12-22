@@ -1,3 +1,18 @@
+## QEMU image-boot workflow selection
+
+The RK3588 QEMU image-boot workflow has two distinct paths. Pull requests that
+touch the harness run only shell/Python lint and static release-selection
+contract tests; they do not boot an arbitrary previously published image.
+An actual QEMU boot is manual-only and requires the operator to supply both
+the immutable MI50 alpha release tag and the exact 40-character source commit.
+The harness checks that the tag's 12-character commit prefix matches the
+supplied SHA, resolves that tag through the GitHub Releases API, and verifies
+the release target and image manifest before downloading and booting its
+assets. A serial login marker is emulation evidence only; it is not physical
+Orange Pi 5 Plus/MI50 qualification or a display-path pass.
+
+---
+
 # MI50 Resolute image CI
 
 Ordinary GitHub Actions CI runs on pushes and pull requests. The expensive
@@ -146,10 +161,10 @@ downstream files before changing the pin.
 Example preflight after the downstream repository has a committed hook:
 
 ```bash
-VEXROCK=/path/to/OrangePi5P-Gaming-Armbian
+VEXROCK=/path/to/VexRock
 MI50_DOWNSTREAM_ID=vexrock \
 MI50_DOWNSTREAM_ROOT="$VEXROCK" \
-MI50_DOWNSTREAM_REPOSITORY=https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git \
+MI50_DOWNSTREAM_REPOSITORY=https://github.com/HelaFaye/VexRock.git \
 MI50_DOWNSTREAM_COMMIT="$(git -C "$VEXROCK" rev-parse HEAD)" \
 MI50_DOWNSTREAM_HOOK_PATH=scripts/vexrock-customize-image.sh \
 MI50_DOWNSTREAM_HOOK_SHA256="$(sha256sum "$VEXROCK/scripts/vexrock-customize-image.sh" | awk '{print $1}')" \
@@ -163,11 +178,15 @@ repository, exact commit, hook path, and hook SHA-256. The hardware readiness
 score remains unchanged: adding a downstream script does not earn Orange Pi
 boot, MI50 PCIe/KFD, HIP, Vulkan, or game-compatibility qualification.
 
-The core contract is now implemented and tested in `scripts/mi50-downstream-layer.sh`
-and `tests/test-mi50-downstream-layer.sh`. The VexRock repository still needs
-to add its own reviewed, tracked game-distribution customizer before this
-option can build a VexRock gaming image. Do not supply an empty/no-op hook as
-evidence that the gaming layer is integrated.
+The six-field downstream hook-identity contract is implemented and tested in
+`scripts/mi50-downstream-layer.sh` and `tests/test-mi50-downstream-layer.sh`.
+VexRock's tracked gaming customizer and production wrapper are implemented on
+its integration branch. The optional verified-payload staging API needed to
+transport its FEX install archive is under draft mi50-arm PR #24. The current
+VexRock core pin does not contain that API; its build wrapper therefore fails
+closed before image preparation rather than silently omitting FEX. After PR
+#24 is accepted and merged, VexRock must advance its immutable core pin in a
+separate tested change. Do not use a no-op hook as evidence of integration.
 
 ## Patch-only kernel validation
 

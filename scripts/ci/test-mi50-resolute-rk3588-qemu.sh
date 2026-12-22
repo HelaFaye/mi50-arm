@@ -4,17 +4,22 @@
 # diagnostic emulation run, not physical Orange Pi/MI50 qualification.
 set -Eeuo pipefail
 
-RELEASE_ID="488281607"
-RELEASE_TAG="mi50-resolute-alpha-448b0c8347d6-local-20261218T043538Z-936813"
-IMAGE_COMMIT="448b0c8347d6185b788f4e785c699dff71d9b566"
+RELEASE_TAG="${MI50_IMAGE_RELEASE_TAG:?Set the immutable release tag through workflow_dispatch inputs.}"
+IMAGE_COMMIT="${MI50_IMAGE_COMMIT:?Set the exact 40-character image source commit through workflow_dispatch inputs.}"
+if [[ ! "$IMAGE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+    printf 'Invalid image source commit; expected 40 lowercase hexadecimal characters.\n' >&2
+    exit 2
+fi
+if [[ ! "$RELEASE_TAG" =~ ^mi50-resolute-alpha-([0-9a-f]{12})-run-[0-9]+-attempt-[0-9]+$ ]]; then
+    printf 'Invalid release tag; expected the immutable MI50 alpha run tag format.\n' >&2
+    exit 2
+fi
+if [[ "${BASH_REMATCH[1]}" != "${IMAGE_COMMIT:0:12}" ]]; then
+    printf 'Release tag commit prefix does not match MI50_IMAGE_COMMIT.\n' >&2
+    exit 2
+fi
 RKQEMU_COMMIT="fd08bc046c7ec1871d2928fef91aa062cef8f326"
 QEMU_COMMIT="f9587d4045c67cd0d8d8bdcd5d0bb5b6b395b63c"
-IMAGE_NAME="Armbian-unofficial_26.11.0-trunk_Orangepi5-plus_resolute_current_6.18.68_kde-plasma_desktop.img"
-PART0_NAME="$IMAGE_NAME.zst.part-000"
-PART1_NAME="$IMAGE_NAME.zst.part-001"
-RAW_SHA_NAME="$IMAGE_NAME.sha256"
-ZST_SHA_NAME="$IMAGE_NAME.zst.sha256"
-MANIFEST_NAME="$IMAGE_NAME.manifest.json"
 
 WORK_ROOT="${RUNNER_TEMP:-/tmp}/mi50-resolute-rk3588-qemu"
 REPORT_DIR="${RUNNER_TEMP:-/tmp}/mi50-resolute-rk3588-qemu-report"
@@ -154,13 +159,20 @@ printf '=== Validate release metadata and retrieve exact uploaded assets ===\n'
 API_ROOT="https://api.github.com/repos/HelaFaye/mi50-arm"
 AUTH_HEADER="Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
 curl -fsSL -H "$AUTH_HEADER" -H "Accept: application/vnd.github+json" \
-    "$API_ROOT/releases/$RELEASE_ID" -o "$REPORT_DIR/release.json"
+    "$API_ROOT/releases/tags/$RELEASE_TAG" -o "$REPORT_DIR/release.json"
+RELEASE_ID="$(jq -er '.id' "$REPORT_DIR/release.json")"
 
 jq -e --arg tag "$RELEASE_TAG" --arg commit "$IMAGE_COMMIT" '
     .draft == false and .prerelease == true and
     .tag_name == $tag and .target_commitish == $commit
 ' "$REPORT_DIR/release.json" >/dev/null
-printf 'PASS: release %s is published as a prerelease at image commit %s\n' "$RELEASE_TAG" "$IMAGE_COMMIT"
+MANIFEST_NAME="$(jq -er '[.assets[].name | select(endswith(".img.manifest.json"))] | if length == 1 then .[0] else error("expected exactly one .img.manifest.json asset") end' "$REPORT_DIR/release.json")"
+IMAGE_NAME="${MANIFEST_NAME%.manifest.json}"
+PART0_NAME="$IMAGE_NAME.zst.part-000"
+PART1_NAME="$IMAGE_NAME.zst.part-001"
+RAW_SHA_NAME="$IMAGE_NAME.sha256"
+ZST_SHA_NAME="$IMAGE_NAME.zst.sha256"
+printf 'PASS: release %s (ID %s) is published as a prerelease at image commit %s\n' "$RELEASE_TAG" "$RELEASE_ID" "$IMAGE_COMMIT"
 
 asset_url() {
     jq -er --arg name "$1" '.assets[] | select(.name == $name) | .browser_download_url' "$REPORT_DIR/release.json"
@@ -374,5 +386,5 @@ cat > "$REPORT_DIR/qemu-image-boot-manifest.json" <<EOF
 EOF
 cp /tmp/opencode/p20-qemu.log "$REPORT_DIR/rk3588-qemu.log" 2>/dev/null || true
 sha256sum "$REPORT_DIR"/* > "$REPORT_DIR/report-sha256.txt"
-printf 'PASS: uploaded 6.18.68 Resolute image reached the RK3588 QEMU serial login marker.\n'
+printf 'PASS: release %s image (source %s) reached the RK3588 QEMU serial login marker.\n' "$RELEASE_TAG" "$IMAGE_COMMIT"
 printf 'Report: %s\n' "$REPORT_DIR"

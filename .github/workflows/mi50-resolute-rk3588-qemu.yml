@@ -2,10 +2,20 @@ name: MI50 Resolute disk-image boot on RK3588 QEMU
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Immutable MI50 alpha release tag to boot (must match image_commit prefix)
+        type: string
+        required: true
+      image_commit:
+        description: Exact 40-character mi50-arm source commit recorded by the image release
+        type: string
+        required: true
   pull_request:
     paths:
       - .github/workflows/mi50-resolute-rk3588-qemu.yml
       - scripts/ci/test-mi50-resolute-rk3588-qemu.sh
+      - tests/test-mi50-resolute-qemu-contract.py
 
 permissions:
   contents: read
@@ -15,21 +25,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  rk3588-image-boot:
-    name: Boot published Resolute 6.18.68 disk image on RK3588 QEMU
+  validate-harness:
+    name: Validate the RK3588 QEMU test harness (no image boot)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 10
     steps:
       - name: Check out mi50-arm
         uses: actions/checkout@v4
-
-      - name: Install RK3588 QEMU and image verification dependencies
+      - name: Install ShellCheck
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            build-essential git ninja-build libglib2.0-dev libpixman-1-dev \
-            zlib1g-dev pkg-config qemu-utils gdb-multiarch zstd curl jq shellcheck
-
+          sudo apt-get install --yes --no-install-recommends shellcheck
       - name: Lint the image/QEMU validation harness
         run: |
           bash -n scripts/ci/test-mi50-resolute-rk3588-qemu.sh
@@ -38,19 +44,40 @@ jobs:
           from pathlib import Path
           import re
           source = Path("scripts/ci/test-mi50-resolute-rk3588-qemu.sh").read_text()
-          blocks = re.findall(r"<<'PY'\n(.*?)\nPY(?:\n|$)", source, re.S)
+          blocks = re.findall(r"<<'PY'\\n(.*?)\\nPY(?:\\n|$)", source, re.S)
           if len(blocks) != 4:
               raise SystemExit(f"expected 4 embedded Python blocks, found {len(blocks)}")
           for index, block in enumerate(blocks, 1):
               compile(block, f"<embedded-python-{index}>", "exec")
           print("PASS: all embedded Python blocks compile")
           PY
+          python3 tests/test-mi50-resolute-qemu-contract.py
 
-      - name: Download, verify and boot exact published release image
+  rk3588-image-boot:
+    name: Boot the explicitly selected MI50 Resolute image on RK3588 QEMU
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    needs: validate-harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out mi50-arm
+        uses: actions/checkout@v4
+      - name: Install RK3588 QEMU and image verification dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential git ninja-build libglib2.0-dev libpixman-1-dev \
+            zlib1g-dev pkg-config qemu-utils gdb-multiarch zstd curl jq shellcheck
+      - name: Lint the image/QEMU validation harness
+        run: |
+          bash -n scripts/ci/test-mi50-resolute-rk3588-qemu.sh
+          shellcheck --severity=warning scripts/ci/test-mi50-resolute-rk3588-qemu.sh
+      - name: Download, verify and boot the exact selected release image
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MI50_IMAGE_RELEASE_TAG: ${{ inputs.release_tag }}
+          MI50_IMAGE_COMMIT: ${{ inputs.image_commit }}
         run: bash scripts/ci/test-mi50-resolute-rk3588-qemu.sh
-
       - name: Retain image boot evidence and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
