@@ -185,7 +185,7 @@ def main():
         downstream_commit = run(["git", "-C", str(downstream_source), "rev-parse", "HEAD"]).strip()
         downstream_hash = hashlib.sha256(downstream_hook.read_bytes()).hexdigest()
         downstream_payload = tmp / "vexrock-fex-runtime.tar.gz"
-        downstream_payload.write_bytes(b"synthetic immutable downstream runtime archive\\n")
+        downstream_payload.write_bytes(b"synthetic immutable downstream runtime archive\n")
         downstream_payload_hash = hashlib.sha256(downstream_payload.read_bytes()).hexdigest()
 
         env = os.environ.copy()
