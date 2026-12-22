@@ -377,6 +377,8 @@ HOOK
 else
     stale_customizer=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-*-customize-image.sh' -print -quit)
     [ -z "$stale_customizer" ] || fail "A downstream customizer remains staged without a pinned downstream source: $stale_customizer"
+    stale_payload=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-payload-*' -print -quit)
+    [ -z "$stale_payload" ] || fail "A downstream payload remains staged without a pinned downstream source: $stale_payload"
     begin_count=$(grep -Fc "$DOWNSTREAM_BEGIN_MARKER" "$CUSTOMIZE" || true)
     end_count=$(grep -Fc "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE" || true)
     if [ "$begin_count" -ne 0 ] || [ "$end_count" -ne 0 ]; then
