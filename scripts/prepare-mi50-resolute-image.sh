@@ -361,7 +361,9 @@ HOOK
         DOWNSTREAM_PAYLOAD_NAME="mi50-downstream-payload-$MI50_DOWNSTREAM_PAYLOAD_NAME"
         DOWNSTREAM_PAYLOAD="$OVERLAY/$DOWNSTREAM_PAYLOAD_NAME"
         if [ -e "$DOWNSTREAM_PAYLOAD" ] || [ -L "$DOWNSTREAM_PAYLOAD" ]; then
-            [ -f "$DOWNSTREAM_PAYLOAD" ] && [ ! -L "$DOWNSTREAM_PAYLOAD" ] || fail "Existing downstream payload destination is not a regular file: $DOWNSTREAM_PAYLOAD"
+            if [ ! -f "$DOWNSTREAM_PAYLOAD" ] || [ -L "$DOWNSTREAM_PAYLOAD" ]; then
+                fail "Existing downstream payload destination is not a regular file: $DOWNSTREAM_PAYLOAD"
+            fi
         fi
         stale_payload=$(find "$OVERLAY" -mindepth 1 -maxdepth 1 -name 'mi50-downstream-payload-*' ! -name "$DOWNSTREAM_PAYLOAD_NAME" -print -quit)
         [ -z "$stale_payload" ] || fail "A different downstream payload is already staged: $stale_payload"
