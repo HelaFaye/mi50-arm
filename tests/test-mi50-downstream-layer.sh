@@ -29,7 +29,7 @@ mkdir -p "$CHECKOUT/scripts"
 git init -q "$CHECKOUT"
 git -C "$CHECKOUT" config user.name "MI50 CI"
 git -C "$CHECKOUT" config user.email "mi50-ci@example.invalid"
-git -C "$CHECKOUT" remote add origin "https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git"
+git -C "$CHECKOUT" remote add origin "https://github.com/HelaFaye/VexRock.git"
 
 HOOK="$CHECKOUT/scripts/vexrock-customize-image.sh"
 cat > "$HOOK" <<'HOOK'
@@ -49,7 +49,7 @@ HASH=$(sha256sum "$HOOK" | awk '{print $1}')
 
 export MI50_DOWNSTREAM_ID=vexrock
 export MI50_DOWNSTREAM_ROOT="$CHECKOUT"
-export MI50_DOWNSTREAM_REPOSITORY="https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git"
+export MI50_DOWNSTREAM_REPOSITORY="https://github.com/HelaFaye/VexRock.git"
 export MI50_DOWNSTREAM_COMMIT="$COMMIT"
 export MI50_DOWNSTREAM_HOOK_PATH="scripts/vexrock-customize-image.sh"
 export MI50_DOWNSTREAM_HOOK_SHA256="$HASH"
@@ -60,7 +60,7 @@ mi50_validate_downstream_layer
 [[ "$MI50_DOWNSTREAM_HOOK_ABS" == "$HOOK" ]] || fail "downstream hook path was not resolved"
 
 PAYLOAD="$TEMP/fex-runtime.tar.gz"
-printf 'synthetic downstream runtime payload\\n' > "$PAYLOAD"
+printf 'synthetic downstream runtime payload\n' > "$PAYLOAD"
 PAYLOAD_HASH=$(sha256sum "$PAYLOAD" | awk '{print $1}')
 export MI50_DOWNSTREAM_PAYLOAD_PATH="$PAYLOAD"
 export MI50_DOWNSTREAM_PAYLOAD_NAME="vexrock-fex-runtime.tar.gz"
@@ -109,7 +109,7 @@ MI50_DOWNSTREAM_HOOK_PATH="scripts/vexrock-customize-image.sh"
 
 MI50_DOWNSTREAM_REPOSITORY="https://github.com/other/project.git"
 expect_rejected "origin mismatch"
-MI50_DOWNSTREAM_REPOSITORY="https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git"
+MI50_DOWNSTREAM_REPOSITORY="https://github.com/HelaFaye/VexRock.git"
 
 printf 'untracked modification\n' > "$CHECKOUT/untracked.txt"
 expect_rejected "dirty checkout"
