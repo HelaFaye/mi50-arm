@@ -115,6 +115,8 @@ and ROCm/HIP platform base; the downstream hook may add user-space packages,
 desktop/game configuration, launchers, controller rules, and other
 distribution-owned files.
 
+The six `MI50_DOWNSTREAM_*` identity/customizer values are all-or-none. An optional, separate three-value payload group may be supplied when a downstream image needs to stage a prebuilt asset such as a locally built runtime. The payload is generic: the core validates its absolute path, safe filename and SHA-256, copies it byte-checked into `/tmp/overlay`, and records only its name and digest in the image manifest. The downstream customizer remains responsible for validating/extracting/ installing the asset. A payload cannot be supplied without a validated downstream identity/customizer.
+
 The six `MI50_DOWNSTREAM_*` values are all-or-none. When they are all unset,
 the output remains a core-only MI50 platform image. To include a downstream
 layer, provide:
