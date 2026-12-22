@@ -121,10 +121,7 @@ mi50_validate_downstream_layer() {
   if (( payload_present == ${#payload_fields[@]} )); then
     [[ "$MI50_DOWNSTREAM_PAYLOAD_PATH" == /* ]] \
       || { mi50_downstream_error "downstream payload path must be absolute"; return 1; }
-    [[ "$MI50_DOWNSTREAM_PAYLOAD_PATH" != *  printf '[mi50-downstream] validated %s @ %s (%s)\n' \
-    "$MI50_DOWNSTREAM_ID" "$MI50_DOWNSTREAM_COMMIT" "$MI50_DOWNSTREAM_HOOK_SHA256"
-}
-\\n'* && -f "$MI50_DOWNSTREAM_PAYLOAD_PATH" && ! -L "$MI50_DOWNSTREAM_PAYLOAD_PATH" ]] \
+    [[ -f "$MI50_DOWNSTREAM_PAYLOAD_PATH" && ! -L "$MI50_DOWNSTREAM_PAYLOAD_PATH" ]] \
       || { mi50_downstream_error "downstream payload must be a regular, non-symlink file"; return 1; }
     [[ "$MI50_DOWNSTREAM_PAYLOAD_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$ ]] \
       || { mi50_downstream_error "invalid downstream payload filename: $MI50_DOWNSTREAM_PAYLOAD_NAME"; return 1; }
@@ -141,6 +138,7 @@ mi50_validate_downstream_layer() {
     MI50_DOWNSTREAM_PAYLOAD_ABS=
   fi
 
+  
   MI50_DOWNSTREAM_ENABLED=1
   MI50_DOWNSTREAM_ROOT_RESOLVED=$root_real
   MI50_DOWNSTREAM_HOOK_ABS=$hook_real
