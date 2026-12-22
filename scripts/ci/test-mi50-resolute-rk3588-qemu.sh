@@ -25,7 +25,6 @@ WORK_ROOT="${RUNNER_TEMP:-/tmp}/mi50-resolute-rk3588-qemu"
 REPORT_DIR="${RUNNER_TEMP:-/tmp}/mi50-resolute-rk3588-qemu-report"
 RKQEMU_DIR="$WORK_ROOT/clanker-rkqemu"
 QEMU_BIN="$RKQEMU_DIR/build/qemu/qemu-system-aarch64"
-IMAGE="$WORK_ROOT/$IMAGE_NAME"
 mkdir -p "$WORK_ROOT" "$REPORT_DIR" /tmp/opencode
 
 copy_logs() {
@@ -168,6 +167,7 @@ jq -e --arg tag "$RELEASE_TAG" --arg commit "$IMAGE_COMMIT" '
 ' "$REPORT_DIR/release.json" >/dev/null
 MANIFEST_NAME="$(jq -er '[.assets[].name | select(endswith(".img.manifest.json"))] | if length == 1 then .[0] else error("expected exactly one .img.manifest.json asset") end' "$REPORT_DIR/release.json")"
 IMAGE_NAME="${MANIFEST_NAME%.manifest.json}"
+IMAGE="$WORK_ROOT/$IMAGE_NAME"
 PART0_NAME="$IMAGE_NAME.zst.part-000"
 PART1_NAME="$IMAGE_NAME.zst.part-001"
 RAW_SHA_NAME="$IMAGE_NAME.sha256"

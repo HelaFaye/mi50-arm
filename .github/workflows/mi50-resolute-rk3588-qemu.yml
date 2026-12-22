@@ -44,7 +44,7 @@ jobs:
           from pathlib import Path
           import re
           source = Path("scripts/ci/test-mi50-resolute-rk3588-qemu.sh").read_text()
-          blocks = re.findall(r"<<'PY'\\n(.*?)\\nPY(?:\\n|$)", source, re.S)
+          blocks = re.findall(r"<<'PY'\n(.*?)\nPY(?:\n|$)", source, re.S)
           if len(blocks) != 4:
               raise SystemExit(f"expected 4 embedded Python blocks, found {len(blocks)}")
           for index, block in enumerate(blocks, 1):
