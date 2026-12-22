@@ -82,17 +82,46 @@ for old, new in replacements:
 path.write_text(source)
 print("PASS: test-only RK3588 QEMU mapping for Orange Pi 5 Plus UART9 @0xFEBC0000/IRQ340")
 PY
+# The pinned PMU stub derives each power domain's repair status (0x8290)
+# from that domain's own power bit only. Linux 6.18 powers off the
+# regulator-backed npu and vcodec domains at probe, then reads their
+# sub-domains as still on; genpd rejects an on child under an off parent
+# (-EINVAL), the whole power controller probe fails, and every consumer,
+# including the root SD controller mmc@fe2c0000 (RK3588_PD_SDMMC), defers
+# forever, so rootwait never completes. Test-only modelling assumption, not
+# measured on RK3588 silicon: a gated parent gates its sub-domains (npu:
+# nputop/npu1/npu2; vcodec: venc0/venc1/rkvdec0/rkvdec1).
+python3 - "$RKQEMU_DIR/src/rk3588-stubs.c" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+old = "        return 0xffffffffu & ~(off0 | off1);\n"
+new = (
+    "        if (rk_pd_power[0] & 0x2) {\n"
+    "            off0 |= 0x1c;    /* npu gates nputop/npu1/npu2 */\n"
+    "        }\n"
+    "        if (rk_pd_power[0] & 0x4) {\n"
+    "            off0 |= 0x1e0;   /* vcodec gates venc0/venc1/rkvdec0/rkvdec1 */\n"
+    "        }\n"
+) + old
+if source.count(old) != 1:
+    raise SystemExit(f"RKQEMU PMU parent-gating patch anchor mismatch: {old!r}")
+path.write_text(source.replace(old, new, 1))
+print("PASS: test-only RK3588 PMU parent gating for npu and vcodec sub-domain repair status")
+PY
 git -C "$RKQEMU_DIR" diff --check
-git -C "$RKQEMU_DIR" diff -- src/rk3588.c > "$REPORT_DIR/rk3588-opi5plus-uart9-ci.patch"
-UART9_PATCH_SHA="$(sha256sum "$REPORT_DIR/rk3588-opi5plus-uart9-ci.patch" | awk '{print $1}')"
-printf 'RK3588 UART9 CI patch SHA-256: %s\n' "$UART9_PATCH_SHA" | tee -a "$REPORT_DIR/emulator-pins.txt"
+git -C "$RKQEMU_DIR" diff -- src/rk3588.c src/rk3588-stubs.c > "$REPORT_DIR/rk3588-ci-emulator.patch"
+EMULATOR_PATCH_SHA="$(sha256sum "$REPORT_DIR/rk3588-ci-emulator.patch" | awk '{print $1}')"
 
 make -C "$RKQEMU_DIR" qemu
 test -x "$QEMU_BIN"
 MACHINE_LIST="$("$QEMU_BIN" -M help)"
 grep --fixed-strings --quiet rk3588 <<<"$MACHINE_LIST"
 cp "$RKQEMU_DIR/scripts/run-opi5-raw.py" "$REPORT_DIR/run-mi50-image-upstream.py"
-printf 'RKQEMU commit: %s\nQEMU submodule commit: %s\n' "$RKQEMU_COMMIT" "$QEMU_COMMIT" | tee "$REPORT_DIR/emulator-pins.txt"
+printf 'RKQEMU commit: %s\nQEMU submodule commit: %s\nRK3588 CI emulator patch (UART9, PMU parent gating) SHA-256: %s\n' \
+    "$RKQEMU_COMMIT" "$QEMU_COMMIT" "$EMULATOR_PATCH_SHA" | tee "$REPORT_DIR/emulator-pins.txt"
 
 # The stock P20 CPU proof is hard-coded to the older 6.18.43 acceptance
 # image, and its zero-diagnostic-log rule is not valid for a newer kernel on

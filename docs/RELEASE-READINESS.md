@@ -237,3 +237,16 @@ Exact-head standard CI [#50766024983](https://github.com/HelaFaye/mi50-arm/actio
 The last completed exact-image run [#50524359016](https://github.com/HelaFaye/mi50-arm/actions/runs/50524359016) reached `Starting kernel` but timed out without a Linux userspace marker. It does not meet the physical cold-boot gate and does not establish a physical-board failure. The boot-handoff diagnosis is still open. MI50 device, PCIe/BAR, KFD, HIP and hardware inference qualification remain untested.
 
 Keep the published Resolute image as alpha / hardware untested. ROCm 6.3.3 remains the production baseline; TheRock remains an isolated experiment. Preserve raw image hashes, manifests, SBOM and notice artifacts for any new release candidate.
+
+
+## 2026-12-22 — RK3588 QEMU image-boot hang: root cause and test-only emulator fix
+
+**Root cause, observed in emulation.** The published image (raw SHA-256 `a5e82f47ff7698b56a2b32eac1474fa9e72e06c1aadbd4563214acd4a420f610`) was booted locally with the same pinned emulator (`fd08bc046c7ec1871d2928fef91aa062cef8f326`), with `snapshot=on` so the image was not written. U-Boot autoboot was interrupted and the image's own kernel, initramfs and DTB were booted with a verbose serial console. The image's `armbianEnv.txt` sets `verbosity=1`, `earlycon` off and a splash, so the CI serial log shows nothing between `Starting kernel` and `login:` even on a healthy boot.
+
+- **Without the new patch,** Linux 6.18.68 logged `npu failed to add subdomain nputop: -22`, and the `rockchip-pm-domain` probe failed as a whole. The root SD controller then reported `fe2c0000.mmc: deferred probe pending: … power-controller not ready`. Its DTB node uses `power-domains = <… 0x28>` (RK3588_PD_SDMMC). The initramfs printed `Gave up waiting for root file system device` and `ALERT! UUID=13ba8ed7-… does not exist`, then dropped to a shell. That is the silent CI timeout.
+- **Cause:** the pinned PMU stub reports each power domain's repair status (`0x8290`) from that domain's own power bit only. Linux powers off the regulator-backed npu and vcodec domains at probe, then reads their sub-domains as still on, and genpd rejects an on child under an off parent.
+- **With the patch,** the same image mounted `mmcblk1p1` at about 44 s guest time and printed `orangepi5-plus login:` at about 333 s with the verbose console. It went on to reach `multi-user.target` and `graphical.target`.
+
+**Change.** `scripts/ci/test-mi50-resolute-rk3588-qemu.sh` now also patches `src/rk3588-stubs.c`: a powered-off npu reports nputop/npu1/npu2 off, and a powered-off vcodec reports venc0/venc1/rkvdec0/rkvdec1 off. This is a **test-only emulator modelling assumption, not measured RK3588 silicon behaviour.** The combined emulator patch (UART9 plus PMU parent gating) is saved as `rk3588-ci-emulator.patch`, with its SHA-256 in `emulator-pins.txt`. The later `tee` previously overwrote that file and dropped the patch hash; it now writes the commits and the hash together. The same modelling change was applied to Carbide's RK3588 direct-kernel smoke.
+
+**Not established:** this is emulation only. It does not satisfy the 3/3 physical cold-boot gate, and it does not test MI50 PCIe/BAR, KFD, HIP or real PMU power sequencing. The image stays alpha / hardware untested. The exact-head published-image QEMU run on PR #23 is the gate for this change.
