@@ -7,6 +7,8 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"; }
 
 [ "$#" -eq 5 ] || fail "usage: $0 IMAGE REPORT_DIR SOURCE_ROOT ROCM_WORK_ROOT ARMBIAN_ROOT"
+# shellcheck source=scripts/mi50-kernel-source.sh
+source "$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")/mi50-kernel-source.sh"
 IMAGE=$(realpath -e -- "$1")
 REPORT_DIR=$(realpath -e -- "$2")
 SOURCE_ROOT=$(realpath -e -- "$3")
@@ -132,7 +134,7 @@ done
 # Retain the exact Linux kernel source licensing materials corresponding
 # to kernel_source_ref. Armbian's pinned framework defines the default tree as
 # cache/sources/linux-kernel-worktree/<major>__<family>__<arch>; match by commit
-# rather than assuming a directory name or trusting a version label.
+# history rather than assuming a directory name or trusting a version label.
 KERNEL_COMMIT=$(python3 - "$MANIFEST" <<'PY'
 import json, re, sys
 value = json.load(open(sys.argv[1], encoding="utf-8")).get("kernel_source_ref", "")
@@ -142,25 +144,10 @@ if not match:
 print(match.group(1))
 PY
 )
-KERNEL_SOURCE_BASE="$ARMBIAN_ROOT/cache/sources/linux-kernel-worktree"
-[ -d "$KERNEL_SOURCE_BASE" ] || fail "Armbian kernel source worktree root is missing: $KERNEL_SOURCE_BASE"
-KERNEL_SOURCE_DIR=""
-while IFS= read -r -d '' candidate; do
-  [ -f "$candidate/.git" ] || [ -d "$candidate/.git" ] || continue
-  actual=$(git -C "$candidate" rev-parse HEAD 2>/dev/null || true)
-  if [ "$actual" = "$KERNEL_COMMIT" ]; then
-    if [ -n "$KERNEL_SOURCE_DIR" ]; then
-      fail "multiple kernel source worktrees match commit $KERNEL_COMMIT"
-    fi
-    KERNEL_SOURCE_DIR=$candidate
-  fi
-done < <(find "$KERNEL_SOURCE_BASE" -mindepth 1 -maxdepth 1 -type d -print0)
-[ -n "$KERNEL_SOURCE_DIR" ] || fail "no Armbian kernel source worktree matches manifest commit $KERNEL_COMMIT"
-mkdir -p "$NOTICE_ROOT/kernel-source-licenses"
-[ -s "$KERNEL_SOURCE_DIR/COPYING" ] || fail "pinned Linux source tree has no COPYING file"
-cp -p "$KERNEL_SOURCE_DIR/COPYING" "$NOTICE_ROOT/kernel-source-licenses/COPYING"
-[ -d "$KERNEL_SOURCE_DIR/LICENSES" ] || fail "pinned Linux source tree has no LICENSES directory"
-cp -a "$KERNEL_SOURCE_DIR/LICENSES" "$NOTICE_ROOT/kernel-source-licenses/LICENSES"
+KERNEL_SOURCE_DIR=$(mi50_find_kernel_source "$ARMBIAN_ROOT/cache/sources/linux-kernel-worktree" "$KERNEL_COMMIT") \
+  || fail "no unique Armbian kernel source worktree contains manifest commit $KERNEL_COMMIT"
+mi50_copy_kernel_licenses "$KERNEL_SOURCE_DIR" "$KERNEL_COMMIT" "$NOTICE_ROOT/kernel-source-licenses" \
+  || fail "could not copy Linux license texts from $KERNEL_COMMIT"
 printf '%s\n' "Linux kernel source commit: $KERNEL_COMMIT" \
   > "$NOTICE_ROOT/kernel-source-licenses/SOURCE-COMMIT.txt"
 

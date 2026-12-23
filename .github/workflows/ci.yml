@@ -42,6 +42,8 @@ jobs:
         run: bash tests/test-mi50-downstream-layer.sh
       - name: ShellCheck downstream image-layer validator
         run: shellcheck -x scripts/mi50-downstream-layer.sh tests/test-mi50-downstream-layer.sh
+      - name: notice bundle kernel-source lookup (patched, root-owned Armbian worktree)
+        run: bash tests/test-mi50-kernel-source.sh
       - name: Armbian kernel patch-log verifier fixtures
         run: python3 tests/test-armbian-kernel-patch-log.py
       - name: ROCm prefix provenance and legacy compatibility fixtures
@@ -61,6 +63,8 @@ jobs:
           armbian/image/overlay/mi50-customize-image-resolute.sh
           armbian/image/overlay/usr/local/sbin/mi50-*
           scripts/create-mi50-resolute-notice-bundle.sh
+          scripts/mi50-kernel-source.sh
+          tests/test-mi50-kernel-source.sh
           tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh
       - name: kernel patch applies to supported kernels
         env:
