@@ -17,6 +17,7 @@ CUSTOMIZER_SOURCE = REPO / "armbian/image/overlay/mi50-customize-image-resolute.
 EXTENSION = REPO / "armbian/extensions/mi50-amdgpu.sh"
 KERNEL_PATCH = REPO / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 KERNEL_FAMILY_CONFIG_SOURCE = REPO / "armbian/config/sources/families/rockchip-rk3588.conf"
+DOWNSTREAM_HELPER = REPO / "scripts/mi50-downstream-layer.sh"
 HDMI_FIX_PATCH = REPO / "patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
 
 
@@ -78,10 +79,14 @@ def make_target_prefix(prefix: Path):
     for soname in (
         "libamdhip64.so.6.3.42134-a9a80e7",
         "libhsa-runtime64.so.1.14.0",
+        "librocblas.so.4.3",
+        "libhipblas.so.2.3",
     ):
         (lib / soname).write_bytes(b"synthetic shared library placeholder\n")
     (lib / "libamdhip64.so").symlink_to("libamdhip64.so.6.3.42134-a9a80e7")
     (lib / "libhsa-runtime64.so").symlink_to("libhsa-runtime64.so.1.14.0")
+    (lib / "librocblas.so").symlink_to("librocblas.so.4.3")
+    (lib / "libhipblas.so").symlink_to("libhipblas.so.2.3")
 
     # Confirm the two known Windows-only dangling aliases are pruned, not used
     # as justification for ignoring arbitrary dangling runtime symlinks.
@@ -91,7 +96,7 @@ def make_target_prefix(prefix: Path):
 
 
 def main():
-    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, HDMI_FIX_PATCH):
+    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, DOWNSTREAM_HELPER, HDMI_FIX_PATCH):
         if not required.is_file():
             raise SystemExit(f"Required fixture source missing: {required}")
     prepare_text = PREPARE.read_text()
@@ -113,7 +118,7 @@ def main():
         volume.mkdir(parents=True)
         init_git(original, dirty=True)
         init_git(clean)
-        # The pinned Armbian ref ships the CAN patch that Linux 6.18.67 already
+        # The pinned Armbian ref ships the CAN patch that Linux 6.18.68 already
         # contains; preparation shadows it with an empty user patch.
         can_name = "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
         can_core = clean / "patch/kernel/archive/rockchip64-6.18" / can_name
@@ -150,6 +155,7 @@ def main():
             (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
             (HDMI_FIX_PATCH, "patches/" + HDMI_FIX_PATCH.name),
             (KERNEL_FAMILY_CONFIG_SOURCE, "armbian/config/sources/families/rockchip-rk3588.conf"),
+            (DOWNSTREAM_HELPER, "scripts/mi50-downstream-layer.sh"),
         )
         for source, relative in source_files:
             destination = mi50_source / relative
@@ -160,6 +166,25 @@ def main():
         if not (mi50_source / ".git").is_file():
             raise AssertionError("fixture must use a separate-git-dir worktree with a .git file")
 
+        downstream_source = tmp / "vexrock-source"
+        init_git(downstream_source)
+        run([
+            "git", "-C", str(downstream_source), "remote", "add", "origin",
+            "https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git",
+        ])
+        downstream_hook = downstream_source / "scripts/vexrock-customize-image.sh"
+        downstream_hook.parent.mkdir(parents=True, exist_ok=True)
+        downstream_hook.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            '[[ "$1" == "resolute" ]]\n'
+            '[[ "$3" == "orangepi5-plus" ]]\n'
+        )
+        run(["git", "-C", str(downstream_source), "add", "scripts/vexrock-customize-image.sh"])
+        run(["git", "-C", str(downstream_source), "commit", "-qm", "fixture VexRock hook"])
+        downstream_commit = run(["git", "-C", str(downstream_source), "rev-parse", "HEAD"]).strip()
+        downstream_hash = hashlib.sha256(downstream_hook.read_bytes()).hexdigest()
+
         env = os.environ.copy()
         env.update({
             "MI50_REPO": str(mi50_source),
@@ -168,12 +193,48 @@ def main():
             "MI50_ROCM_WORK_ROOT": str(root),
         })
 
-        # Run twice: the first pass prepares the files, the second checks that
-        # an existing staging tree and marked hook are handled idempotently.
+        # Seed the exact previous Linux 6.18.67 family override. Preparation
+        # may migrate this known generated file, but must reject arbitrary edits.
+        legacy_family_config = clean / "userpatches/config/sources/families/rockchip-rk3588.conf"
+        legacy_family_config.parent.mkdir(parents=True)
+        legacy_family_config.write_text(
+            "# Armbian resolves this override from BOARDFAMILY before loading the\n"
+            "# core rockchip-rk3588 family file. That file includes rockchip64_common.inc\n"
+            "# and changes LINUXFAMILY to rockchip64 for the current branch, but Armbian\n"
+            "# has already constructed the family-config paths by then. Keep this file\n"
+            "# named rockchip-rk3588.conf so it is sourced after the core family config.\n"
+            "#\n"
+            "# Pin the current branch to the verified Linux 6.18.67 stable revision.\n"
+            "if [[ \"${BRANCH:-}\" == \"current\" ]]; then\n"
+            "    declare -g KERNELBRANCH=\"commit:18432203ad73e7a43af5a25973d8c8f0746a8121\"\n"
+            "fi\n"
+        )
+        legacy_sha = hashlib.sha256(legacy_family_config.read_bytes()).hexdigest()
+        if legacy_sha != "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9":
+            raise AssertionError(f"legacy family fixture SHA changed unexpectedly: {legacy_sha}")
+
+        # Run twice: first migrates the known old pin; second checks idempotency.
         # The unrelated cwd verifies that source discovery uses MI50_REPO.
         first = run(["bash", str(PREPARE)], env=env, cwd=tmp)
         second = run(["bash", str(PREPARE)], env=env, cwd=tmp)
         output = first + "\n" + second
+        if "Migrating the exact previous Linux 6.18.67 family override" not in first:
+            raise AssertionError("the exact previous kernel family override was not migrated")
+
+        # Unknown local edits are never overwritten by the migration path.
+        family_after_migration = legacy_family_config.read_bytes()
+        legacy_family_config.write_bytes(family_after_migration + b"# local edit must be preserved\n")
+        unknown_before = legacy_family_config.read_bytes()
+        unknown = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                                 capture_output=True, text=True)
+        if unknown.returncode == 0 or "differs from both the current pin and the recognized previous pin" not in unknown.stderr:
+            raise AssertionError("preparation accepted an unknown local family-config modification")
+        if legacy_family_config.read_bytes() != unknown_before:
+            raise AssertionError("preparation modified an unknown local family-config modification")
+
+        # Restore the migrated fixture after verifying the rejection path. The
+        # remaining staging assertions must run against the known-good pinned file.
+        legacy_family_config.write_bytes(family_after_migration)
 
         payload = clean / "userpatches/overlay/mi50-rocm-arm64.tar.gz"
         config = clean / "userpatches/config-mi50-resolute.conf"
@@ -196,11 +257,11 @@ def main():
             raise AssertionError("GTT coherency patch changed while staging")
         if family_config.read_bytes() != KERNEL_FAMILY_CONFIG_SOURCE.read_bytes():
             raise AssertionError("pinned rockchip-rk3588 family override changed while staging")
-        if 'declare -g KERNELBRANCH="commit:18432203ad73e7a43af5a25973d8c8f0746a8121"' not in family_config.read_text():
-            raise AssertionError("family override does not pin Linux 6.18.67")
+        if 'declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' not in family_config.read_text():
+            raise AssertionError("family override does not pin Linux 6.18.68")
         can_override = clean / "userpatches/kernel/archive/rockchip64-6.18" / can_name
         if not can_override.is_file() or can_override.stat().st_size != 0:
-            raise AssertionError("empty CAN override for the patch Linux 6.18.67 already contains is missing")
+            raise AssertionError("empty CAN override for the patch Linux 6.18.68 already contains is missing")
         overrides = [p.name for p in can_override.parent.iterdir()
                      if "can" in p.name.lower() and p.stat().st_size == 0]
         if overrides != [can_name]:
@@ -281,6 +342,7 @@ def main():
                 "opt/rocm/bin/amdclang", "opt/rocm/bin/amdclang++",
                 "opt/rocm/llvm/bin/clang", "opt/rocm/llvm/bin/clang++",
                 "opt/rocm/lib/libamdhip64.so", "opt/rocm/lib/libhsa-runtime64.so",
+                "opt/rocm/lib/librocblas.so", "opt/rocm/lib/libhipblas.so",
             }
             if required - names:
                 raise AssertionError(f"payload missing entries: {sorted(required - names)}")
@@ -294,6 +356,49 @@ def main():
 
         if (stage / "opt/rocm/hip/bin/hipcc.bat").exists() or (stage / "opt/rocm/hip/bin/hipcc.bat").is_symlink():
             raise AssertionError("Windows-only alias remains in staged image tree")
+
+        # VexRock is an optional downstream user-space layer. It is supplied
+        # from its own clean, immutable checkout and must run after the MI50
+        # core customizer without replacing the shared kernel/ROCm setup.
+        downstream_env = env.copy()
+        downstream_env.update({
+            "MI50_DOWNSTREAM_ID": "vexrock",
+            "MI50_DOWNSTREAM_ROOT": str(downstream_source),
+            "MI50_DOWNSTREAM_REPOSITORY": "https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git",
+            "MI50_DOWNSTREAM_COMMIT": downstream_commit,
+            "MI50_DOWNSTREAM_HOOK_PATH": "scripts/vexrock-customize-image.sh",
+            "MI50_DOWNSTREAM_HOOK_SHA256": downstream_hash,
+        })
+        third = run(["bash", str(PREPARE)], env=downstream_env, cwd=tmp)
+        fourth = run(["bash", str(PREPARE)], env=downstream_env, cwd=tmp)
+        downstream_staged = clean / "userpatches/overlay/mi50-downstream-vexrock-customize-image.sh"
+        if downstream_staged.read_bytes() != downstream_hook.read_bytes():
+            raise AssertionError("staged VexRock customizer differs from its pinned source")
+        if hashlib.sha256(downstream_staged.read_bytes()).hexdigest() != downstream_hash:
+            raise AssertionError("staged VexRock customizer does not match its declared SHA-256")
+        hook_text = hook.read_text()
+        core_end = hook_text.index("# END mi50-arm Resolute core image integration")
+        downstream_begin = hook_text.index("# BEGIN mi50-arm downstream image integration")
+        downstream_end = hook_text.index("# END mi50-arm downstream image integration")
+        if not (core_end < downstream_begin < downstream_end):
+            raise AssertionError("downstream hook must run after the MI50 core customizer")
+        if hook_text.count("# BEGIN mi50-arm downstream image integration") != 1:
+            raise AssertionError("downstream hook block is missing or duplicated")
+        if "vexrock @ " + downstream_commit not in hook_text:
+            raise AssertionError("downstream hook block does not record its pinned source identity")
+        stale = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                               capture_output=True, text=True)
+        stale_diagnostics = (
+            "A downstream customizer remains staged without a pinned downstream source",
+            "previous downstream image layer remains",
+        )
+        if stale.returncode == 0 or not any(
+            message in stale.stderr for message in stale_diagnostics
+        ):
+            raise AssertionError(
+                "core-only preparation did not reject a stale downstream layer: "
+                f"exit={stale.returncode}, stderr={stale.stderr!r}"
+            )
 
         status_after = run(["git", "-C", str(original), "status", "--porcelain"])
         if status_after != original_status_before:

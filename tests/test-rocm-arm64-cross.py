@@ -198,6 +198,27 @@ checks = {
         and 'prepare_hip_glibc_compat_overlay "$hip_glibc_include_overlay"' in SCRIPT
         and '-I$hip_glibc_include_overlay' in SCRIPT
     ),
+    "Fortran wrapper prioritizes Noble libraries for links and the smoke test uses that driver path": (
+        "compile_only=0" in SCRIPT
+        and 'for arg in "\\$@"; do' in SCRIPT
+        and 'case "\\$arg" in' in SCRIPT
+        and "-c|-S|-E) compile_only=1 ;;" in SCRIPT
+        and 'if [ "\\$compile_only" -eq 1 ]; then' in SCRIPT
+        and '-L"$SYSROOT/usr/lib/aarch64-linux-gnu"' in SCRIPT
+        and '-L"$SYSROOT/lib/aarch64-linux-gnu"' in SCRIPT
+        and '"$fortran_wrap" --sysroot="$SYSROOT" -fPIC -O3 -shared' in SCRIPT
+        and "-fuse-ld=lld" in SCRIPT
+        and 'local sysroot_lib="$SYSROOT/usr/lib/aarch64-linux-gnu"' in SCRIPT
+        and "Shared library: [libc.so.6]" in SCRIPT
+        and 'local lld="$HOST_LLVM/bin/lld"' not in SCRIPT
+    ),
+    "hipBLAS config uses an isolated cache and explicitly selects the Fortran wrapper": (
+        'hipblas_build="$BLD/hipBLAS-noble-fortran"' in SCRIPT
+        and 'cmake -S "$SRC/hipBLAS" -B "$hipblas_build" -G Ninja' in SCRIPT
+        and '-DCMAKE_Fortran_COMPILER="$fortran_wrap"' in SCRIPT
+        and 'cmake --build "$hipblas_build" --parallel "$JOBS"' in SCRIPT
+        and 'cmake --install "$hipblas_build"' in SCRIPT
+    ),
     "HIP smoke uses host HIPCC with target runtime paths and AArch64 compiler flags": (
         '"$HOST_ROCM/bin/hipcc" --offload-arch=gfx906' in SCRIPT
         and '"$TARGET_ROCM/bin/hipcc"' not in SCRIPT

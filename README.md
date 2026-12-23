@@ -108,7 +108,7 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/run-mi50-resolute-image-local.sh` | Local-first Resolute Orange Pi 5 Plus core-image builder with resource preflight, rootfs audit, hashes and alpha manifest |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
 | `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
-| `patches/rk3588-1302-mi50-…` | Build fix for Armbian's rk3588-1301 HDMI series on the pinned Linux 6.18.67 (attaches `hdmi->connector`); staged by the Resolute image preparation |
+| `patches/rk3588-1302-mi50-…` | Build fix for Armbian's rk3588-1301 HDMI series on the pinned Linux 6.18.68 (attaches `hdmi->connector`); staged by the Resolute image preparation |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
 | `scripts/tune-rk3588-pcie.sh` | Conservative, dry-run-first host tuning; discovers the highest-capacity online CPU and only targets amdgpu-labelled IRQs; leaves MRRS/MPS and zram unchanged |
 | `tests/test-tune-rk3588-pcie.sh` | Simulates RK3588 CPU capacities, IRQ labels and KSM sysfs; verifies dry-run non-mutation and fixture write protection |
@@ -125,6 +125,21 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `docs/ROCM.md` | Building ROCm on aarch64 and troubleshooting it |
 | `docs/PROXMOX.md` | Proxmox: official arm64 vs community port, patched kernel, LXC GPU sharing |
 
+
+## Downstream distributions
+
+The shared platform image can accept an optional, separately pinned downstream
+distribution customizer. This is the intended integration point for VexRock:
+the MI50 core remains the sole owner of kernel, AMDGPU/KFD, PCIe coherency,
+firmware and ROCm/HIP; VexRock adds its gaming desktop and user-space runtime
+layer. The hook is validated against a clean downstream Git commit and
+SHA-256, runs after the core image customizer, and is recorded in the image
+manifest. See [the downstream image-layer contract](docs/MI50-IMAGE-CI.md#optional-downstream-distribution-layer).
+
+No downstream hook is included by default. With no `MI50_DOWNSTREAM_*`
+variables, this repository continues to build the core-only platform image.
+The downstream distribution must provide and review its own customizer; this
+contract does not itself install FEX, Wine/Proton, VKD3D-Proton, or a game.
 
 ## Build the Resolute Orange Pi 5 Plus base image
 

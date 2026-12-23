@@ -11,8 +11,8 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/run-mi50-resolute-image-local.sh [all|rocm|image|patch] [--check-only] [--publish|--no-publish]
 
-  all          Rebuild the ARM64 ROCm/HIP prefix, then build and audit the image (default).
-  rocm         Build only the ARM64 ROCm/HIP prefix.
+  all          Rebuild the ARM64 ROCm/HIP, rocBLAS and hipBLAS prefix, then build and audit the image (default).
+  rocm         Build only the ARM64 ROCm/HIP, rocBLAS and hipBLAS prefix.
   image        Reuse a validated cached prefix and build/audit only the image.
   patch        Apply and validate the Armbian kernel patch stack only; no compile/image.
   --check-only Run resource and prerequisite checks without building anything.
@@ -29,6 +29,12 @@ Environment:
   MI50_ARMBIAN_TMP_DISK_SIZE Sparse ext4 .tmp size when disk-backed (default: 48G).
   MI50_ARMBIAN_TMPFS_SIZE  RAM tmpfs size only when backing=tmpfs (default: 4G).
   MI50_CONTAINERD_ROOT    Verified external containerd image/snapshot storage root.
+  MI50_DOWNSTREAM_ID         Short downstream layer ID (unset for core-only image).
+  MI50_DOWNSTREAM_ROOT       Clean Git checkout root for the downstream distribution.
+  MI50_DOWNSTREAM_REPOSITORY Exact HTTPS origin URL for that checkout.
+  MI50_DOWNSTREAM_COMMIT     Full 40-character downstream source commit.
+  MI50_DOWNSTREAM_HOOK_PATH  Tracked relative path to its Bash image customizer.
+  MI50_DOWNSTREAM_HOOK_SHA256 SHA-256 of the tracked customizer script.
 USAGE
 }
 
@@ -61,6 +67,7 @@ fi
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$REPO_ROOT"
 source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
+source "$REPO_ROOT/scripts/mi50-downstream-layer.sh"
 [ -f .git ] || [ -d .git ] || fail 'Run this script from a normal Git checkout.'
 GIT_SHA=$(git rev-parse HEAD)
 GIT_BRANCH=$(git branch --show-current)
@@ -72,6 +79,11 @@ fi
 if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
   fail 'The checkout is dirty. Commit or stash all changes before building so the image manifest identifies its exact source.'
 fi
+
+case "$MODE" in
+  all|image) mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.' ;;
+  *) MI50_DOWNSTREAM_ENABLED=0; export MI50_DOWNSTREAM_ENABLED ;;
+esac
 
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-$HOME/mi50-builder}
 mkdir -p "$BUILDER_ROOT"
@@ -187,7 +199,7 @@ if [ "$MODE" = patch ]; then
 fi
 
 if [ "$MODE" = all ] || [ "$MODE" = rocm ]; then
-  log 'Building the ARM64 ROCm/HIP core prefix.'
+  log 'Building the ARM64 ROCm/HIP prefix, rocBLAS, hipBLAS and gfx906 Tensile kernels.'
   bash "$REPO_ROOT/scripts/ci-build-mi50-resolute-image.sh" rocm
 fi
 
@@ -207,11 +219,37 @@ bash "$REPO_ROOT/scripts/ci-build-mi50-resolute-image.sh" image
 MANIFEST=$(find "$REPORT_DIR" -maxdepth 1 -type f -name '*.manifest.json' -print -quit)
 [ -n "$MANIFEST" ] || fail 'The image build did not stage a readiness manifest.'
 [ -s "$REPORT_DIR/README-download.txt" ] || fail 'The image build did not stage download instructions.'
+[ -s "$REPORT_DIR/README-notices.txt" ] || fail 'The image SBOM/notice bundle is missing its scope README.'
+[ -s "$REPORT_DIR/mi50-image-sbom.spdx.json" ] || fail 'The artifact-derived SPDX SBOM is missing.'
+NOTICE_ASSETS=("$REPORT_DIR"/mi50-resolute-notices-*.tar.gz)
+if [ "${#NOTICE_ASSETS[@]}" -ne 1 ] || [ ! -s "${NOTICE_ASSETS[0]}" ]; then
+  fail 'Exactly one non-empty image-bound notice archive is required.'
+fi
+(
+  cd "$REPORT_DIR"
+  sha256sum --check mi50-image-sbom.spdx.json.sha256
+  sha256sum --check "$(basename "${NOTICE_ASSETS[0]}").sha256"
+) || fail 'The image SBOM/notice bundle checksum failed.'
 
 readiness=$(python3 - "$MANIFEST" <<'PY'
-import json, sys
+import json, re, sys
 from pathlib import Path
 data = json.loads(Path(sys.argv[1]).read_text())
+if data.get('kernel_source_ref') != 'commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60':
+    raise SystemExit('Image manifest does not record the pinned Linux 6.18.68 source.')
+if data.get('rocm_source_tag') != '6.3.3':
+    raise SystemExit('Image manifest does not record ROCm 6.3.3.')
+source_commits = data.get('rocm_source_commits', {})
+required_source_pins = {
+    'ROCM_CMAKE_COMMIT', 'LLVM_PROJECT_COMMIT', 'ROCR_RUNTIME_COMMIT',
+    'ROCMINFO_COMMIT', 'HIP_COMMIT', 'CLR_COMMIT', 'ROCBLAS_COMMIT',
+    'TENSILE_COMMIT', 'HIPBLAS_COMMON_COMMIT', 'HIPBLAS_COMMIT', 'MSGPACK_COMMIT',
+}
+if set(source_commits) != required_source_pins or any(
+    not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}', value)
+    for value in source_commits.values()
+):
+    raise SystemExit('Image manifest is missing valid immutable ROCm/BLAS source commits.')
 readiness = data.get('readiness', {})
 gates = readiness.get('gates', {})
 expected = {
@@ -240,12 +278,26 @@ if gates['mi50_hip_workload'].get('required_inference_soak_minutes') != 30:
 if gates['mi50_hip_workload'].get('gpu_parity_passed') is not False:
     raise SystemExit('Alpha manifest must not claim GPU parity before hardware testing.')
 components = gates['included_source_component_compile'].get('components', [])
-if set(components) != {'arm64_rocm_hip_core_prefix', 'mi50_amdgpu_kernel_module'}:
-    raise SystemExit(f'Unexpected component set in this core-only image: {components}')
+expected_components = {
+    'arm64_rocm_hip_core_prefix', 'arm64_rocblas', 'arm64_hipblas',
+    'gfx906_tensile_kernels', 'mi50_amdgpu_kernel_module',
+}
+if set(components) != expected_components:
+    raise SystemExit(f'Unexpected component set in the MI50 platform image: {components}')
+component_validation = data.get('component_compile_validation', {})
+required_component_results = {
+    'arm64_rocm_hip_core', 'arm64_rocblas', 'arm64_hipblas',
+    'aarch64_fortran_link_smoke', 'gfx906_tensile_kernels', 'amdgpu_kernel_module',
+}
+if not required_component_results.issubset(component_validation) or any(
+    component_validation[name] != 'passed' for name in required_component_results
+):
+    raise SystemExit('One or more required ROCm/AMDGPU component build validations are missing or failed.')
 integrity_checks = set(gates['image_integrity'].get('checks', []))
 required_checks = {
     'fresh_image_identity', 'gpt_partition_table', 'ext4_root_partition',
     'resolute_release_identity', 'aarch64_rocm_elf',
+    'aarch64_rocblas_hipblas_elf', 'gfx906_tensile_kernel_present',
     'target_rootfs_elf_dependency_closure', 'contained_rocm_symlinks',
     'mi50_systemd_udev_integration', 'amdgpu_kernel_module_present',
     'zstd_integrity', 'sha256_and_split_reassembly',

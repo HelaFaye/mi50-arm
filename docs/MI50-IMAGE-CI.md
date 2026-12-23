@@ -1,3 +1,18 @@
+## QEMU image-boot workflow selection
+
+The RK3588 QEMU image-boot workflow was changed on PR #23 head `fcf9d6cf0748045ed4cc20c892e9e817cb31af58` (PR harness run [#51037675866](https://github.com/HelaFaye/mi50-arm/actions/runs/51037675866) passed) and has two distinct paths. Pull requests that
+touch the harness run only shell/Python lint and static release-selection
+contract tests; they do not boot an arbitrary previously published image.
+An actual QEMU boot is manual-only and requires the operator to supply both
+the immutable MI50 alpha release tag and the exact 40-character source commit.
+The harness checks that the tag's 12-character commit prefix matches the
+supplied SHA, resolves that tag through the GitHub Releases API, and verifies
+the release target and image manifest before downloading and booting its
+assets. A serial login marker is emulation evidence only; it is not physical
+Orange Pi 5 Plus/MI50 qualification or a display-path pass.
+
+---
+
 # MI50 Resolute image CI
 
 Ordinary GitHub Actions CI runs on pushes and pull requests. The expensive
@@ -106,6 +121,73 @@ disk-backed default.
 The workspace is unmounted and the Armbian source patch is reversed after the
 compile, including on normal failure cleanup.
 
+## Optional downstream distribution layer
+
+The core image builder accepts one optional, pinned downstream customization
+hook. This is the supported boundary for a distribution such as VexRock:
+`mi50-arm` continues to own the kernel, AMDGPU/KFD, PCIe coherency, firmware,
+and ROCm/HIP platform base; the downstream hook may add user-space packages,
+desktop/game configuration, launchers, controller rules, and other
+distribution-owned files.
+
+The six `MI50_DOWNSTREAM_*` values are all-or-none. When they are all unset,
+the output remains a core-only MI50 platform image. To include a downstream
+layer, provide:
+
+| Variable | Required value |
+| --- | --- |
+| `MI50_DOWNSTREAM_ID` | Short lowercase ID, such as `vexrock` |
+| `MI50_DOWNSTREAM_ROOT` | Root of the downstream Git checkout |
+| `MI50_DOWNSTREAM_REPOSITORY` | Exact HTTPS GitHub URL expected as its `origin` |
+| `MI50_DOWNSTREAM_COMMIT` | Full 40-character commit SHA at `HEAD` |
+| `MI50_DOWNSTREAM_HOOK_PATH` | Tracked relative path to a Bash image customizer |
+| `MI50_DOWNSTREAM_HOOK_SHA256` | SHA-256 of that hook file |
+
+The validator refuses a partial configuration, a dirty or nested checkout, a
+wrong origin URL, a commit mismatch, an untracked or symlinked hook, a path
+that escapes the checkout, a checksum mismatch, or invalid Bash syntax. The
+core stages a byte-checked copy into Armbian's `/tmp/overlay` and invokes it
+**after** the MI50 core customizer with Armbian's four arguments:
+`RELEASE LINUXFAMILY BOARD BUILD_DESKTOP`. The script executes during
+Armbian's rootfs customization phase; it is not installed as a runtime hook
+unless the downstream script explicitly installs runtime files.
+
+A core-only rerun refuses to reuse an Armbian worktree that still contains a
+downstream customization block or staged downstream hook. A different
+downstream source cannot silently replace an existing block. Start with a
+fresh isolated Armbian worktree or explicitly review and remove stale staged
+downstream files before changing the pin.
+
+Example preflight after the downstream repository has a committed hook:
+
+```bash
+VEXROCK=/path/to/VexRock
+MI50_DOWNSTREAM_ID=vexrock \
+MI50_DOWNSTREAM_ROOT="$VEXROCK" \
+MI50_DOWNSTREAM_REPOSITORY=https://github.com/HelaFaye/VexRock.git \
+MI50_DOWNSTREAM_COMMIT="$(git -C "$VEXROCK" rev-parse HEAD)" \
+MI50_DOWNSTREAM_HOOK_PATH=scripts/vexrock-customize-image.sh \
+MI50_DOWNSTREAM_HOOK_SHA256="$(sha256sum "$VEXROCK/scripts/vexrock-customize-image.sh" | awk '{print $1}')" \
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  ./scripts/run-mi50-resolute-image-local.sh image --check-only
+```
+
+After preflight passes, rerun the same command without `--check-only` to
+assemble the image. The resulting JSON manifest records the downstream ID,
+repository, exact commit, hook path, and hook SHA-256. The hardware readiness
+score remains unchanged: adding a downstream script does not earn Orange Pi
+boot, MI50 PCIe/KFD, HIP, Vulkan, or game-compatibility qualification.
+
+The six-field downstream hook-identity contract is implemented and tested in
+`scripts/mi50-downstream-layer.sh` and `tests/test-mi50-downstream-layer.sh`.
+VexRock's tracked gaming customizer and production wrapper are implemented on
+its integration branch. The optional verified-payload staging API needed to
+transport its FEX install archive is under draft mi50-arm PR #24. The current
+VexRock core pin does not contain that API; its build wrapper therefore fails
+closed before image preparation rather than silently omitting FEX. After PR
+#24 is accepted and merged, VexRock must advance its immutable core pin in a
+separate tested change. Do not use a no-op hook as evidence of integration.
+
 ## Patch-only kernel validation
 
 The `patch` mode reuses the same pinned Armbian checkout, Docker `.tmp`
@@ -119,7 +201,7 @@ isolated cached kernel worktree; the runner explicitly clears both optional
 remote-push settings.
 
 The runner requires the log to prove that the intended RK3588 family override
-and pinned Linux 6.18.67 source were selected, the empty CAN override was
+and pinned Linux 6.18.68 source were selected, the empty CAN override was
 skipped, the remaining CAN patch families were retained, and Armbian reached
 its `PATCH_ONLY` stop before compilation. A standard-library Python verifier
 strips ANSI sequences and rejects individual patch failures, the failed-patch
@@ -147,8 +229,8 @@ file or tracked Armbian worktree modifications, preserves other
 userpatches overrides, and reverses the temporary Armbian `.tmp` source
 patch plus tmpfs mount during cleanup.
 
-The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.67 at
-`commit:18432203ad73e7a43af5a25973d8c8f0746a8121`. The override is installed as
+The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.68 at
+`commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60`. The override is installed as
 `userpatches/config/sources/families/rockchip-rk3588.conf`: Armbian resolves
 the family file from the initial board value `BOARDFAMILY=rockchip-rk3588`
 before the core family configuration changes `LINUXFAMILY` to
@@ -158,11 +240,16 @@ show the correct userpatches family file being sourced and the exact
 `KERNELBRANCH` commit value. The final image manifest records the kernel
 source ref and the family override SHA-256.
 
-The `all` mode builds the ARM64 ROCm/HIP core prefix, then assembles and audits
-the Armbian image. It uses the same underlying build and verification scripts
-as GitHub Actions. The build may take several hours; the LLVM stage is the
-longest part. Build parallelism defaults to four jobs and can be changed with
-`MI50_BUILD_JOBS` and `MI50_LLVM_JOBS`.
+The `all` mode builds the ARM64 ROCm/HIP core prefix, including rocBLAS,
+hipBLAS and gfx906 Tensile kernels, then assembles and audits the Armbian
+image. The six primary ROCm repositories are checked out at immutable commit
+SHAs resolved from the ROCm 6.3.3 release tag; the BLAS dependencies are also
+commit-pinned. The prefix input fingerprint covers the source-pin script, and
+the final image manifest records every ROCm/BLAS source commit. It uses the
+same underlying build and verification scripts as GitHub Actions. The build
+may take several hours; the LLVM stage is the longest part. Build parallelism
+defaults to four jobs and can be changed with `MI50_BUILD_JOBS` and
+`MI50_LLVM_JOBS`.
 
 After the image passes its audits, the script validates the alpha readiness
 manifest and retains its release assets under the selected builder root. By
@@ -176,15 +263,27 @@ MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
   ./scripts/run-mi50-resolute-image-local.sh all --publish
 ```
 
+Before publication, the builder mounts the finished image read-only,
+checks its raw SHA-256 against the manifest, generates an SPDX 2.3 inventory
+from the installed dpkg database and immutable ROCm/Armbian/Linux/project
+source commits, and retains the exact pinned-source and installed license,
+copyright, package and firmware notice files. The report includes the SBOM,
+notice archive, checksums and `README-notices.txt`; the local publisher refuses
+to publish if any of these assets or checksums are missing.
+
 The `--publish` option checks that the build commit is visible in the target
-GitHub repository, then uploads the split image, checksums, manifest, download
-instructions, and Armbian build log as a GitHub prerelease. It does not promote
-the artifact beyond alpha: beta and release-candidate promotion require the
-hardware evidence specified in [RELEASE-READINESS.md](RELEASE-READINESS.md).
+GitHub repository, then uploads the split image, checksums, manifest, SBOM,
+notice archive, download instructions, and Armbian build log as a GitHub
+prerelease. SPDX license fields remain `NOASSERTION` where the package/source
+metadata does not support a reliable expression; the accompanying notice
+archive preserves the underlying texts for review. This is not legal clearance
+or a legal opinion. The artifact does not promote beyond ALPHA: beta and release-candidate
+promotion require the hardware evidence specified in
+[RELEASE-READINESS.md](RELEASE-READINESS.md).
 
 Other modes are available:
 
-- `rocm` builds only the ARM64 ROCm/HIP prefix.
+- `rocm` builds the ARM64 ROCm/HIP prefix, rocBLAS, hipBLAS and gfx906 Tensile kernels.
 - `image` reuses a previously built prefix only when its provenance manifest
   matches the current build inputs, then assembles and audits the image.
 - `--no-publish` explicitly keeps the result local.
@@ -307,8 +406,8 @@ described above. It is not a prerequisite for local builds. Open
 **Actions → MI50 Resolute image rebuild → Run workflow** only after that runner
 is online.
 
-- `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 core prefix, then
-  builds the Armbian image.
+- `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 runtime and BLAS
+  prefix, then builds the Armbian image.
 - `rebuild_rocm = false` reuses the existing
   `$MI50_BUILDER_ROOT/ArmbianOPi5P/build/cache/mi50-arm64-cross/target-rocm`
   prefix and rebuilds only the Armbian kernel/rootfs/image.
@@ -343,10 +442,10 @@ do not silently rebuild during promotion.
 
 The first successful downloadable Resolute build is expected to be
 **ALPHA (70/100)**. Its manifest, release title, and download notes must state
-the tier, score, and hardware limitations. The core-only image includes the
-ARM64 ROCm/HIP core and MI50 kernel integration, but not PyTorch, rocBLAS,
-hipBLAS, or bitsandbytes. Separate compile jobs for those projects do not
-mean that those packages are installed in this image.
+the tier, score, and hardware limitations. The MI50 platform image includes the ARM64 ROCm/HIP runtime, rocBLAS,
+hipBLAS, gfx906 Tensile kernels and MI50 kernel integration. It does not
+include PyTorch or bitsandbytes. The image audit checks that the BLAS
+libraries and gfx906 Tensile kernels are present in the packaged payload.
 
 
 The raw image remains on the selected local or self-hosted builder filesystem under:
@@ -382,9 +481,9 @@ MI50 systemd and udev integration, and presence of the built `amdgpu.ko`
 module.
 
 It also requires a build log for the exact kernel package installed in the
-image (its version, for example `6.18.67-S1843-…-R448a`, hashes the source,
+image (its version, for example `6.18.68-S1843-…-R448a`, hashes the source,
 config and patch set). That log must show:
-- the pinned Linux 6.18.67 source;
+- the pinned Linux 6.18.68 source;
 - the MI50 GTT patch;
 - the skipped CAN override;
 - the rk3588-1301 HDMI build fix;

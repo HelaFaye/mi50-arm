@@ -17,10 +17,20 @@ case "$MODE" in rocm|image|patch) ;; *) fail "Usage: $0 rocm|image|patch" ;; esa
 
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
+source "$REPO_ROOT/scripts/mi50-downstream-layer.sh"
+if [ "$MODE" = image ]; then
+  mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.'
+else
+  MI50_DOWNSTREAM_ENABLED=0
+  export MI50_DOWNSTREAM_ENABLED
+fi
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
-KERNEL_SOURCE_REF=commit:18432203ad73e7a43af5a25973d8c8f0746a8121
+KERNEL_SOURCE_REF=commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60
+# SHA-256 of the exact Linux 6.18.67 family override previously installed by
+# this builder. Only this known generated file may be migrated automatically.
+LEGACY_FAMILY_CONFIG_SHA256=648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9
 KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf
 BUILD_JOBS=${MI50_BUILD_JOBS:-4}
 LLVM_JOBS=${MI50_LLVM_JOBS:-4}
@@ -283,17 +293,28 @@ if [ "$MODE" = patch ]; then
   mkdir -p "$(dirname "$FAMILY_CONFIG")"
   FAMILY_CONFIG_TMP="$FAMILY_CONFIG.tmp.$$"
   install -m 0644 "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG_TMP"
-  if [ -e "$FAMILY_CONFIG" ]; then
-    if ! cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+  if [ -e "$FAMILY_CONFIG" ] || [ -L "$FAMILY_CONFIG" ]; then
+    if [ -L "$FAMILY_CONFIG" ] || [ ! -f "$FAMILY_CONFIG" ]; then
       rm -f "$FAMILY_CONFIG_TMP"
-      fail "Existing $FAMILY_CONFIG differs from the pinned MI50 family config; refusing to overwrite."
+      fail "Existing $FAMILY_CONFIG is not a regular file; refusing to replace it."
     fi
-    rm -f "$FAMILY_CONFIG_TMP"
+    if cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"; then
+      rm -f "$FAMILY_CONFIG_TMP"
+    else
+      EXISTING_FAMILY_CONFIG_SHA=$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')
+      if [ "$EXISTING_FAMILY_CONFIG_SHA" = "$LEGACY_FAMILY_CONFIG_SHA256" ]; then
+        log "Migrating the exact previous Linux 6.18.67 family override to the pinned Linux 6.18.68 override."
+        mv -f -- "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
+      else
+        rm -f "$FAMILY_CONFIG_TMP"
+        fail "Existing $FAMILY_CONFIG differs from both the current pin and the recognized previous pin; refusing to overwrite."
+      fi
+    fi
   else
     mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
   fi
   grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_CONFIG" \
-    || fail "RK3588 family config does not pin Linux 6.18.67: $FAMILY_CONFIG"
+    || fail "RK3588 family config does not pin Linux 6.18.68: $FAMILY_CONFIG"
 
   USERPATCH_CAN_DIR="$CLEAN/userpatches/kernel/archive/rockchip64-6.18"
   CORE_CAN_DIR="$CLEAN/patch/kernel/archive/rockchip64-6.18"
@@ -469,8 +490,8 @@ grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG_TEXT" \
 # build's log under the package version, and checks the kernel evidence in the
 # log that built the exact package installed in this image.
 KERNEL_PKG_VERSION=$(grep -o 'linux-image-current-rockchip64 = [^ ]*' "$BUILD_LOG_TEXT" | tail -n 1 | awk '{print $3}')
-[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.67-[A-Za-z0-9-]+$ ]] \
-  || fail "Could not identify the Linux 6.18.67 kernel package installed in the image from $BUILD_LOG"
+[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.68-[A-Za-z0-9-]+$ ]] \
+  || fail "Could not identify the Linux 6.18.68 kernel package installed in the image from $BUILD_LOG"
 KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
 if grep -Fq 'Building kernel' "$BUILD_LOG_TEXT"; then
@@ -492,7 +513,7 @@ grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL
   || fail 'Kernel build log does not show the MI50 GTT patch'
 if ! grep -Fq 'Skipping empty patch file' "$KERNEL_LOG_TEXT" \
   || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$KERNEL_LOG_TEXT"; then
-  fail 'Kernel build log does not show the empty CAN override (already in Linux 6.18.67) being skipped'
+  fail 'Kernel build log does not show the empty CAN override (already in Linux 6.18.68) being skipped'
 fi
 grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG_TEXT" \
   || fail 'Kernel build log does not show the rk3588-1301 HDMI build fix being applied'
@@ -530,12 +551,13 @@ printf '%s  %s\n' "$IMAGE_SHA" "$(basename "$IMAGE")" > "$IMAGE_SHA_FILE"
 printf '%s  %s\n' "$COMPRESSED_SHA" "$(basename "$COMPRESSED")" > "$COMPRESSED_SHA_FILE"
 
 MANIFEST="$IMAGE.manifest.json"
-export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA PREFIX_INPUTS_SHA_VERIFIED_VERSION PREFIX_INPUTS_SHA_VERIFIED
+export IMAGE COMPRESSED IMAGE_SHA COMPRESSED_SHA PAYLOAD_SHA PATCH_SHA ARMBIAN_TMP_PATCH_SHA BUILD_LOG KERNEL_LOG KERNEL_PKG_VERSION ARMBIAN_REF ROCM_VER REPO_ROOT CLEAN KERNEL_SOURCE_REF KERNEL_FAMILY_CONFIG_REL KERNEL_FAMILY_CONFIG_SHA PREFIX_MI50_REPO_SHA PREFIX_INPUTS_SHA_VERIFIED_VERSION PREFIX_INPUTS_SHA_VERIFIED MI50_DOWNSTREAM_ENABLED MI50_DOWNSTREAM_ID MI50_DOWNSTREAM_REPOSITORY MI50_DOWNSTREAM_COMMIT MI50_DOWNSTREAM_HOOK_PATH MI50_DOWNSTREAM_HOOK_SHA256
 python3 - "$MANIFEST" <<'PY'
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -545,6 +567,23 @@ def git_value(path: str, *args: str) -> str:
 
 image = Path(os.environ["IMAGE"])
 compressed = Path(os.environ["COMPRESSED"])
+source_script = Path(os.environ["REPO_ROOT"]) / "scripts/build-rocm-arm64-cross.sh"
+source_text = source_script.read_text(encoding="utf-8")
+source_commits = {}
+for name in ["ROCM_CMAKE_COMMIT","LLVM_PROJECT_COMMIT","ROCR_RUNTIME_COMMIT","ROCMINFO_COMMIT","HIP_COMMIT","CLR_COMMIT","ROCBLAS_COMMIT","TENSILE_COMMIT","HIPBLAS_COMMON_COMMIT","HIPBLAS_COMMIT","MSGPACK_COMMIT"]:
+    match = re.search(rf"(?m)^{name}=([0-9a-f]{{40}})$", source_text)
+    if match is None:
+        raise SystemExit(f"Missing or invalid immutable ROCm source pin: {name}")
+    source_commits[name] = match.group(1)
+downstream_layer = None
+if os.environ.get("MI50_DOWNSTREAM_ENABLED") == "1":
+    downstream_layer = {
+        "id": os.environ["MI50_DOWNSTREAM_ID"],
+        "repository": os.environ["MI50_DOWNSTREAM_REPOSITORY"],
+        "commit": os.environ["MI50_DOWNSTREAM_COMMIT"],
+        "customizer_path": os.environ["MI50_DOWNSTREAM_HOOK_PATH"],
+        "customizer_sha256": os.environ["MI50_DOWNSTREAM_HOOK_SHA256"],
+    }
 manifest = {
     "schema": 1,
     "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -562,6 +601,8 @@ manifest = {
     "kernel_family_config": os.environ["KERNEL_FAMILY_CONFIG_REL"],
     "kernel_family_config_sha256": os.environ["KERNEL_FAMILY_CONFIG_SHA"],
     "rocm_source_tag": os.environ["ROCM_VER"],
+    "rocm_source_commits": source_commits,
+    "downstream_layer": downstream_layer,
     # Alpha is awarded only after the two included source-build gates and the
     # full image-integrity audit pass. Hardware gates remain independently
     # recorded and earn no points until evidence is attached to this image SHA.
@@ -576,6 +617,9 @@ manifest = {
                 "status": "passed",
                 "components": [
                     "arm64_rocm_hip_core_prefix",
+                    "arm64_rocblas",
+                    "arm64_hipblas",
+                    "gfx906_tensile_kernels",
                     "mi50_amdgpu_kernel_module",
                 ],
             },
@@ -588,6 +632,8 @@ manifest = {
                     "ext4_root_partition",
                     "resolute_release_identity",
                     "aarch64_rocm_elf",
+                    "aarch64_rocblas_hipblas_elf",
+                    "gfx906_tensile_kernel_present",
                     "target_rootfs_elf_dependency_closure",
                     "contained_rocm_symlinks",
                     "mi50_systemd_udev_integration",
@@ -622,6 +668,10 @@ manifest = {
     },
     "component_compile_validation": {
         "arm64_rocm_hip_core": "passed",
+        "arm64_rocblas": "passed",
+        "arm64_hipblas": "passed",
+        "aarch64_fortran_link_smoke": "passed",
+        "gfx906_tensile_kernels": "passed",
         "amdgpu_kernel_module": "passed",
     },
     "image_integrity_validation": "passed",
@@ -694,7 +744,7 @@ KERNEL SOURCE REF: $KERNEL_SOURCE_REF
 ROCm PREFIX SOURCE COMMIT: $PREFIX_MI50_REPO_SHA
 
 The included source-build gates passed (40/40 points): the ARM64 ROCm/HIP
-core prefix and MI50 AMDGPU kernel module. All required image-integrity
+runtime, rocBLAS, hipBLAS, gfx906 Tensile kernels and MI50 AMDGPU kernel module. All required image-integrity
 checks passed (30/30 points). This qualifies the artifact as ALPHA (70/100).
 
 BETA requires 3/3 successful cold boots of this exact image SHA-256.
@@ -719,9 +769,10 @@ The Zstandard image is split into 1800 MiB parts so every release asset stays
 below GitHub's 2 GiB per-file limit. The full-image checksum is recorded in
 the sidecar and build manifest.
 
-This is a core-only ROCm/HIP image. It does not include PyTorch, rocBLAS,
-hipBLAS, or bitsandbytes. First-boot MI50/PCIe/coherency validation is still
-required; a successful build does not establish hardware functionality.
+This is a core MI50 platform image. It includes the ARM64 ROCm/HIP runtime,
+rocBLAS, hipBLAS and gfx906 Tensile kernels. It does not include PyTorch or
+bitsandbytes. First-boot MI50/PCIe/coherency validation is still required; a
+successful build does not establish hardware functionality.
 DOWNLOAD
 
 cp -f "$MANIFEST" "$IMAGE_SHA_FILE" "$COMPRESSED_SHA_FILE" "$REPORT_DIR/"
@@ -729,6 +780,10 @@ cp -f "$BUILD_LOG" "$REPORT_DIR/armbian-build.log.ans"
 if [ "$KERNEL_LOG" != "$BUILD_LOG" ]; then
   cp -f "$KERNEL_LOG" "$REPORT_DIR/armbian-kernel-build.log.ans"
 fi
+
+log 'Generating the image-bound SPDX SBOM and third-party notice bundle.'
+bash "$REPO_ROOT/scripts/create-mi50-resolute-notice-bundle.sh" \
+  "$IMAGE" "$REPORT_DIR" "$REPO_ROOT" "$WORK_ROOT" "$CLEAN"
 
 log 'Build and audit complete.'
 printf 'Raw image:        %s\n' "$IMAGE"
