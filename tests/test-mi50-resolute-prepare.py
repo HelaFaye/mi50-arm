@@ -170,7 +170,7 @@ def main():
         init_git(downstream_source)
         run([
             "git", "-C", str(downstream_source), "remote", "add", "origin",
-            "https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git",
+            "https://github.com/HelaFaye/VexRock.git",
         ])
         downstream_hook = downstream_source / "scripts/vexrock-customize-image.sh"
         downstream_hook.parent.mkdir(parents=True, exist_ok=True)
@@ -184,6 +184,9 @@ def main():
         run(["git", "-C", str(downstream_source), "commit", "-qm", "fixture VexRock hook"])
         downstream_commit = run(["git", "-C", str(downstream_source), "rev-parse", "HEAD"]).strip()
         downstream_hash = hashlib.sha256(downstream_hook.read_bytes()).hexdigest()
+        downstream_payload = tmp / "vexrock-fex-runtime.tar.gz"
+        downstream_payload.write_bytes(b"synthetic immutable downstream runtime archive\n")
+        downstream_payload_hash = hashlib.sha256(downstream_payload.read_bytes()).hexdigest()
 
         env = os.environ.copy()
         env.update({
@@ -364,10 +367,13 @@ def main():
         downstream_env.update({
             "MI50_DOWNSTREAM_ID": "vexrock",
             "MI50_DOWNSTREAM_ROOT": str(downstream_source),
-            "MI50_DOWNSTREAM_REPOSITORY": "https://github.com/HelaFaye/OrangePi5P-Gaming-Armbian.git",
+            "MI50_DOWNSTREAM_REPOSITORY": "https://github.com/HelaFaye/VexRock.git",
             "MI50_DOWNSTREAM_COMMIT": downstream_commit,
             "MI50_DOWNSTREAM_HOOK_PATH": "scripts/vexrock-customize-image.sh",
             "MI50_DOWNSTREAM_HOOK_SHA256": downstream_hash,
+            "MI50_DOWNSTREAM_PAYLOAD_PATH": str(downstream_payload),
+            "MI50_DOWNSTREAM_PAYLOAD_NAME": "vexrock-fex-runtime.tar.gz",
+            "MI50_DOWNSTREAM_PAYLOAD_SHA256": downstream_payload_hash,
         })
         third = run(["bash", str(PREPARE)], env=downstream_env, cwd=tmp)
         fourth = run(["bash", str(PREPARE)], env=downstream_env, cwd=tmp)
@@ -376,6 +382,11 @@ def main():
             raise AssertionError("staged VexRock customizer differs from its pinned source")
         if hashlib.sha256(downstream_staged.read_bytes()).hexdigest() != downstream_hash:
             raise AssertionError("staged VexRock customizer does not match its declared SHA-256")
+        staged_payload = clean / "userpatches/overlay/mi50-downstream-payload-vexrock-fex-runtime.tar.gz"
+        if staged_payload.read_bytes() != downstream_payload.read_bytes():
+            raise AssertionError("staged downstream payload differs from its verified source")
+        if hashlib.sha256(staged_payload.read_bytes()).hexdigest() != downstream_payload_hash:
+            raise AssertionError("staged downstream payload does not match its declared SHA-256")
         hook_text = hook.read_text()
         core_end = hook_text.index("# END mi50-arm Resolute core image integration")
         downstream_begin = hook_text.index("# BEGIN mi50-arm downstream image integration")
@@ -391,6 +402,7 @@ def main():
         stale_diagnostics = (
             "A downstream customizer remains staged without a pinned downstream source",
             "previous downstream image layer remains",
+            "A downstream payload remains staged without a pinned downstream source",
         )
         if stale.returncode == 0 or not any(
             message in stale.stderr for message in stale_diagnostics
@@ -412,7 +424,7 @@ def main():
         print("PASS: separate-git-dir MI50 worktree resolves outside its checkout cwd")
         print("PASS: only known dangling Windows .bat aliases pruned")
         print("PASS: archive paths and symlinks contained under /opt/rocm")
-        print("PASS: profile, pinned RK3588 family config, extension, kernel patch, and customizer staged")
+        print("PASS: profile, pinned RK3588 family config, extension, kernel patch, customizer, and checksummed downstream payload staged")
         print("PASS: original Armbian checkout preserved")
         print(f"Payload fixture size: {payload.stat().st_size} bytes")
         print("Preparation output tail:")

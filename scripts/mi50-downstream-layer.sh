@@ -16,19 +16,41 @@ mi50_validate_downstream_layer() {
     MI50_DOWNSTREAM_HOOK_PATH
     MI50_DOWNSTREAM_HOOK_SHA256
   )
-  local present=0 field value root_real top_real commit remote hook_real digest
+  local payload_fields=(
+    MI50_DOWNSTREAM_PAYLOAD_PATH
+    MI50_DOWNSTREAM_PAYLOAD_NAME
+    MI50_DOWNSTREAM_PAYLOAD_SHA256
+  )
+  local present=0 payload_present=0 field value root_real top_real commit remote hook_real digest
+  local payload_real payload_digest
   for field in "${fields[@]}"; do
     value="${!field-}"
     if [[ -n "$value" ]]; then
       present=$((present + 1))
     fi
   done
+  for field in "${payload_fields[@]}"; do
+    value="${!field-}"
+    if [[ -n "$value" ]]; then
+      payload_present=$((payload_present + 1))
+    fi
+  done
+
+  if (( payload_present != 0 && payload_present != ${#payload_fields[@]} )); then
+    mi50_downstream_error "downstream payload configuration is partial; set all three MI50_DOWNSTREAM_PAYLOAD_* values or none"
+    return 1
+  fi
 
   if (( present == 0 )); then
+    if (( payload_present != 0 )); then
+      mi50_downstream_error "a downstream payload requires a validated downstream image layer"
+      return 1
+    fi
     MI50_DOWNSTREAM_ENABLED=0
     MI50_DOWNSTREAM_ROOT_RESOLVED=
     MI50_DOWNSTREAM_HOOK_ABS=
-    export MI50_DOWNSTREAM_ENABLED MI50_DOWNSTREAM_ROOT_RESOLVED MI50_DOWNSTREAM_HOOK_ABS
+    MI50_DOWNSTREAM_PAYLOAD_ABS=
+    export MI50_DOWNSTREAM_ENABLED MI50_DOWNSTREAM_ROOT_RESOLVED MI50_DOWNSTREAM_HOOK_ABS MI50_DOWNSTREAM_PAYLOAD_ABS
     return 0
   fi
   if (( present != ${#fields[@]} )); then
@@ -97,10 +119,31 @@ mi50_validate_downstream_layer() {
   bash -n "$hook_real" \
     || { mi50_downstream_error "downstream hook has invalid Bash syntax"; return 1; }
 
+  if (( payload_present == ${#payload_fields[@]} )); then
+    [[ "$MI50_DOWNSTREAM_PAYLOAD_PATH" == /* ]] \
+      || { mi50_downstream_error "downstream payload path must be absolute"; return 1; }
+    [[ -f "$MI50_DOWNSTREAM_PAYLOAD_PATH" && ! -L "$MI50_DOWNSTREAM_PAYLOAD_PATH" ]] \
+      || { mi50_downstream_error "downstream payload must be a regular, non-symlink file"; return 1; }
+    [[ "$MI50_DOWNSTREAM_PAYLOAD_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$ ]] \
+      || { mi50_downstream_error "invalid downstream payload filename: $MI50_DOWNSTREAM_PAYLOAD_NAME"; return 1; }
+    [[ "$MI50_DOWNSTREAM_PAYLOAD_SHA256" =~ ^[0-9a-f]{64}$ ]] \
+      || { mi50_downstream_error "downstream payload SHA-256 must be 64 lowercase hex characters"; return 1; }
+    payload_real=$(realpath -e -- "$MI50_DOWNSTREAM_PAYLOAD_PATH" 2>/dev/null) \
+      || { mi50_downstream_error "cannot resolve downstream payload: $MI50_DOWNSTREAM_PAYLOAD_PATH"; return 1; }
+    payload_digest=$(sha256sum -- "$payload_real" | awk '{print $1}') \
+      || { mi50_downstream_error "cannot hash downstream payload"; return 1; }
+    [[ "$payload_digest" == "$MI50_DOWNSTREAM_PAYLOAD_SHA256" ]] \
+      || { mi50_downstream_error "downstream payload SHA-256 $payload_digest does not match declared hash"; return 1; }
+    MI50_DOWNSTREAM_PAYLOAD_ABS=$payload_real
+  else
+    MI50_DOWNSTREAM_PAYLOAD_ABS=
+  fi
+
+  
   MI50_DOWNSTREAM_ENABLED=1
   MI50_DOWNSTREAM_ROOT_RESOLVED=$root_real
   MI50_DOWNSTREAM_HOOK_ABS=$hook_real
-  export MI50_DOWNSTREAM_ENABLED MI50_DOWNSTREAM_ROOT_RESOLVED MI50_DOWNSTREAM_HOOK_ABS
+  export MI50_DOWNSTREAM_ENABLED MI50_DOWNSTREAM_ROOT_RESOLVED MI50_DOWNSTREAM_HOOK_ABS MI50_DOWNSTREAM_PAYLOAD_ABS
   printf '[mi50-downstream] validated %s @ %s (%s)\n' \
     "$MI50_DOWNSTREAM_ID" "$MI50_DOWNSTREAM_COMMIT" "$MI50_DOWNSTREAM_HOOK_SHA256"
 }

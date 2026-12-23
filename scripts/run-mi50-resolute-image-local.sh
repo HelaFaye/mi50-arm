@@ -35,6 +35,9 @@ Environment:
   MI50_DOWNSTREAM_COMMIT     Full 40-character downstream source commit.
   MI50_DOWNSTREAM_HOOK_PATH  Tracked relative path to its Bash image customizer.
   MI50_DOWNSTREAM_HOOK_SHA256 SHA-256 of the tracked customizer script.
+  MI50_DOWNSTREAM_PAYLOAD_PATH Absolute path to an optional prebuilt downstream asset.
+  MI50_DOWNSTREAM_PAYLOAD_NAME Safe basename used for the staged asset.
+  MI50_DOWNSTREAM_PAYLOAD_SHA256 SHA-256 of the exact downstream asset.
 USAGE
 }
 

@@ -130,9 +130,10 @@ and ROCm/HIP platform base; the downstream hook may add user-space packages,
 desktop/game configuration, launchers, controller rules, and other
 distribution-owned files.
 
-The six `MI50_DOWNSTREAM_*` values are all-or-none. When they are all unset,
-the output remains a core-only MI50 platform image. To include a downstream
-layer, provide:
+The six downstream identity/customizer variables are all-or-none. An optional, separate three-value payload group may be supplied when a downstream image needs to stage a prebuilt asset such as a locally built runtime. The payload is generic: the core validates its absolute path, safe filename and SHA-256, copies it byte-checked into `/tmp/overlay`, and records only its name and digest in the image manifest. The downstream customizer remains responsible for validating and installing/extracting the asset. A payload cannot be supplied without a validated downstream identity/customizer.
+
+When the six identity/customizer variables are all unset, the output remains
+a core-only MI50 platform image. To include a downstream layer, provide:
 
 | Variable | Required value |
 | --- | --- |
@@ -142,6 +143,14 @@ layer, provide:
 | `MI50_DOWNSTREAM_COMMIT` | Full 40-character commit SHA at `HEAD` |
 | `MI50_DOWNSTREAM_HOOK_PATH` | Tracked relative path to a Bash image customizer |
 | `MI50_DOWNSTREAM_HOOK_SHA256` | SHA-256 of that hook file |
+
+The optional prebuilt payload group may also be provided:
+
+| Variable | Required value |
+| --- | --- |
+| `MI50_DOWNSTREAM_PAYLOAD_PATH` | Absolute path to a regular, non-symlink artifact file |
+| `MI50_DOWNSTREAM_PAYLOAD_NAME` | Safe basename used for the overlay entry |
+| `MI50_DOWNSTREAM_PAYLOAD_SHA256` | SHA-256 of the exact artifact bytes |
 
 The validator refuses a partial configuration, a dirty or nested checkout, a
 wrong origin URL, a commit mismatch, an untracked or symlinked hook, a path

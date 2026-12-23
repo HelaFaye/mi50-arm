@@ -677,6 +677,11 @@ for token in (
     "MI50_DOWNSTREAM_COMMIT",
     "MI50_DOWNSTREAM_HOOK_PATH",
     "MI50_DOWNSTREAM_HOOK_SHA256",
+    "MI50_DOWNSTREAM_PAYLOAD_PATH",
+    "MI50_DOWNSTREAM_PAYLOAD_NAME",
+    "MI50_DOWNSTREAM_PAYLOAD_SHA256",
+    "payload_present",
+    "regular, non-symlink file",
     "status --porcelain --untracked-files=all",
     "remote get-url origin",
     "ls-files --error-unmatch",
@@ -692,6 +697,9 @@ if '"downstream_layer": downstream_layer' not in builder:
     raise SystemExit("The image provenance manifest must record the optional downstream layer.")
 for token in (
     "MI50_DOWNSTREAM_HOOK_ABS",
+    "MI50_DOWNSTREAM_PAYLOAD_ABS",
+    "mi50-downstream-payload-",
+    "MI50_DOWNSTREAM_PAYLOAD_SHA256",
     "mi50-downstream-",
     "DOWNSTREAM_BEGIN_MARKER",
     "cmp -s",

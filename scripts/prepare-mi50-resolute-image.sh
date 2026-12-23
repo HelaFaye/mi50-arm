@@ -356,9 +356,34 @@ HOOK
     fi
     rm -f -- "$DOWNSTREAM_CUSTOMIZER_TMP" "$DOWNSTREAM_BLOCK_TMP" "$DOWNSTREAM_EXISTING_TMP"
     log "Staged downstream layer $MI50_DOWNSTREAM_ID at $MI50_DOWNSTREAM_COMMIT."
+
+    if [ -n "${MI50_DOWNSTREAM_PAYLOAD_NAME:-}" ]; then
+        DOWNSTREAM_PAYLOAD_NAME="mi50-downstream-payload-$MI50_DOWNSTREAM_PAYLOAD_NAME"
+        DOWNSTREAM_PAYLOAD="$OVERLAY/$DOWNSTREAM_PAYLOAD_NAME"
+        if [ -e "$DOWNSTREAM_PAYLOAD" ] || [ -L "$DOWNSTREAM_PAYLOAD" ]; then
+            if [ ! -f "$DOWNSTREAM_PAYLOAD" ] || [ -L "$DOWNSTREAM_PAYLOAD" ]; then
+                fail "Existing downstream payload destination is not a regular file: $DOWNSTREAM_PAYLOAD"
+            fi
+        fi
+        stale_payload=$(find "$OVERLAY" -mindepth 1 -maxdepth 1 -name 'mi50-downstream-payload-*' ! -name "$DOWNSTREAM_PAYLOAD_NAME" -print -quit)
+        [ -z "$stale_payload" ] || fail "A different downstream payload is already staged: $stale_payload"
+        DOWNSTREAM_PAYLOAD_TMP="$DOWNSTREAM_PAYLOAD.tmp.${BASHPID}"
+        cp -- "$MI50_DOWNSTREAM_PAYLOAD_ABS" "$DOWNSTREAM_PAYLOAD_TMP"
+        chmod 0644 "$DOWNSTREAM_PAYLOAD_TMP"
+        staged_payload_sha=$(sha256sum "$DOWNSTREAM_PAYLOAD_TMP" | awk '{print $1}')
+        [ "$staged_payload_sha" = "$MI50_DOWNSTREAM_PAYLOAD_SHA256" ] || fail 'Staged downstream payload hash changed during copy.'
+        mv -f -- "$DOWNSTREAM_PAYLOAD_TMP" "$DOWNSTREAM_PAYLOAD"
+        rm -f -- "$DOWNSTREAM_PAYLOAD_TMP"
+        log "Staged downstream payload $MI50_DOWNSTREAM_PAYLOAD_NAME ($MI50_DOWNSTREAM_PAYLOAD_SHA256)."
+    else
+        stale_payload=$(find "$OVERLAY" -mindepth 1 -maxdepth 1 -name 'mi50-downstream-payload-*' -print -quit)
+        [ -z "$stale_payload" ] || fail "A downstream payload remains staged without a pinned payload source: $stale_payload"
+    fi
 else
     stale_customizer=$(find "$OVERLAY" -maxdepth 1 -type f -name 'mi50-downstream-*-customize-image.sh' -print -quit)
     [ -z "$stale_customizer" ] || fail "A downstream customizer remains staged without a pinned downstream source: $stale_customizer"
+    stale_payload=$(find "$OVERLAY" -mindepth 1 -maxdepth 1 -name 'mi50-downstream-payload-*' -print -quit)
+    [ -z "$stale_payload" ] || fail "A downstream payload remains staged without a pinned downstream source: $stale_payload"
     begin_count=$(grep -Fc "$DOWNSTREAM_BEGIN_MARKER" "$CUSTOMIZE" || true)
     end_count=$(grep -Fc "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE" || true)
     if [ "$begin_count" -ne 0 ] || [ "$end_count" -ne 0 ]; then
@@ -378,6 +403,12 @@ if [ "$MI50_DOWNSTREAM_ENABLED" -eq 1 ]; then
     [ "$(sha256sum "$OVERLAY/mi50-downstream-${MI50_DOWNSTREAM_ID}-customize-image.sh" | awk '{print $1}')" = "$MI50_DOWNSTREAM_HOOK_SHA256" ]
     grep -Fq "$DOWNSTREAM_BEGIN_MARKER" "$CUSTOMIZE"
     grep -Fq "$DOWNSTREAM_END_MARKER" "$CUSTOMIZE"
+    if [ -n "${MI50_DOWNSTREAM_PAYLOAD_NAME:-}" ]; then
+        test -f "$OVERLAY/mi50-downstream-payload-$MI50_DOWNSTREAM_PAYLOAD_NAME"
+        test ! -L "$OVERLAY/mi50-downstream-payload-$MI50_DOWNSTREAM_PAYLOAD_NAME"
+        test -s "$OVERLAY/mi50-downstream-payload-$MI50_DOWNSTREAM_PAYLOAD_NAME"
+        [ "$(sha256sum "$OVERLAY/mi50-downstream-payload-$MI50_DOWNSTREAM_PAYLOAD_NAME" | awk '{print $1}')" = "$MI50_DOWNSTREAM_PAYLOAD_SHA256" ]
+    fi
 fi
 test -s "$PAYLOAD"
 test -s "$USERPATCHES/extensions/mi50-amdgpu.sh"
