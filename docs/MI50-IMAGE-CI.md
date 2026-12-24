@@ -279,6 +279,14 @@ order, as `lib/tools/common/patching_utils.py` invokes it):
   `custom_kernel_config` and `extension_prepare_config` hooks the MI50
   extension uses are unchanged.
 
+A ROCm prefix built while the framework pin was `db15c9e` stays reusable.
+`build-rocm-arm64-cross.sh` builds against its own Ubuntu Noble sysroot and
+reads nothing from the Armbian framework, so the manifest's `ARMBIAN_REF` is
+a provenance label. `scripts/mi50-prefix-provenance.py` accepts that exact
+previous ref (`PRIOR_ARMBIAN_REFS`) only when the prefix's full input digest
+still matches, and the image manifest records it as
+`rocm_prefix_armbian_ref`, next to `armbian_build_ref_requested`.
+
 ROCm stays on 6.3.3, the last release whose support matrix lists MI50/gfx906
 (see `docs/ROCM.md`). Only a full image build and the Orange Pi 5 Plus boot
 check verify the result.

@@ -11,6 +11,15 @@ BUILD_SCRIPT = "scripts/build-rocm-arm64-cross.sh"
 PATCH_REFERENCE = re.compile(r"patches/[A-Za-z0-9_.-]+\.patch")
 LEGACY_MI50_REPO_SHA = "bb2bcf53f050b7adf52b3c5dbab5717b949ca95b"
 LEGACY_LABEL_SUFFIX = "/Carbide/platform/mi50-arm"
+# Armbian framework refs that earlier pins recorded in prefix manifests. The
+# ROCm cross-build (build-rocm-arm64-cross.sh) uses its own Ubuntu Noble
+# sysroot and reads nothing from the Armbian framework; the ref is a provenance
+# label. A prefix labelled with one of these exact refs stays reusable after a
+# framework pin update when its full input digest still matches; the verifier
+# reports the recorded ref so the image manifest keeps it.
+PRIOR_ARMBIAN_REFS = frozenset({
+    "db15c9ea657a9723dfb62d0c862d17a33987d12a",  # framework before mi50-arm PR #26
+})
 HEX_40 = re.compile(r"^[0-9a-f]{40}$")
 HEX_64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -89,7 +98,7 @@ def verify_manifest(content: str, source_root: Path, *,
         raise ValueError(f"prefix manifest is missing required fields: {', '.join(missing)}")
     if values["ROCM_VER"] != expected_rocm_version:
         raise ValueError(f"ROCm version mismatch: expected {expected_rocm_version}, found {values['ROCM_VER']}")
-    if values["ARMBIAN_REF"] != expected_armbian_ref:
+    if values["ARMBIAN_REF"] != expected_armbian_ref and values["ARMBIAN_REF"] not in PRIOR_ARMBIAN_REFS:
         raise ValueError(f"Armbian ref mismatch: expected {expected_armbian_ref}, found {values['ARMBIAN_REF']}")
     source_sha, digest = values["MI50_REPO_SHA"], values["PREFIX_INPUTS_SHA"]
     if not HEX_40.fullmatch(source_sha):
@@ -112,7 +121,8 @@ def verify_manifest(content: str, source_root: Path, *,
 
     if actual != digest:
         raise ValueError(f"prefix input digest mismatch for {verified_version}: manifest={digest}, current={actual}")
-    return {"version": verified_version, "source_sha": source_sha, "digest": actual}
+    return {"version": verified_version, "source_sha": source_sha, "digest": actual,
+            "armbian_ref": values["ARMBIAN_REF"]}
 
 
 def main() -> int:
@@ -141,7 +151,7 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    print(f"{result['version']}|{result['source_sha']}|{result['digest']}")
+    print(f"{result['version']}|{result['source_sha']}|{result['digest']}|{result['armbian_ref']}")
     return 0
 
 
