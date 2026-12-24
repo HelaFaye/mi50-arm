@@ -158,6 +158,7 @@ def main():
             (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
             (KERNEL_FAMILY_CONFIG_SOURCE, "armbian/config/sources/families/rockchip-rk3588.conf"),
             (DOWNSTREAM_HELPER, "scripts/mi50-downstream-layer.sh"),
+            (REPO / "scripts/mi50-retired-kernel-patches.sh", "scripts/mi50-retired-kernel-patches.sh"),
         )
         for source, relative in source_files:
             destination = mi50_source / relative

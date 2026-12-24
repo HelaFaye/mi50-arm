@@ -16,6 +16,8 @@ fi
 MI50_REPO="$(git -C "$MI50_REPO" rev-parse --show-toplevel)"
 MI50_REPO="$(cd "$MI50_REPO" && pwd -P)"
 source "$MI50_REPO/scripts/mi50-downstream-layer.sh"
+# shellcheck source=scripts/mi50-retired-kernel-patches.sh
+source "$MI50_REPO/scripts/mi50-retired-kernel-patches.sh"
 mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.'
 
 VOLUME="${MI50_VOLUME:-/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7}"
@@ -200,38 +202,10 @@ install -m 0644 \
     "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 
-# Retired kernel-patch workarounds. Armbian 3342199 removed both the
-# rk3588-1301 HDMI 2.0 scrambling series (which needed the rk3588-1302 MI50
-# build fix on 6.18.68) and the CAN "make echo skb freeing safe" patch (already
-# in Linux 6.18.68 and later, previously shadowed by an empty user patch). On
-# Linux 6.18.70 the 1302 fix would reference a connector field that no longer
-# exists. Refuse an Armbian ref that still ships either patch, and remove only
-# the exact files an earlier preparation staged; anything else is a local edit.
 KERNEL_USERPATCH_DIR="$USERPATCHES/kernel/archive/rockchip64-6.18"
-for retired_core in \
-    rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch \
-    general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch; do
-    if [ -e "$CLEAN/patch/kernel/archive/rockchip64-6.18/$retired_core" ]; then
-        fail "Selected Armbian ref still ships $retired_core; this MI50 pin set expects Armbian 3342199 or later with Linux 6.18.70. Re-review the kernel patch stack before using an older Armbian ref."
-    fi
-done
-RETIRED_HDMI_FIX="$KERNEL_USERPATCH_DIR/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
-if [ -e "$RETIRED_HDMI_FIX" ] || [ -L "$RETIRED_HDMI_FIX" ]; then
-    if [ ! -f "$RETIRED_HDMI_FIX" ] || [ -L "$RETIRED_HDMI_FIX" ] \
-        || [ "$(sha256sum "$RETIRED_HDMI_FIX" | awk '{print $1}')" != '9286401141eaf09f5dd6d055b74a8bfbe04c0539ca47afd95a6a0a1b4c25170d' ]; then
-        fail "Existing $RETIRED_HDMI_FIX is not the exact retired MI50 HDMI build fix; inspect it before rebuilding."
-    fi
-    rm -f -- "$RETIRED_HDMI_FIX"
-    log 'Removed the retired rk3588-1302 HDMI build fix staged by an earlier preparation.'
-fi
-RETIRED_CAN_OVERRIDE="$KERNEL_USERPATCH_DIR/general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
-if [ -e "$RETIRED_CAN_OVERRIDE" ] || [ -L "$RETIRED_CAN_OVERRIDE" ]; then
-    if [ ! -f "$RETIRED_CAN_OVERRIDE" ] || [ -L "$RETIRED_CAN_OVERRIDE" ] || [ -s "$RETIRED_CAN_OVERRIDE" ]; then
-        fail "Existing $RETIRED_CAN_OVERRIDE is not the empty override an earlier preparation staged; inspect it before rebuilding."
-    fi
-    rm -f -- "$RETIRED_CAN_OVERRIDE"
-    log 'Removed the retired empty CAN patch override staged by an earlier preparation.'
-fi
+mi50_retire_kernel_userpatches "$CLEAN" "$KERNEL_USERPATCH_DIR"
+RETIRED_HDMI_FIX="$KERNEL_USERPATCH_DIR/$MI50_RETIRED_HDMI_FIX_NAME"
+RETIRED_CAN_OVERRIDE="$KERNEL_USERPATCH_DIR/$MI50_RETIRED_CAN_OVERRIDE_NAME"
 cp -a "$MI50_REPO/armbian/image/overlay/etc" "$OVERLAY/"
 cp -a "$MI50_REPO/armbian/image/overlay/usr" "$OVERLAY/"
 

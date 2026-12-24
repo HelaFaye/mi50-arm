@@ -18,6 +18,8 @@ case "$MODE" in rocm|image|patch) ;; *) fail "Usage: $0 rocm|image|patch" ;; esa
 REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
 source "$REPO_ROOT/scripts/mi50-downstream-layer.sh"
+# shellcheck source=scripts/mi50-retired-kernel-patches.sh
+source "$REPO_ROOT/scripts/mi50-retired-kernel-patches.sh"
 if [ "$MODE" = image ]; then
   mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.'
 else
@@ -320,6 +322,9 @@ if [ "$MODE" = patch ]; then
   CORE_CAN_DIR="$CLEAN/patch/kernel/archive/rockchip64-6.18"
   # Armbian 3342199 dropped the CAN patch Linux 6.18.68+ already contains and
   # the rk3588-1301 HDMI series, so no empty user override may shadow anything.
+  # A builder worktree prepared for the previous pin still holds the retired
+  # CAN override and HDMI fix; retire the exact copies before checking.
+  mi50_retire_kernel_userpatches "$CLEAN" "$USERPATCH_KERNEL_DIR"
   if [ -d "$USERPATCH_KERNEL_DIR" ]; then
     mapfile -t EMPTY_OVERRIDES < <(find "$USERPATCH_KERNEL_DIR" -maxdepth 1 -type f -size 0c -printf '%f\n' | LC_ALL=C sort)
     [ "${#EMPTY_OVERRIDES[@]}" -eq 0 ] || fail "Unexpected empty kernel patch override(s) in $USERPATCH_KERNEL_DIR: ${EMPTY_OVERRIDES[*]}"
