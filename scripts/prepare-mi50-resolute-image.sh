@@ -18,7 +18,10 @@ MI50_REPO="$(cd "$MI50_REPO" && pwd -P)"
 source "$MI50_REPO/scripts/mi50-downstream-layer.sh"
 mi50_validate_downstream_layer || fail 'Downstream image-layer validation failed.'
 
-VOLUME="${MI50_VOLUME:-/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7}"
+# The builder storage root. ci-build-mi50-resolute-image.sh passes its
+# builder root; a direct run must name the volume explicitly.
+[ -n "${MI50_VOLUME:-}" ] || fail 'Set MI50_VOLUME to the builder storage directory (ci-build-mi50-resolute-image.sh sets it from MI50_BUILDER_ROOT).'
+VOLUME="$MI50_VOLUME"
 AREA="${MI50_AREA:-$VOLUME/ArmbianOPi5P}"
 ARMBIAN_BUILD="${MI50_ARMBIAN_BUILD:-$AREA/build}"
 CLEAN="${MI50_CLEAN_BUILD:-$AREA/build-mi50-clean}"
