@@ -210,8 +210,8 @@ isolated cached kernel worktree; the runner explicitly clears both optional
 remote-push settings.
 
 The runner requires the log to prove that the intended RK3588 family override
-and pinned Linux 6.18.68 source were selected, the empty CAN override was
-skipped, the remaining CAN patch families were retained, and Armbian reached
+and pinned Linux 6.18.70 source were selected, no retired CAN or rk3588-1301/1302
+HDMI patch was applied, the remaining CAN patch families were retained, and Armbian reached
 its `PATCH_ONLY` stop before compilation. A standard-library Python verifier
 strips ANSI sequences and rejects individual patch failures, the failed-patch
 summary, nonzero problem counts, or any return to the interactive authoring
@@ -238,8 +238,8 @@ file or tracked Armbian worktree modifications, preserves other
 userpatches overrides, and reverses the temporary Armbian `.tmp` source
 patch plus tmpfs mount during cleanup.
 
-The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.68 at
-`commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60`. The override is installed as
+The Orange Pi 5 Plus current kernel is pinned to Linux 6.18.70 at
+`commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07`. The override is installed as
 `userpatches/config/sources/families/rockchip-rk3588.conf`: Armbian resolves
 the family file from the initial board value `BOARDFAMILY=rockchip-rk3588`
 before the core family configuration changes `LINUXFAMILY` to
@@ -248,6 +248,40 @@ override loaded for this board. Image validation requires the build log to
 show the correct userpatches family file being sourced and the exact
 `KERNELBRANCH` commit value. The final image manifest records the kernel
 source ref and the family override SHA-256.
+
+### Kernel and framework pin (December 24, 2026)
+
+The framework moved from Armbian `db15c9e` (November 27, 2026) to `3342199`
+and the kernel from Linux 6.18.68 to 6.18.70. Armbian still builds
+rockchip64 `current` from 6.18. Observed on that pair, outside the image
+builder (scratch checkout, `patch --batch -p1 -N` in Armbian's name-sorted
+order, as `lib/tools/common/patching_utils.py` invokes it):
+
+- all 221 `rockchip64-6.18` patches plus the MI50 GTT patch applied to 6.18.70
+  and to 6.18.69 with no failure;
+- on 6.18.71, three Armbian watchdog patches (`general-dw-wdt-4`, `-5`, `-7`)
+  fail because 6.18.69–6.18.71 stable backported the same `dw_wdt`
+  suspend/reset changes. 6.18.71 stays deferred until Armbian rebases them;
+- Armbian removed `general-can-1-skb-…` (already in 6.18.68 and later) and the
+  `rk3588-1301` HDMI 2.0 scrambling series. The empty CAN override and the
+  `rk3588-1302` MI50 build fix that repaired 1301 are retired. Preparation
+  deletes only the exact files an earlier run staged, refuses anything else,
+  and refuses an Armbian ref that still ships either retired patch;
+- Armbian's new `rk3588-Revert-…-remove-attach-encoder-call` patch adds a
+  second `drm_connector_attach_encoder()` call on 6.18.70. That call only sets
+  `possible_encoders` again; its `WARN_ON(connector->encoder)` stays false;
+- with Armbian's `linux-rockchip64-current.config` plus the MI50 extension
+  options, `drivers/watchdog/dw_wdt.o`, `drivers/gpu/drm/rockchip/`,
+  `drivers/gpu/drm/amd/amdgpu/` and `drivers/gpu/drm/ttm/` cross-compiled
+  (GCC 13.3, `aarch64-linux-gnu`) with no errors or warnings. That covers
+  only those directories, not a full kernel or image build;
+- the Armbian Docker `.tmp` patch still applies with `--unidiff-zero`, and the
+  `custom_kernel_config` and `extension_prepare_config` hooks the MI50
+  extension uses are unchanged.
+
+ROCm stays on 6.3.3, the last release whose support matrix lists MI50/gfx906
+(see `docs/ROCM.md`). Only a full image build and the Orange Pi 5 Plus boot
+check verify the result.
 
 The `all` mode builds the ARM64 ROCm/HIP core prefix, including rocBLAS,
 hipBLAS and gfx906 Tensile kernels, then assembles and audits the Armbian
@@ -420,8 +454,9 @@ is online.
 - `rebuild_rocm = false` reuses the existing
   `$MI50_BUILDER_ROOT/ArmbianOPi5P/build/cache/mi50-arm64-cross/target-rocm`
   prefix and rebuilds only the Armbian kernel/rootfs/image.
-- `armbian_ref` defaults to the Armbian framework commit used for the verified
-  November 27, 2026 image. Changing it is an explicit framework update; the
+- `armbian_ref` defaults to Armbian framework commit `3342199` (December 24,
+  2026), adopted with Linux 6.18.70; see "Kernel and framework pin" below.
+  Changing it is an explicit framework update; the
   kernel patch directory and supported kernel branch must be reviewed when
   moving to a different Armbian/kernel baseline.
 
@@ -490,12 +525,11 @@ MI50 systemd and udev integration, and presence of the built `amdgpu.ko`
 module.
 
 It also requires a build log for the exact kernel package installed in the
-image (its version, for example `6.18.68-S1843-…-R448a`, hashes the source,
+image (its version, for example `6.18.70-S…-R448a`, hashes the source,
 config and patch set). That log must show:
-- the pinned Linux 6.18.68 source;
+- the pinned Linux 6.18.70 source;
 - the MI50 GTT patch;
-- the skipped CAN override;
-- the rk3588-1301 HDMI build fix;
+- no retired rk3588-1301 HDMI series or rk3588-1302 MI50 build fix;
 - compilation of `amdgpu_ttm.o`.
 
 Armbian reuses an unchanged kernel package from its cache, and that run's log

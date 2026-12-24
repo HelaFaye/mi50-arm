@@ -14,12 +14,10 @@ SPEC.loader.exec_module(CHECKER)
 
 FAMILY_CONFIG = "userpatches/config/sources/families/rockchip-rk3588.conf"
 KERNEL_SOURCE = "commit:18432203ad73e7a43af5a25973d8c8f0746a8121"
-CAN_OVERRIDE = "0000-general-can-empty.patch"
 
 VALID_LOG = f"""\
 Sourcing family configuration {FAMILY_CONFIG}
 KERNELBRANCH='{KERNEL_SOURCE}'
-Skipping empty patch file {CAN_OVERRIDE}
 Applying general-can-4 patch series
 Applying general-can-5 patch series
 Applying general-can-6 patch series
@@ -33,7 +31,6 @@ def validate(content: str) -> list[str]:
         content,
         family_config=FAMILY_CONFIG,
         kernel_source=KERNEL_SOURCE,
-        can_override=CAN_OVERRIDE,
     )
 
 
@@ -68,6 +65,11 @@ class ArmbianPatchLogTests(unittest.TestCase):
         )
         self.assertTrue(any("interactive patch-authoring" in error for error in errors))
         self.assertTrue(any("interactive patch-authoring prompt" in error for error in errors))
+
+    def test_rejects_retired_can_and_hdmi_patches(self):
+        for retired in CHECKER.RETIRED_PATCHES:
+            errors = validate(VALID_LOG + f"-> 9/9: {retired}.patch\n")
+            self.assertTrue(any(retired in error for error in errors), retired)
 
     def test_rejects_missing_patch_only_completion_marker(self):
         incomplete = VALID_LOG.replace("PATCH_ONLY is set, stopping.\n", "")

@@ -25,12 +25,12 @@ else
   export MI50_DOWNSTREAM_ENABLED
 fi
 BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
-ARMBIAN_REF=${MI50_ARMBIAN_REF:-db15c9ea657a9723dfb62d0c862d17a33987d12a}
+ARMBIAN_REF=${MI50_ARMBIAN_REF:-3342199060c4d79079e2bca39b31ef089697429a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
-KERNEL_SOURCE_REF=commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60
-# SHA-256 of the exact Linux 6.18.67 family override previously installed by
-# this builder. Only this known generated file may be migrated automatically.
-LEGACY_FAMILY_CONFIG_SHA256=648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9
+KERNEL_SOURCE_REF=commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07
+# SHA-256 of the exact Linux 6.18.67 and 6.18.68 family overrides previously
+# installed by this builder. Only these known generated files may be migrated.
+LEGACY_FAMILY_CONFIG_SHA256S="648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9 2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a"
 KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf
 BUILD_JOBS=${MI50_BUILD_JOBS:-4}
 LLVM_JOBS=${MI50_LLVM_JOBS:-4}
@@ -302,8 +302,8 @@ if [ "$MODE" = patch ]; then
       rm -f "$FAMILY_CONFIG_TMP"
     else
       EXISTING_FAMILY_CONFIG_SHA=$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')
-      if [ "$EXISTING_FAMILY_CONFIG_SHA" = "$LEGACY_FAMILY_CONFIG_SHA256" ]; then
-        log "Migrating the exact previous Linux 6.18.67 family override to the pinned Linux 6.18.68 override."
+      if [[ " $LEGACY_FAMILY_CONFIG_SHA256S " == *" $EXISTING_FAMILY_CONFIG_SHA "* ]]; then
+        log "Migrating a recognized previous Linux 6.18 family override to the pinned Linux 6.18.70 override."
         mv -f -- "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
       else
         rm -f "$FAMILY_CONFIG_TMP"
@@ -314,15 +314,19 @@ if [ "$MODE" = patch ]; then
     mv "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
   fi
   grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_CONFIG" \
-    || fail "RK3588 family config does not pin Linux 6.18.68: $FAMILY_CONFIG"
+    || fail "RK3588 family config does not pin Linux 6.18.70: $FAMILY_CONFIG"
 
-  USERPATCH_CAN_DIR="$CLEAN/userpatches/kernel/archive/rockchip64-6.18"
+  USERPATCH_KERNEL_DIR="$CLEAN/userpatches/kernel/archive/rockchip64-6.18"
   CORE_CAN_DIR="$CLEAN/patch/kernel/archive/rockchip64-6.18"
-  [ -d "$USERPATCH_CAN_DIR" ] || fail "User kernel patch directory is missing: $USERPATCH_CAN_DIR"
-  mapfile -t EMPTY_CAN_OVERRIDES < <(find "$USERPATCH_CAN_DIR" -maxdepth 1 -type f -iname '*can*' -size 0c -printf '%f\n' | LC_ALL=C sort)
-  [ "${#EMPTY_CAN_OVERRIDES[@]}" -eq 1 ] || fail "Expected exactly one empty CAN patch override in $USERPATCH_CAN_DIR; found ${#EMPTY_CAN_OVERRIDES[@]}"
-  CAN_OVERRIDE_NAME=${EMPTY_CAN_OVERRIDES[0]}
-  [ -f "$CORE_CAN_DIR/$CAN_OVERRIDE_NAME" ] || fail "Empty CAN override does not shadow a tracked Armbian patch: $CAN_OVERRIDE_NAME"
+  # Armbian 3342199 dropped the CAN patch Linux 6.18.68+ already contains and
+  # the rk3588-1301 HDMI series, so no empty user override may shadow anything.
+  if [ -d "$USERPATCH_KERNEL_DIR" ]; then
+    mapfile -t EMPTY_OVERRIDES < <(find "$USERPATCH_KERNEL_DIR" -maxdepth 1 -type f -size 0c -printf '%f\n' | LC_ALL=C sort)
+    [ "${#EMPTY_OVERRIDES[@]}" -eq 0 ] || fail "Unexpected empty kernel patch override(s) in $USERPATCH_KERNEL_DIR: ${EMPTY_OVERRIDES[*]}"
+  fi
+  for retired_core in general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch; do
+    [ ! -e "$CORE_CAN_DIR/$retired_core" ] || fail "Selected Armbian ref still ships $retired_core; re-review the patch stack for Linux 6.18.70."
+  done
   for patch_family in general-can-4 general-can-5 general-can-6; do
     grep -q . < <(find "$CORE_CAN_DIR" -maxdepth 1 -type f -name "$patch_family-*.patch" -print -quit) \
       || fail "Expected Armbian CAN patch family entry is missing: $patch_family"
@@ -346,13 +350,11 @@ if [ "$MODE" = patch ]; then
   python3 "$REPO_ROOT/scripts/verify-armbian-kernel-patch-log.py" \
     --log "$PATCH_LOG" \
     --family-config "$FAMILY_CONFIG_REL" \
-    --kernel-source "$KERNEL_SOURCE_REF" \
-    --can-override "$CAN_OVERRIDE_NAME"
+    --kernel-source "$KERNEL_SOURCE_REF"
 
   log "PASS: Armbian kernel patch stack applied without compilation or image assembly."
   log "Kernel source: $KERNEL_SOURCE_REF"
   log "Family config: $FAMILY_CONFIG_REL ($(sha256sum "$FAMILY_CONFIG" | awk '{print $1}'))"
-  log "Empty CAN override skipped: $CAN_OVERRIDE_NAME"
   log "Patch log: $PATCH_LOG"
   sha256sum "$PATCH_LOG"
   exit 0
@@ -490,8 +492,8 @@ grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG_TEXT" \
 # build's log under the package version, and checks the kernel evidence in the
 # log that built the exact package installed in this image.
 KERNEL_PKG_VERSION=$(grep -o 'linux-image-current-rockchip64 = [^ ]*' "$BUILD_LOG_TEXT" | tail -n 1 | awk '{print $3}')
-[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.68-[A-Za-z0-9-]+$ ]] \
-  || fail "Could not identify the Linux 6.18.68 kernel package installed in the image from $BUILD_LOG"
+[[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.70-[A-Za-z0-9-]+$ ]] \
+  || fail "Could not identify the Linux 6.18.70 kernel package installed in the image from $BUILD_LOG"
 KERNEL_EVIDENCE_DIR="$AREA/kernel-build-logs"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
 if grep -Fq 'Building kernel' "$BUILD_LOG_TEXT"; then
@@ -511,12 +513,10 @@ grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$KERNEL_LOG_TEXT" \
   || fail "Kernel build log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
 grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL_LOG_TEXT" \
   || fail 'Kernel build log does not show the MI50 GTT patch'
-if ! grep -Fq 'Skipping empty patch file' "$KERNEL_LOG_TEXT" \
-  || ! grep -Fq 'general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex' "$KERNEL_LOG_TEXT"; then
-  fail 'Kernel build log does not show the empty CAN override (already in Linux 6.18.68) being skipped'
+if grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG_TEXT" \
+  || grep -Fq 'rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling' "$KERNEL_LOG_TEXT"; then
+  fail 'Kernel build log shows the retired rk3588-1301/1302 HDMI patches; Linux 6.18.70 must not use them'
 fi
-grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG_TEXT" \
-  || fail 'Kernel build log does not show the rk3588-1301 HDMI build fix being applied'
 grep -Fq 'amdgpu_ttm.o' "$KERNEL_LOG_TEXT" \
   || fail 'Kernel build log does not show amdgpu_ttm.o compilation'
 if [ "$KERNEL_LOG" = "$BUILD_LOG" ]; then

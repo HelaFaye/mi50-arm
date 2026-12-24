@@ -238,8 +238,8 @@ readiness=$(python3 - "$MANIFEST" <<'PY'
 import json, re, sys
 from pathlib import Path
 data = json.loads(Path(sys.argv[1]).read_text())
-if data.get('kernel_source_ref') != 'commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60':
-    raise SystemExit('Image manifest does not record the pinned Linux 6.18.68 source.')
+if data.get('kernel_source_ref') != 'commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07':
+    raise SystemExit('Image manifest does not record the pinned Linux 6.18.70 source.')
 if data.get('rocm_source_tag') != '6.3.3':
     raise SystemExit('Image manifest does not record ROCm 6.3.3.')
 source_commits = data.get('rocm_source_commits', {})

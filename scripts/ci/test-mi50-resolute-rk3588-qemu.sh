@@ -371,7 +371,7 @@ cat > "$REPORT_DIR/qemu-image-boot-manifest.json" <<EOF
   "machine": "rk3588",
   "boot_chain": "on-disk RK3588 bootloader/SPL/U-Boot/boot.scr/kernel/initramfs/rootfs",
   "verified_marker": "Linux login prompt on serial",
-  "upstream_6_18_43_cpu_address_proof": "skipped; this image uses 6.18.68",
+  "upstream_6_18_43_cpu_address_proof": "skipped; this image uses 6.18.70",
   "strict_zero_qemu_diagnostic_log": "skipped; diagnostic log retained for review",
   "pristine_image_sha256_unchanged": true,
   "hardware_execution": false,
