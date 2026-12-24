@@ -2,6 +2,7 @@
 """Static policy checks for the local-first Resolute image build and releases."""
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 from urllib.error import URLError
@@ -718,3 +719,45 @@ for token in (
 if "tests/test-mi50-downstream-layer.sh" not in ci_workflow:
     raise SystemExit("The standard CI workflow must run the downstream layer validation fixture.")
 print("PASS: downstream distro customization is clean, pinned, hash-verified, ordered after the core, and recorded in image provenance")
+
+# Patch mode (which Carbide's `build` runs before image mode) must retire the
+# exact CAN override and HDMI fix an earlier preparation staged, before it
+# refuses unexpected empty overrides. It used to fail on a builder prepared for
+# the previous pin.
+RETIRE_HELPER = ROOT / "scripts/mi50-retired-kernel-patches.sh"
+if patch_validation.find("mi50_retire_kernel_userpatches") < 0 or \
+        patch_validation.find("mi50_retire_kernel_userpatches") > patch_validation.find("EMPTY_OVERRIDES"):
+    raise SystemExit("Patch mode must retire staged CAN/HDMI workarounds before checking empty overrides")
+with tempfile.TemporaryDirectory(prefix="mi50-retire-") as tmp:
+    tmp = Path(tmp)
+    armbian = tmp / "armbian"
+    (armbian / "patch/kernel/archive/rockchip64-6.18").mkdir(parents=True)
+    userdir = tmp / "userpatches/kernel/archive/rockchip64-6.18"
+    userdir.mkdir(parents=True)
+    fixture = ROOT / "tests/fixtures/retired-rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
+    script = ('fail() { echo "FAIL: $*" >&2; exit 1; }; log() { echo "LOG: $*"; }; '
+              f'source "{RETIRE_HELPER}"; mi50_retire_kernel_userpatches "$1" "$2"')
+
+    def retire():
+        return subprocess.run(["bash", "-c", script, "retire", str(armbian), str(userdir)],
+                              capture_output=True, text=True)
+
+    hdmi = userdir / "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
+    can = userdir / "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
+    keep = userdir / "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+    shutil.copyfile(fixture, hdmi)
+    can.write_bytes(b"")
+    keep.write_text("keep\n")
+    res = retire()
+    if res.returncode != 0 or hdmi.exists() or can.exists() or not keep.exists():
+        raise SystemExit(f"retirement did not remove exactly the staged workarounds: {res.stdout}{res.stderr}")
+    hdmi.write_text("local edit\n")
+    res = retire()
+    if res.returncode == 0 or not hdmi.exists() or "not the exact retired MI50 HDMI build fix" not in res.stderr:
+        raise SystemExit("retirement accepted or deleted a modified HDMI fix")
+    hdmi.unlink()
+    (armbian / "patch/kernel/archive/rockchip64-6.18/rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch").write_text("x\n")
+    res = retire()
+    if res.returncode == 0 or "still ships rk3588-1301" not in res.stderr:
+        raise SystemExit("retirement accepted an Armbian ref that still ships rk3588-1301")
+print("PASS: patch and image modes retire exactly the staged CAN/HDMI workarounds")
