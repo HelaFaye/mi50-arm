@@ -58,6 +58,36 @@ class PrefixProvenanceTests(unittest.TestCase):
         self.assertEqual(result["version"], "v2")
         self.assertEqual(result["digest"], digest)
 
+    def v2_manifest(self, armbian_ref):
+        digest = PROVENANCE.prefix_inputs_sha_v2(self.root)
+        return (f"ROCM_VER={ROCM_VERSION}\nPREFIX_INPUTS_SHA_VERSION=2\n"
+                f"PREFIX_INPUTS_SHA={digest}\nMI50_REPO_SHA={'1' * 40}\n"
+                f"ARMBIAN_REF={armbian_ref}\n")
+
+    def test_prefix_from_the_exact_prior_framework_ref_is_reused_and_reported(self):
+        prior = "db15c9ea657a9723dfb62d0c862d17a33987d12a"
+        self.assertIn(prior, PROVENANCE.PRIOR_ARMBIAN_REFS)
+        self.assertNotEqual(prior, ARMBIAN_REF)
+        result = PROVENANCE.verify_manifest(
+            self.v2_manifest(prior), self.root, expected_rocm_version=ROCM_VERSION,
+            expected_armbian_ref=ARMBIAN_REF)
+        self.assertEqual(result["armbian_ref"], prior)
+        self.assertEqual(result["version"], "v2")
+
+    def test_prior_framework_ref_does_not_excuse_changed_build_inputs(self):
+        manifest = self.v2_manifest("db15c9ea657a9723dfb62d0c862d17a33987d12a")
+        (self.root / "patches/a.patch").write_text("changed\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            PROVENANCE.verify_manifest(
+                manifest, self.root, expected_rocm_version=ROCM_VERSION,
+                expected_armbian_ref=ARMBIAN_REF)
+
+    def test_unrecognized_framework_ref_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Armbian ref mismatch"):
+            PROVENANCE.verify_manifest(
+                self.v2_manifest("2" * 40), self.root, expected_rocm_version=ROCM_VERSION,
+                expected_armbian_ref=ARMBIAN_REF)
+
     def test_exact_historical_v1_manifest_is_accepted(self):
         result = PROVENANCE.verify_manifest(
             self.legacy_manifest(), self.root, expected_rocm_version=ROCM_VERSION,
