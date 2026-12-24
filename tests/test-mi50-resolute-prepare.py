@@ -199,6 +199,16 @@ def main():
             "MI50_ROCM_WORK_ROOT": str(root),
         })
 
+        # There is no built-in default volume: a run without MI50_VOLUME fails
+        # before touching anything.
+        no_volume = {k: v for k, v in env.items() if k != "MI50_VOLUME"}
+        missing_volume = subprocess.run(["bash", str(PREPARE)], env=no_volume, cwd=tmp,
+                                        capture_output=True, text=True)
+        if missing_volume.returncode == 0 or "Set MI50_VOLUME" not in missing_volume.stderr:
+            raise AssertionError("preparation ran without an explicit MI50_VOLUME")
+        if "/run/media/" in PREPARE.read_text():
+            raise AssertionError("preparation must not carry a machine-specific default volume path")
+
         # Seed the exact previous Linux 6.18.67 family override. Preparation
         # may migrate this known generated file, but must reject arbitrary edits.
         legacy_family_config = clean / "userpatches/config/sources/families/rockchip-rk3588.conf"
