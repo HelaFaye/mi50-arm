@@ -39,7 +39,7 @@ The license of a source repository is not necessarily the license of every compo
 | Local path | Modified/source component | Exact source / pin | Applicable license treatment |
 |---|---|---|---|
 | `patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` | Linux `drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c` | Linux kernel source; applied to selected Armbian kernel | GPL-2.0-only kernel-derived patch. Do not mark Apache-2.0. Patch header still uses a placeholder identity; see authorship blocker below. |
-| `patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch` | Linux Rockchip DRM / Armbian RK3588 patch stack | Linux 6.18.67 and the pinned Armbian HDMI patch series | GPL-2.0-only kernel-derived patch. Keep its narrow applicability note. |
+| `tests/fixtures/retired-rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch` | Linux Rockchip DRM / Armbian RK3588 patch stack | Retired with Armbian `3342199`; kept only as the exact bytes the preparation test removes | GPL-2.0-only kernel-derived patch. Not staged into any image. |
 | `armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch` | Armbian build framework `lib/functions/host/mountpoints.sh` | Armbian build framework source | GPL-2.0; it modifies Armbian framework code. |
 | `patches/0001-rocminfo-cross-system-processor.patch` | ROCm `rocminfo` | `ROCm/rocminfo@245f5e7d21f7a49c89a2ff304eaa80131c33dbf9` (`rocm-6.3.3`) | NCSA; exact source `License.txt`. |
 | `patches/0002-rocr-runtime-aarch64-intrinsics.patch` | ROCm ROCR Runtime | `ROCm/ROCR-Runtime@637eaec61186cc1f73480d99095ac4a3b2597242` (`rocm-6.3.3`) | NCSA; exact source `LICENSE.txt`. |

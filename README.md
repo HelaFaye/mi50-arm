@@ -108,7 +108,6 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/run-mi50-resolute-image-local.sh` | Local-first Resolute Orange Pi 5 Plus core-image builder with resource preflight, rootfs audit, hashes and alpha manifest |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
 | `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
-| `patches/rk3588-1302-mi50-…` | Build fix for Armbian's rk3588-1301 HDMI series on the pinned Linux 6.18.68 (attaches `hdmi->connector`); staged by the Resolute image preparation |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
 | `scripts/tune-rk3588-pcie.sh` | Conservative, dry-run-first host tuning; discovers the highest-capacity online CPU and only targets amdgpu-labelled IRQs; leaves MRRS/MPS and zram unchanged |
 | `tests/test-tune-rk3588-pcie.sh` | Simulates RK3588 CPU capacities, IRQ labels and KSM sysfs; verifies dry-run non-mutation and fixture write protection |

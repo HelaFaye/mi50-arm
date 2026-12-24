@@ -180,8 +180,11 @@ if [ -e "$FAMILY_CONFIG" ] || [ -L "$FAMILY_CONFIG" ]; then
         rm -f "$FAMILY_CONFIG_TMP"
     else
         EXISTING_FAMILY_CONFIG_SHA=$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')
-        if [ "$EXISTING_FAMILY_CONFIG_SHA" = '648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9' ]; then
-            log 'Migrating the exact previous Linux 6.18.67 family override to the pinned Linux 6.18.68 override.'
+        # Exact family overrides this script installed for the previous pins
+        # (Linux 6.18.67 and 6.18.68). Only these generated files may be replaced.
+        if [ "$EXISTING_FAMILY_CONFIG_SHA" = '648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9' ] \
+            || [ "$EXISTING_FAMILY_CONFIG_SHA" = '2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a' ]; then
+            log 'Migrating a recognized previous Linux 6.18 family override to the pinned Linux 6.18.70 override.'
             mv -f -- "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
         else
             rm -f "$FAMILY_CONFIG_TMP"
@@ -197,38 +200,37 @@ install -m 0644 \
     "$MI50_REPO/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
     "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 
-# Build fix for Armbian's rk3588-1301 HDMI series on Linux 6.18.68 (see the
-# patch header). Armbian applies core and user patches in one name-sorted
-# list, so this must sort directly after the series it repairs; refuse if the
-# pinned Armbian ref no longer ships rk3588-1301 under that name.
-HDMI_FIX_NAME='rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch'
-HDMI_SERIES="$CLEAN/patch/kernel/archive/rockchip64-6.18/rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
-if [ ! -f "$HDMI_SERIES" ] || [ -L "$HDMI_SERIES" ] || [ ! -s "$HDMI_SERIES" ]; then
-    fail "Pinned Armbian ref has no rk3588-1301 HDMI series for $HDMI_FIX_NAME to repair; re-check it against Linux 6.18.68."
-fi
-install -m 0644 "$MI50_REPO/patches/$HDMI_FIX_NAME" \
-    "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
-
-# The pinned family kernel, Linux 6.18.68, already contains Armbian's CAN fix
-# "can: skb: make echo skb freeing safe in any IRQ context": its
-# drivers/net/can/dev/skb.c and include/linux/can/skb.h use dev_kfree_skb_any()
-# and dev_consume_skb_any() at every site the patch changes, so applying it
-# fails as "previously applied". An empty user patch with the same name makes
-# Armbian skip it ("Skipping empty patch file"); patch mode checks that log line.
-# Refuse if the pinned Armbian ref no longer ships that exact patch, so a
-# renamed or changed patch is re-reviewed instead of silently shadowed.
-CAN_OVERRIDE_NAME='general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch'
-CAN_CORE_PATCH="$CLEAN/patch/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
-CAN_OVERRIDE="$USERPATCHES/kernel/archive/rockchip64-6.18/$CAN_OVERRIDE_NAME"
-if [ ! -f "$CAN_CORE_PATCH" ] || [ -L "$CAN_CORE_PATCH" ] || [ ! -s "$CAN_CORE_PATCH" ]; then
-    fail "Pinned Armbian ref has no $CAN_OVERRIDE_NAME to shadow; re-check the CAN patch against Linux 6.18.68."
-fi
-if [ -e "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ]; then
-    if [ ! -f "$CAN_OVERRIDE" ] || [ -L "$CAN_OVERRIDE" ] || [ -s "$CAN_OVERRIDE" ]; then
-        fail "Existing $CAN_OVERRIDE is not an empty regular file; inspect it before replacing."
+# Retired kernel-patch workarounds. Armbian 3342199 removed both the
+# rk3588-1301 HDMI 2.0 scrambling series (which needed the rk3588-1302 MI50
+# build fix on 6.18.68) and the CAN "make echo skb freeing safe" patch (already
+# in Linux 6.18.68 and later, previously shadowed by an empty user patch). On
+# Linux 6.18.70 the 1302 fix would reference a connector field that no longer
+# exists. Refuse an Armbian ref that still ships either patch, and remove only
+# the exact files an earlier preparation staged; anything else is a local edit.
+KERNEL_USERPATCH_DIR="$USERPATCHES/kernel/archive/rockchip64-6.18"
+for retired_core in \
+    rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch \
+    general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch; do
+    if [ -e "$CLEAN/patch/kernel/archive/rockchip64-6.18/$retired_core" ]; then
+        fail "Selected Armbian ref still ships $retired_core; this MI50 pin set expects Armbian 3342199 or later with Linux 6.18.70. Re-review the kernel patch stack before using an older Armbian ref."
     fi
-else
-    : > "$CAN_OVERRIDE"
+done
+RETIRED_HDMI_FIX="$KERNEL_USERPATCH_DIR/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
+if [ -e "$RETIRED_HDMI_FIX" ] || [ -L "$RETIRED_HDMI_FIX" ]; then
+    if [ ! -f "$RETIRED_HDMI_FIX" ] || [ -L "$RETIRED_HDMI_FIX" ] \
+        || [ "$(sha256sum "$RETIRED_HDMI_FIX" | awk '{print $1}')" != '9286401141eaf09f5dd6d055b74a8bfbe04c0539ca47afd95a6a0a1b4c25170d' ]; then
+        fail "Existing $RETIRED_HDMI_FIX is not the exact retired MI50 HDMI build fix; inspect it before rebuilding."
+    fi
+    rm -f -- "$RETIRED_HDMI_FIX"
+    log 'Removed the retired rk3588-1302 HDMI build fix staged by an earlier preparation.'
+fi
+RETIRED_CAN_OVERRIDE="$KERNEL_USERPATCH_DIR/general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
+if [ -e "$RETIRED_CAN_OVERRIDE" ] || [ -L "$RETIRED_CAN_OVERRIDE" ]; then
+    if [ ! -f "$RETIRED_CAN_OVERRIDE" ] || [ -L "$RETIRED_CAN_OVERRIDE" ] || [ -s "$RETIRED_CAN_OVERRIDE" ]; then
+        fail "Existing $RETIRED_CAN_OVERRIDE is not the empty override an earlier preparation staged; inspect it before rebuilding."
+    fi
+    rm -f -- "$RETIRED_CAN_OVERRIDE"
+    log 'Removed the retired empty CAN patch override staged by an earlier preparation.'
 fi
 cp -a "$MI50_REPO/armbian/image/overlay/etc" "$OVERLAY/"
 cp -a "$MI50_REPO/armbian/image/overlay/usr" "$OVERLAY/"
@@ -413,10 +415,10 @@ fi
 test -s "$PAYLOAD"
 test -s "$USERPATCHES/extensions/mi50-amdgpu.sh"
 cmp -s "$FAMILY_CONFIG_SOURCE" "$FAMILY_CONFIG"
-grep -Fqx '    declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' "$FAMILY_CONFIG"
+grep -Fqx '    declare -g KERNELBRANCH="commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07"' "$FAMILY_CONFIG"
 test -s "$USERPATCHES/kernel/archive/rockchip64-6.18/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
-test -f "$CAN_OVERRIDE" && test ! -s "$CAN_OVERRIDE"
-cmp -s "$MI50_REPO/patches/$HDMI_FIX_NAME" "$USERPATCHES/kernel/archive/rockchip64-6.18/$HDMI_FIX_NAME"
+test ! -e "$RETIRED_HDMI_FIX" && test ! -L "$RETIRED_HDMI_FIX"
+test ! -e "$RETIRED_CAN_OVERRIDE" && test ! -L "$RETIRED_CAN_OVERRIDE"
 
 printf '\n=== READY: ISOLATED ARMBIAN MI50 IMAGE PROFILE ===\n'
 printf 'Armbian checkout: %s\n' "$CLEAN"
@@ -430,7 +432,7 @@ printf 'Image profile:     %s\n' "$CONFIG"
 printf 'Config profile:    %s\n' "$CONFIG"
 printf 'Kernel patch dir:  %s\n' "$USERPATCHES/kernel/archive/rockchip64-6.18"
 printf 'Kernel family config: %s\n' "$FAMILY_CONFIG"
-printf 'Kernel source ref: %s\n' "commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"
+printf 'Kernel source ref: %s\n' "commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07"
 printf 'Kernel family config SHA256: %s\n' "$(sha256sum "$FAMILY_CONFIG" | awk '{print $1}')"
 printf '\nNext build command (run manually after reviewing the profile):\n'
 printf '  cd %q && ./compile.sh mi50-resolute PREFER_DOCKER=yes\n' "$CLEAN"

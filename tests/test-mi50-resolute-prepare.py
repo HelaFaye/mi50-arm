@@ -18,7 +18,11 @@ EXTENSION = REPO / "armbian/extensions/mi50-amdgpu.sh"
 KERNEL_PATCH = REPO / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
 KERNEL_FAMILY_CONFIG_SOURCE = REPO / "armbian/config/sources/families/rockchip-rk3588.conf"
 DOWNSTREAM_HELPER = REPO / "scripts/mi50-downstream-layer.sh"
-HDMI_FIX_PATCH = REPO / "patches/rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
+RETIRED_HDMI_FIX_NAME = "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector.patch"
+RETIRED_HDMI_FIX_FIXTURE = REPO / "tests/fixtures" / ("retired-" + RETIRED_HDMI_FIX_NAME)
+# Exact bytes earlier preparations staged (from mi50-arm 48c9b33); the only
+# content the retirement path may delete.
+RETIRED_HDMI_FIX_SHA256 = "9286401141eaf09f5dd6d055b74a8bfbe04c0539ca47afd95a6a0a1b4c25170d"
 
 
 def run(args, *, env=None, cwd=None):
@@ -96,7 +100,7 @@ def make_target_prefix(prefix: Path):
 
 
 def main():
-    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, DOWNSTREAM_HELPER, HDMI_FIX_PATCH):
+    for required in (PREPARE, CUSTOMIZER_SOURCE, EXTENSION, KERNEL_PATCH, KERNEL_FAMILY_CONFIG_SOURCE, DOWNSTREAM_HELPER):
         if not required.is_file():
             raise SystemExit(f"Required fixture source missing: {required}")
     prepare_text = PREPARE.read_text()
@@ -118,17 +122,16 @@ def main():
         volume.mkdir(parents=True)
         init_git(original, dirty=True)
         init_git(clean)
-        # The pinned Armbian ref ships the CAN patch that Linux 6.18.68 already
-        # contains; preparation shadows it with an empty user patch.
+        # The pinned Armbian ref (3342199) no longer ships the CAN patch or the
+        # rk3588-1301 HDMI series; it still ships the CAN 4/5/6 series.
         can_name = "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex.patch"
-        can_core = clean / "patch/kernel/archive/rockchip64-6.18" / can_name
-        can_core.parent.mkdir(parents=True)
-        can_core.write_text("Subject: can: skb: make echo skb freeing safe in any IRQ context\n")
-        # ... and the rk3588-1301 HDMI series that the MI50 build-fix patch repairs.
-        hdmi_series = can_core.parent / "rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
-        hdmi_series.write_text("Subject: drm/bridge: dw-hdmi-qp: Add high TMDS clock ratio and scrambling\n")
+        hdmi_series_name = "rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling.patch"
+        core_dir = clean / "patch/kernel/archive/rockchip64-6.18"
+        core_dir.mkdir(parents=True)
+        (core_dir / "general-can-4-rockchip_canfd-prevent-TX-stall-on-echo-skb-fail.patch").write_text(
+            "Subject: can: rockchip_canfd: prevent TX stall on echo skb fail\n")
         run(["git", "-C", str(clean), "add", "patch"])
-        run(["git", "-C", str(clean), "commit", "-qm", "fixture Armbian CAN patch"])
+        run(["git", "-C", str(clean), "commit", "-qm", "fixture Armbian 6.18 patches"])
         make_target_prefix(prefix)
 
         original_status_before = run(["git", "-C", str(original), "status", "--porcelain"])
@@ -153,7 +156,6 @@ def main():
         source_files = (
             (EXTENSION, "armbian/extensions/mi50-amdgpu.sh"),
             (KERNEL_PATCH, "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
-            (HDMI_FIX_PATCH, "patches/" + HDMI_FIX_PATCH.name),
             (KERNEL_FAMILY_CONFIG_SOURCE, "armbian/config/sources/families/rockchip-rk3588.conf"),
             (DOWNSTREAM_HELPER, "scripts/mi50-downstream-layer.sh"),
         )
@@ -216,13 +218,29 @@ def main():
         if legacy_sha != "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9":
             raise AssertionError(f"legacy family fixture SHA changed unexpectedly: {legacy_sha}")
 
+        # Seed the exact retired kernel-patch workarounds an earlier preparation
+        # staged; preparation must remove these and nothing else.
+        user_kernel = clean / "userpatches/kernel/archive/rockchip64-6.18"
+        user_kernel.mkdir(parents=True)
+        retired_hdmi = user_kernel / RETIRED_HDMI_FIX_NAME
+        shutil.copy2(RETIRED_HDMI_FIX_FIXTURE, retired_hdmi)
+        if hashlib.sha256(retired_hdmi.read_bytes()).hexdigest() != RETIRED_HDMI_FIX_SHA256:
+            raise AssertionError("retired HDMI fixture no longer matches the staged bytes")
+        retired_can = user_kernel / can_name
+        retired_can.write_bytes(b"")
+
         # Run twice: first migrates the known old pin; second checks idempotency.
         # The unrelated cwd verifies that source discovery uses MI50_REPO.
         first = run(["bash", str(PREPARE)], env=env, cwd=tmp)
         second = run(["bash", str(PREPARE)], env=env, cwd=tmp)
         output = first + "\n" + second
-        if "Migrating the exact previous Linux 6.18.67 family override" not in first:
+        if "Migrating a recognized previous Linux 6.18 family override" not in first:
             raise AssertionError("the exact previous kernel family override was not migrated")
+        if retired_hdmi.exists() or retired_can.exists():
+            raise AssertionError("retired HDMI fix or empty CAN override survived preparation")
+        if "Removed the retired rk3588-1302 HDMI build fix" not in first \
+                or "Removed the retired empty CAN patch override" not in first:
+            raise AssertionError("retirement of staged kernel workarounds was not logged")
 
         # Unknown local edits are never overwritten by the migration path.
         family_after_migration = legacy_family_config.read_bytes()
@@ -260,41 +278,41 @@ def main():
             raise AssertionError("GTT coherency patch changed while staging")
         if family_config.read_bytes() != KERNEL_FAMILY_CONFIG_SOURCE.read_bytes():
             raise AssertionError("pinned rockchip-rk3588 family override changed while staging")
-        if 'declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' not in family_config.read_text():
-            raise AssertionError("family override does not pin Linux 6.18.68")
-        can_override = clean / "userpatches/kernel/archive/rockchip64-6.18" / can_name
-        if not can_override.is_file() or can_override.stat().st_size != 0:
-            raise AssertionError("empty CAN override for the patch Linux 6.18.68 already contains is missing")
-        overrides = [p.name for p in can_override.parent.iterdir()
-                     if "can" in p.name.lower() and p.stat().st_size == 0]
-        if overrides != [can_name]:
-            raise AssertionError(f"patch mode expects exactly one empty CAN override, found {overrides}")
+        if 'declare -g KERNELBRANCH="commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07"' not in family_config.read_text():
+            raise AssertionError("family override does not pin Linux 6.18.70")
+        empty = [p.name for p in user_kernel.iterdir() if p.is_file() and p.stat().st_size == 0]
+        if empty:
+            raise AssertionError(f"no empty kernel patch override may remain staged: {empty}")
 
-        # A pinned Armbian ref without that exact patch must be re-reviewed,
-        # not silently shadowed.
-        moved = can_core.with_name(can_core.name + ".moved")
-        can_core.rename(moved)
-        missing = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
-                                 capture_output=True, text=True)
-        moved.rename(can_core)
-        if missing.returncode == 0 or "has no " + can_name not in missing.stderr:
-            raise AssertionError("preparation accepted an Armbian ref without the shadowed CAN patch")
+        # A modified copy of the retired HDMI fix is a local edit: refuse it and
+        # leave it untouched.
+        retired_hdmi.write_bytes(RETIRED_HDMI_FIX_FIXTURE.read_bytes() + b"# local edit\n")
+        edited = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                                capture_output=True, text=True)
+        if edited.returncode == 0 or "not the exact retired MI50 HDMI build fix" not in edited.stderr:
+            raise AssertionError("preparation accepted a modified retired HDMI fix")
+        if not retired_hdmi.is_file():
+            raise AssertionError("preparation deleted a modified retired HDMI fix")
+        retired_hdmi.unlink()
 
-        # The rk3588-1301 build fix is staged next to the series it repairs, sorts
-        # directly after it, and is refused if the series is gone.
-        hdmi_fix = can_override.parent / HDMI_FIX_PATCH.name
-        if not hdmi_fix.is_file() or hdmi_fix.read_bytes() != HDMI_FIX_PATCH.read_bytes():
-            raise AssertionError("rk3588-1301 HDMI build-fix patch was not staged unchanged")
-        names = sorted([hdmi_fix.name, *(p.name for p in hdmi_series.parent.iterdir())])
-        if names[names.index(hdmi_series.name) + 1] != hdmi_fix.name:
-            raise AssertionError("HDMI build fix does not sort directly after rk3588-1301")
-        moved = hdmi_series.with_name(hdmi_series.name + ".moved")
-        hdmi_series.rename(moved)
-        missing = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
-                                 capture_output=True, text=True)
-        moved.rename(hdmi_series)
-        if missing.returncode == 0 or "no rk3588-1301 HDMI series" not in missing.stderr:
-            raise AssertionError("preparation accepted an Armbian ref without the rk3588-1301 HDMI series")
+        # A non-empty file under the retired CAN override name is also refused.
+        retired_can.write_text("local content\n")
+        edited = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                                capture_output=True, text=True)
+        if edited.returncode == 0 or "not the empty override an earlier preparation staged" not in edited.stderr:
+            raise AssertionError("preparation accepted a non-empty retired CAN override")
+        retired_can.unlink()
+
+        # An Armbian ref that still ships either retired core patch predates the
+        # pinned stack and must be re-reviewed rather than built.
+        for retired_core in (can_name, hdmi_series_name):
+            core_file = core_dir / retired_core
+            core_file.write_text("Subject: retired\n")
+            old_ref = subprocess.run(["bash", str(PREPARE)], env=env, cwd=tmp,
+                                     capture_output=True, text=True)
+            core_file.unlink()
+            if old_ref.returncode == 0 or "still ships " + retired_core not in old_ref.stderr:
+                raise AssertionError(f"preparation accepted an Armbian ref that still ships {retired_core}")
 
         conf = config.read_text()
         for required in (

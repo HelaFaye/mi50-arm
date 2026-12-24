@@ -12,7 +12,7 @@ on:
         description: Pinned Armbian build-framework commit, tag, or branch
         type: string
         required: true
-        default: db15c9ea657a9723dfb62d0c862d17a33987d12a
+        default: 3342199060c4d79079e2bca39b31ef089697429a
 
 permissions:
   contents: read
@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 360
     env:
       MI50_BUILDER_ROOT: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}
-      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref || 'db15c9ea657a9723dfb62d0c862d17a33987d12a' }}
+      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref || '3342199060c4d79079e2bca39b31ef089697429a' }}
       MI50_BUILD_JOBS: '4'
       MI50_LLVM_JOBS: '4'
     steps:
@@ -76,7 +76,7 @@ jobs:
       contents: write
     env:
       MI50_BUILDER_ROOT: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}
-      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref || 'db15c9ea657a9723dfb62d0c862d17a33987d12a' }}
+      MI50_ARMBIAN_REF: ${{ inputs.armbian_ref || '3342199060c4d79079e2bca39b31ef089697429a' }}
       MI50_IMAGE_REPORT_DIR: ${{ vars.MI50_BUILDER_ROOT || '/mnt/mi50-builder' }}/mi50-image-report-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4

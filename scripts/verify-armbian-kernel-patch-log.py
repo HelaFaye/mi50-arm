@@ -11,6 +11,12 @@ ANSI_ESCAPE = re.compile(
     r"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))"
 )
 
+RETIRED_PATCHES = (
+    "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex",
+    "rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling",
+    "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector",
+)
+
 FAILURE_PATTERNS = (
     (re.compile(r"\bFAILED\s*:", re.IGNORECASE), "an individual patch reported FAILED"),
     (re.compile(r"\bProblem with\b.*\bpatch\b", re.IGNORECASE), "a patch application raised an error"),
@@ -27,7 +33,6 @@ def validate_log_text(
     *,
     family_config: str,
     kernel_source: str,
-    can_override: str,
 ) -> list[str]:
     """Return all missing success markers and detected patch failures."""
     normalized = ANSI_ESCAPE.sub("", content)
@@ -43,8 +48,11 @@ def validate_log_text(
     if f"KERNELBRANCH='{kernel_source}'" not in normalized:
         errors.append(f"Armbian did not select pinned kernel source {kernel_source}")
 
-    if "Skipping empty patch file" not in normalized or can_override not in normalized:
-        errors.append(f"Armbian did not report the empty CAN override as skipped: {can_override}")
+    # Armbian 3342199 removed the patches that the MI50 build used to shadow
+    # or repair; a log that still applies them comes from the wrong stack.
+    for retired in RETIRED_PATCHES:
+        if retired in normalized:
+            errors.append(f"Armbian patch log applies retired patch {retired}")
 
     for family in ("general-can-4", "general-can-5", "general-can-6"):
         if family not in normalized:
@@ -69,7 +77,6 @@ def main() -> int:
     parser.add_argument("--log", required=True, type=Path)
     parser.add_argument("--family-config", required=True)
     parser.add_argument("--kernel-source", required=True)
-    parser.add_argument("--can-override", required=True)
     args = parser.parse_args()
 
     try:
@@ -81,7 +88,6 @@ def main() -> int:
         content,
         family_config=args.family_config,
         kernel_source=args.kernel_source,
-        can_override=args.can_override,
     )
     if errors:
         for error in errors:

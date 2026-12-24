@@ -56,8 +56,8 @@ if re.search(r'\$CLEAN/\.git', before_clean_update):
 if 'fail "Refusing to use non-Git Armbian path: $path"' not in builder:
     raise SystemExit("update_armbian_checkout must still refuse a non-Git Armbian path")
 
-if 'declare -g KERNELBRANCH="commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60"' not in kernel_family_config:
-    raise SystemExit("Orange Pi 5 Plus current family override must pin Linux 6.18.68")
+if 'declare -g KERNELBRANCH="commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07"' not in kernel_family_config:
+    raise SystemExit("Orange Pi 5 Plus current family override must pin Linux 6.18.70")
 
 old_mount = '[".tmp"]="docker_kind_linux=anonymous docker_kind_darwin=anonymous"'
 new_mount = '[".tmp"]="docker_kind_linux=bind docker_kind_darwin=anonymous"'
@@ -243,7 +243,7 @@ for token in (
     "PREFER_DOCKER=yes",
     "scripts/verify-mi50-resolute-image.sh",
     "amdgpu_ttm.o",
-    "KERNEL_SOURCE_REF=commit:a3c82e3f4eda6662daba4bc5b67b4078cc76aa60",
+    "KERNEL_SOURCE_REF=commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07",
     "KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf",
     "kernel_family_config_sha256",
     "rocm_prefix_source_commit",
@@ -267,7 +267,7 @@ for token in (
     "prepare_image_tmpfs",
     "log-kernel-patches-to-git-*.log.ans",
     "verify-armbian-kernel-patch-log.py",
-    "USERPATCH_CAN_DIR",
+    "USERPATCH_KERNEL_DIR",
     "general-can-4",
     "general-can-5",
     "general-can-6",
@@ -347,10 +347,12 @@ for token in (
     if token not in kernel_checks:
         raise SystemExit(f"Kernel evidence handling is missing: {token}")
 for marker in ("0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts",
-               "general-can-1-skb-make-echo-skb-freeing-safe-in-any-IRQ-contex",
-               "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector", "amdgpu_ttm.o"):
+               "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector",
+               "rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling", "amdgpu_ttm.o"):
     if not re.search(re.escape(marker) + r"'? \"\$KERNEL_LOG_TEXT\"", kernel_checks):
         raise SystemExit(f"Kernel evidence check must read the kernel build log: {marker}")
+if "Kernel build log shows the retired rk3588-1301/1302 HDMI patches" not in kernel_checks:
+    raise SystemExit("Kernel evidence must reject a log that applies the retired HDMI patches")
 
 # Armbian's .log.ans logs carry ANSI colour codes inside values such as
 # KERNELBRANCH^[[0m=^[[0;34m'..., so no log check may grep a raw .ans log.
@@ -375,7 +377,7 @@ for token in (
     "PUSH_TO_GITHUB=",
     "PUSH_TO_REPO=",
     "KERNEL_SOURCE_REF",
-    "USERPATCH_CAN_DIR",
+    "USERPATCH_KERNEL_DIR",
     "general-can-4",
     "general-can-5",
     "general-can-6",
@@ -390,7 +392,8 @@ for token in (
 patch_log_checker = PATCH_LOG_CHECKER.read_text()
 for token in (
     "PATCH_ONLY is set, stopping.",
-    "Skipping empty patch file",
+    "RETIRED_PATCHES",
+    "rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector",
     "Done patching kernel",
     "FAILED",
     "Summary of failed patches",
@@ -496,7 +499,7 @@ for token in ("DT_NEEDED", "readelf", "resolve_in_root", "/usr/lib"):
 for token in (
     "rockchip-rk3588.conf",
     "kernel-patches-to-git",
-    "Linux 6.18.68",
+    "Linux 6.18.70",
     "PREFIX_INPUTS_SHA",
     "rocm_prefix_source_commit",
     "run-mi50-resolute-image-local.sh all",
@@ -534,11 +537,14 @@ CROSS_BUILDER = ROOT / "scripts/build-rocm-arm64-cross.sh"
 cross_builder = CROSS_BUILDER.read_text()
 PREPARE_IMAGE = ROOT / "scripts/prepare-mi50-resolute-image.sh"
 prepare_image = PREPARE_IMAGE.read_text()
-legacy_family_sha = "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9"
+legacy_family_shas = (
+    "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9",  # Linux 6.18.67
+    "2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a",  # Linux 6.18.68
+)
 for label, script in (("patch mode", builder), ("image preparation", prepare_image)):
     for token in (
-        legacy_family_sha,
-        "Migrating the exact previous Linux 6.18.67 family override",
+        *legacy_family_shas,
+        "Migrating a recognized previous Linux 6.18 family override",
         'sha256sum "$FAMILY_CONFIG"',
         'cmp -s "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"',
     ):
