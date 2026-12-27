@@ -77,17 +77,35 @@ on the persistent builder; compact stage reports and logs are also uploaded
 as workflow artifacts. No physical Orange Pi/MI50 test is performed by
 these CI jobs.
 
-**Dispatch status (2026-12-27):** PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30)
+**Dispatch and runner status (2026-12-27):** PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30)
 merged the workflow to the default branch `main` at commit
 [`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
 GitHub reports the **MI50 headless bring-up image** workflow as active.
-To dispatch manually, select `main` as the workflow dispatch ref.
 Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
 was dispatched with `main` selected at source commit
-`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its validation job passed;
-the kernel artifact job remains queued. No component build has yet been
-confirmed as started. This does not require building or publishing the
-desktop KDE image.
+`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed.
+The kernel job [161105906820](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078/job/161105906820)
+is still queued with labels `self-hosted`, `linux`, `x64`, and
+`mi50-image-builder`; GitHub reports `runner_id: 0` and an empty
+`runner_name`.
+
+The repository's **Settings → Actions → Runners** page was inspected
+read-only on 2026-12-27 and displayed **“There are no runners configured.”**
+This confirms that the repository has no registered self-hosted runner for
+the job to use. The blocker is runner provisioning/registration, not a slow
+kernel build, the workflow's validation, or the current standard CI. No
+component build or component audit has started, and no image has been
+assembled or published.
+
+Before dispatching another run, register one trusted repository-level
+x86-64 Linux runner and verify that the page lists it as **Idle** with the
+default `self-hosted`, `linux`, and `x64` labels plus the custom
+`mi50-image-builder` label. Prepare the dedicated persistent
+`/mnt/mi50-builder` filesystem, Docker access, and the storage/sudo
+requirements in the runner setup section below. Once it is online, recheck
+run #3 first: the existing queued job should be eligible for assignment, so
+do not create a duplicate run unless GitHub shows that run has become
+terminal. This does not require building or publishing the desktop KDE image.
 
 The first component stage requires at least 50 GiB free in the builder root;
 subsequent component stages require 20 GiB. The final image builder still
