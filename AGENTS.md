@@ -59,7 +59,7 @@ Applies to forks and to copied/vendored code, submodules, patches, generated cod
 
 This repository targets AMD Instinct MI50/gfx906 acceleration from ARM64 hosts, especially RK3588/Orange Pi 5 Plus, through kernel, ROCm, Vulkan, and llama.cpp integration.
 
-- Do not make a maintainer-operated persistent self-hosted GitHub Actions runner a prerequisite for image CI. Prefer managed ephemeral compute when its RAM, disk, timeout, workspace continuity, artifact retention, and cost are explicitly validated. Keep the local one-shot builder documented. Do not install a third-party GitHub App, authorize external repository access, enable paid compute, or add an external image-upload destination without explicit user authorization.
+- For image work that exceeds free GitHub-hosted CI resources, prefer a one-shot local build orchestrator that snapshots immutable source pins, requires successful free-CI evidence for the exact source SHA, reuses those CI results as validation gates, and produces the audited artifacts locally. Do not make a maintainer-operated persistent self-hosted runner, third-party runner App, paid compute, or external image-upload destination a prerequisite without explicit user authorization.
 
 - Read the current `README.md`, branch-specific plan/testing notes, build scripts, overlay manifests, and source patch provenance before changing compatibility code. Record the exact kernel, distro/toolchain, ROCm, Mesa, llama.cpp, GPU and host revisions.
 - Keep ARM64 cross-compilation, x86-64 host tests, QEMU guest tests, and real RK3588+MI50 execution as separate evidence categories. QEMU can test generic ARM64 userspace/kernel paths; it cannot emulate the gfx906 GPU, its VRAM, PCIe behavior, KFD, or ROCm execution.
