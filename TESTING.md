@@ -217,43 +217,47 @@ source commits, source-pin manifest digest, run ID/attempt, and hashed runner
 identity. The firmware stage explicitly supplies both firmware refs because
 Armbian's firmware-full artifact path does not load the board profile. Its
 Armbian firmware source is fetched without checking out the selected revision;
-the audit verifies the pinned commit object and exact \`git archive\`
+the audit verifies the pinned commit object and exact `git archive`
 invocation. Linux firmware is checked out at its pinned SHA.
 
-PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to \`main\` on
+PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to `main` on
 2026-12-27 as
-[\`9774a18138f35c9d14da9d0838f98688ae65f287\`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
-The workflow is active on the default branch (workflow ID \`470198282\`).
+[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
+The workflow is active on the default branch (workflow ID `470198282`).
 Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
-was dispatched on \`main\` at source commit
-\`6fa1dfe51b107de60c3aadbc65df94ae3a27462b\`. Its validation job passed;
-the kernel artifact job was still queued at the latest inspection. No
-component build, component audit, final image build, or image publication
-has yet been confirmed. A queued job is not evidence that the self-hosted
-builder has started.
+was dispatched after selecting `main` as the workflow dispatch ref, at source
+commit `6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job
+passed; the kernel artifact job remains queued. No component build, component
+audit, final image build, or image publication has been confirmed. A queued
+job is not evidence that the self-hosted builder has started.
 
-Latest standard CI on the same \`main\` commit passed in full:
-[52101916737](https://github.com/HelaFaye/mi50-arm/actions/runs/52101916737).
-All four jobs completed successfully: shell/static and policy checks,
-ARM64 QEMU MI50 discovery/KFD/service-path coverage, ARM64 AMDGPU TTM object
-compilation, and the native ARM64 Resolute image customizer test.
+Latest standard CI on main commit
+`e1854d01e1e36bd433f8d66849ca32157fdbc96d`:
+[run 52102569735](https://github.com/HelaFaye/mi50-arm/actions/runs/52102569735)
+failed only the headless pipeline documentation assertion in the `checks`
+job. The other steps in that job passed, as did ARM64 QEMU discovery/KFD,
+the ARM64 AMDGPU TTM object compile, and the native ARM64 Resolute customizer
+job. The assertion exposed escaped Markdown code-span delimiters and wording
+that did not match the documented `main` dispatch procedure; this update
+corrects both. The documentation-only correction will be checked by the
+resulting main-branch CI run.
 
 The corresponding gfx906 compile workflow
-[52101916661](https://github.com/HelaFaye/mi50-arm/actions/runs/52101916661)
-had both x86_64 and ARM64 libdrm builds pass; the gfx906 HSACO and
-bitsandbytes HIP compile remained in progress at the latest inspection. The
-full self-hosted MI50 ROCm/PyTorch/bitsandbytes job was skipped. These checks
-do not prove physical GPU execution.
+[run 52102569755](https://github.com/HelaFaye/mi50-arm/actions/runs/52102569755)
+passed both x86_64 and ARM64 libdrm builds, gfx906 HSACO generation, and the
+bitsandbytes HIP backend compile. The full self-hosted MI50 ROCm/PyTorch/
+bitsandbytes job was skipped. These checks do not prove physical GPU execution.
 
 The earlier merge-commit standard CI attempt encountered repeated HTTP 503
-responses while retrieving the pinned Armbian \`mountpoints.sh\` for an
-existing policy check. \`tests/test-mi50-resolute-ci.py\` now retries only
+responses while retrieving the pinned Armbian `mountpoints.sh` for an
+existing policy check. `tests/test-mi50-resolute-ci.py` now retries only
 transient HTTP 500/502/503/504 responses with bounded backoff and has a
-regression test confirming HTTP 404 is rejected immediately. The corrected
-policy check passed on the latest \`main\` CI run.
+regression test confirming HTTP 404 is rejected immediately. That corrected
+policy check passed in the standard CI run on `6fa1dfe`.
 
-\`tests/test-mi50-headless-bringup-ci.py\` checks immutable source pins,
-stage gates, workflow sequencing, and non-publication contracts. The manual
-headless run remains the first real build attempt; component outputs and
-audits, final image, peak disk consumption, and stage timings remain
-unmeasured. No physical Orange Pi 5 Plus or MI50 qualification is implied.
+`tests/test-mi50-headless-bringup-ci.py` checks immutable source pins,
+stage gates, workflow sequencing, documentation, and non-publication
+contracts. The manual headless run remains the first real component build
+attempt; component outputs and audits, final image, peak disk consumption,
+and stage timings remain unmeasured. No physical Orange Pi 5 Plus or MI50
+qualification is implied.
