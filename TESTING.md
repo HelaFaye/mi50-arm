@@ -257,8 +257,21 @@ Free-CI baseline used when designing the gate:
 - gfx906 compile [#52148247953](https://github.com/HelaFaye/mi50-arm/actions/runs/52148247953)
   on the same commit: completed successfully. It is informational for this
   headless image and is not a gate.
-- The local Armbian component and final-image stages have not yet been run.
-  No physical Orange Pi 5 Plus boot or MI50 GPU qualification is implied.
+- The first local run was started on 2026-12-27 using builder root
+  `/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7/mi50-builder`.
+  The exact-source CI-evidence gate passed, and the component helper cloned
+  Armbian at `3342199060c4d79079e2bca39b31ef089697429a` and staged the
+  headless profile. It stopped before invoking the kernel build because plain
+  `git apply --check` rejected the zero-context Docker `.tmp` patch. No
+  kernel, boot-chain, firmware package, or image was built. The user's existing
+  source snapshot and staged Armbian checkout are preserved; do not delete or
+  clean them to recover from this pre-build failure.
+- The patch is being changed to include context from the exact pinned Armbian
+  file. A deterministic regression in `tests/test-mi50-headless-bringup-ci.py`
+  now exercises normal apply/check/reverse against a committed excerpt from
+  that Armbian pin. Exact-head CI must pass this regression before retrying the
+  component build.
+- No physical Orange Pi 5 Plus boot or MI50 GPU qualification is implied.
 
 The standard `ci.yml` workflow now runs
 `tests/test-mi50-headless-ci-evidence.py` to cover successful evidence,
@@ -266,3 +279,27 @@ wrong-SHA rejection, pending/failed jobs, mismatched job SHAs, and refusal to
 overwrite prior evidence. `tests/test-mi50-headless-bringup-ci.py` validates
 the local orchestration, immutable pins, sequential component audits, and
 manifest/evidence binding.
+
+
+### 2026-12-27 — first local build attempt: patch-application blocker
+
+The local preflight passed on source commit `e974f24de0e050d130b8ac3c98c296206d11502d`
+with 30 GiB RAM and 125 GiB free builder storage. Standard CI run
+[#52153978137](https://github.com/HelaFaye/mi50-arm/actions/runs/52153978137)
+passed all four required jobs and its exact-SHA evidence was written locally.
+
+The first local component stage cloned the pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a`, staged the headless profile,
+then stopped at the Docker `.tmp` compatibility patch's
+`git apply --check`. The target source line was identical to the patch's
+old line; the hunk had zero context, which ordinary `git apply` rejects by
+default. No component compilation or image assembly began.
+
+The fix adds the surrounding lines from the pinned Armbian
+`lib/functions/host/mountpoints.sh` excerpt and a regression that initializes
+a temporary Git checkout, checks/applies/reverse-checks the patch using
+ordinary `git apply`, then verifies the original fixture is restored. The
+regression is part of standard `ci.yml`; it must pass on the revised PR head
+before the local build is retried. The previous source snapshot and generated
+Armbian checkout under the builder root are retained and must not be removed
+as a cleanup shortcut.

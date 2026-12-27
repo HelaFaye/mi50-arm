@@ -94,6 +94,38 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
 
 ARMBIAN_FIRMWARE_OBJECT_FOUND = fetched_firmware_commit_is_found_without_checkout()
 
+
+def docker_tmp_patch_applies_and_reverses() -> bool:
+    # The fixture is an exact excerpt from armbian/build at the immutable
+    # MI50_ARMBIAN_FRAMEWORK_COMMIT. Exercise Git's normal context-aware mode.
+    fixture = ROOT / "tests/fixtures/mi50-headless/armbian-mountpoints-at-3342199060c4d79079e2bca39b31ef089697429a.sh"
+    patch = ROOT / "armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
+    with tempfile.TemporaryDirectory(prefix="mi50-docker-tmp-patch-test-") as temp:
+        checkout = Path(temp)
+        target = checkout / "lib/functions/host/mountpoints.sh"
+        target.parent.mkdir(parents=True)
+        original = fixture.read_bytes()
+        target.write_bytes(original)
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "add", "lib/functions/host/mountpoints.sh"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "Armbian fixture"], check=True, capture_output=True)
+        try:
+            subprocess.run(["git", "-C", str(checkout), "apply", "--check", str(patch)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(checkout), "apply", str(patch)], check=True, capture_output=True)
+            patched = target.read_text(encoding="utf-8")
+            if '[".tmp"]="docker_kind_linux=bind docker_kind_darwin=anonymous"' not in patched:
+                return False
+            subprocess.run(["git", "-C", str(checkout), "apply", "--reverse", "--check", str(patch)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(checkout), "apply", "--reverse", str(patch)], check=True, capture_output=True)
+            return target.read_bytes() == original
+        except subprocess.CalledProcessError:
+            return False
+
+
+DOCKER_TMP_PATCH_ROUNDTRIP = docker_tmp_patch_applies_and_reverses()
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -172,6 +204,7 @@ checks = {
         and "Headless MI50" not in LOCAL
         and "MI50_CI_EVIDENCE_PATH" in LOCAL
     ),
+    "Docker .tmp patch applies and reverses with standard git apply against the pinned Armbian excerpt": DOCKER_TMP_PATCH_ROUNDTRIP,
     "CI evidence requires ARM64 QEMU, AMDGPU TTM, and Resolute customizer": all(
         name in CI_EVIDENCE for name in (
             "MI50 discovery, KFD ABI and Resolute support paths (ARM64 QEMU)",

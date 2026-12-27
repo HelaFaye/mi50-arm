@@ -193,9 +193,12 @@ The pinned Armbian Docker launcher normally maps `.tmp` from an anonymous
 Docker volume. On hosts where Docker's data-root inherits restrictive
 `nodev` or `noexec` flags from an external filesystem, that volume fails
 Armbian's temporary-directory safety check. The MI50 builder applies a small,
-version-checked patch to the isolated Armbian checkout so Linux bind-mounts
-`.tmp` from a dedicated host workspace mounted with `dev,exec,nosuid`. The
-external filesystem and Docker data-root retain their original mount flags.
+version-checked, context-anchored patch to the isolated Armbian checkout so
+Linux bind-mounts `.tmp` from a dedicated host workspace mounted with
+`dev,exec,nosuid`. The patch applies with ordinary `git apply` (without the
+zero-context override) and is regression-tested against an excerpt from the
+exact pinned Armbian framework commit. The external filesystem and Docker
+data-root retain their original mount flags.
 The workspace is unmounted after the Armbian stage. Interactive local
 builds refresh sudo before image assembly and keep the sudo timestamp
 alive through long Docker/kernel/rootfs operations; noninteractive
