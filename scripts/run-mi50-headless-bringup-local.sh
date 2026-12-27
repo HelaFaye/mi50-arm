@@ -145,7 +145,7 @@ else
   SOURCE_STAGE="$BUILDER_ROOT/source/.mi50-arm-$RUN_ID"
   [ ! -e "$SOURCE_STAGE" ] && [ ! -L "$SOURCE_STAGE" ] || fail "Temporary source path already exists: $SOURCE_STAGE"
   log "Cloning the exact source snapshot $SOURCE_SHA."
-  git clone --filter=blob:none --no-checkout "$REPO_URL" "$SOURCE_STAGE"
+  git clone --filter=blob:none --depth 1 --single-branch --branch "$SOURCE_REF" --no-checkout "$REPO_URL" "$SOURCE_STAGE"
   git -C "$SOURCE_STAGE" fetch --depth 1 origin "$SOURCE_SHA"
   git -C "$SOURCE_STAGE" checkout --detach FETCH_HEAD
   [ "$(git -C "$SOURCE_STAGE" rev-parse HEAD)" = "$SOURCE_SHA" ] || fail 'Fetched source snapshot SHA mismatch.'
@@ -263,7 +263,6 @@ log 'Stage 3/4: build and audit Armbian and Linux firmware.'
 bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" firmware
 log 'Stage 4/4: assemble and audit the headless Resolute image.'
 bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-image.sh" image
-cp -- "$CI_EVIDENCE_PATH" "$REPORT_DIR/ci-evidence.json"
 
 log 'All four local build and audit stages completed.'
 log "Image report: $REPORT_DIR"
