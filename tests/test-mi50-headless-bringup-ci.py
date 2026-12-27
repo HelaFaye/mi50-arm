@@ -70,7 +70,7 @@ checks = {
         "verify-mi50-bringup-stage-gates.py" in IMAGE and "kernel,bootchain,firmware" in IMAGE
     ),
     "final image manifest validates canonical firmware source repositories": (
-        "armbian-firmware repository" in VERIFY and "linux-firmware repository" in VERIFY
+        "armbian_firmware_repository" in VERIFY and "linux_firmware_repository" in VERIFY
     ),
     "workflow uses built-in runner identity without unsupported runner context expressions": (
         "runner.name" not in WORKFLOW
