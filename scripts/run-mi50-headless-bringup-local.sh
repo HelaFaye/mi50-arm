@@ -1,0 +1,272 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+fail() { printf '[mi50-headless-local] ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[mi50-headless-local] %s\n' "$*"; }
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/run-mi50-headless-bringup-local.sh [--check-only]
+
+Pulls an exact, clean snapshot of the selected mi50-arm branch, verifies that
+the required free-CI jobs passed for that exact commit, then builds and audits
+the headless Orange Pi 5 Plus image locally. It never publishes the image.
+
+Options:
+  --check-only  Pull source and verify pins, CI evidence and host prerequisites;
+                do not start any Armbian component or image build.
+  -h, --help    Show this help.
+
+Environment:
+  MI50_SOURCE_REF       Git branch to pull (default: main).
+  MI50_BUILDER_ROOT     Persistent build storage (default: $HOME/mi50-builder).
+  GH_TOKEN or GITHUB_TOKEN  Optional GitHub token for Actions API rate limits.
+  MI50_CONTAINERD_ROOT  Optional external Docker containerd image/snapshot root.
+
+Requirements:
+  x86_64 Linux, 24 GiB RAM, 120 GiB free builder storage, Docker, curl, Git,
+  Python 3, Zstandard, ext4/loop/mount utilities, and sudo access for loop
+  mounts. Arch Linux is supported via Armbian's Debian Trixie Docker build path.
+
+The CI evidence gate requires successful exact-commit results from:
+  - standard source/static checks;
+  - ARM64 QEMU discovery/KFD tests;
+  - ARM64 AMDGPU TTM object compilation;
+  - the native ARM64 Resolute customizer test.
+
+The gfx906 compile workflow is not required: this headless image excludes ROCm
+userspace. Existing free-CI jobs upload no reusable image/kernel binaries, so
+their pass results are recorded as evidence; the pinned Armbian build still
+produces the actual kernel, boot-chain, firmware and image artifacts.
+USAGE
+}
+
+CHECK_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --check-only) CHECK_ONLY=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; fail "Unknown argument: $arg" ;;
+  esac
+done
+
+SOURCE_REF=$(printenv MI50_SOURCE_REF 2>/dev/null || true)
+[ -n "$SOURCE_REF" ] || SOURCE_REF=main
+REPO_URL=https://github.com/HelaFaye/mi50-arm.git
+API_BASE=https://api.github.com/repos/HelaFaye/mi50-arm
+BUILDER_ROOT=$(printenv MI50_BUILDER_ROOT 2>/dev/null || true)
+[ -n "$BUILDER_ROOT" ] || BUILDER_ROOT="$HOME/mi50-builder"
+
+for cmd in git curl python3 sha256sum awk df docker sudo losetup mount umount \
+  mountpoint mkfs.ext4 truncate findmnt find sed sort cut tee fdisk blkid \
+  zstd stat realpath hostname date; do
+  command -v "$cmd" >/dev/null 2>&1 || fail "Missing host prerequisite: $cmd"
+done
+
+[ "$(uname -s)" = Linux ] || fail "Expected Linux; found $(uname -s)."
+[ "$(uname -m)" = x86_64 ] || fail "Expected x86_64; found $(uname -m)."
+[[ "$SOURCE_REF" != -* ]] || fail "Invalid source branch name: $SOURCE_REF"
+git check-ref-format "refs/heads/$SOURCE_REF" >/dev/null 2>&1 || fail "Invalid source branch name: $SOURCE_REF"
+
+mkdir -p "$BUILDER_ROOT"
+[ ! -L "$BUILDER_ROOT" ] || fail "Refusing symlink builder root: $BUILDER_ROOT"
+BUILDER_ROOT=$(cd "$BUILDER_ROOT" && pwd -P)
+FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
+[[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space at $BUILDER_ROOT"
+MIN_FREE_KB=$((120 * 1024 * 1024))
+[ "$FREE_KB" -ge "$MIN_FREE_KB" ] || fail "Need at least 120 GiB free at $BUILDER_ROOT; found $((FREE_KB / 1024 / 1024)) GiB."
+
+MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+[[ "$MEM_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine system RAM.'
+[ "$MEM_KB" -ge $((24 * 1024 * 1024)) ] || fail "Need at least 24 GiB RAM; found $((MEM_KB / 1024 / 1024)) GiB."
+
+log "Builder root: $BUILDER_ROOT"
+log "Available builder storage: $((FREE_KB / 1024 / 1024)) GiB"
+log "Host RAM: $((MEM_KB / 1024 / 1024)) GiB"
+log "Source branch: $SOURCE_REF"
+
+# The local build uses the same root-owned loop-mount operations as Armbian's
+# existing Docker .tmp compatibility path. Authenticate interactively once;
+# sudo's timestamp is kept fresh while the long build is running.
+sudo -v || fail 'sudo authorization is required for loop-device mounting.'
+docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to this user.'
+sudo -n losetup -f >/dev/null 2>&1 || fail 'Could not reserve/check a free loop device.'
+sudo -n mount --version >/dev/null 2>&1 || fail 'sudo mount is unavailable.'
+sudo -n umount --version >/dev/null 2>&1 || fail 'sudo umount is unavailable.'
+
+RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+RUN_ID="local-$RUN_STAMP-$$"
+WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mi50-headless-local.XXXXXX")
+SUDO_KEEPALIVE_PID=
+cleanup() {
+  if [ -n "$SUDO_KEEPALIVE_PID" ]; then
+    kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+    wait "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+  fi
+  if [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ]; then
+    rm -rf -- "$WORK_DIR"
+  fi
+}
+trap cleanup EXIT
+
+api_get() {
+  local api_path=$1 output=$2 token
+  token=$(printenv GH_TOKEN 2>/dev/null || true)
+  [ -n "$token" ] || token=$(printenv GITHUB_TOKEN 2>/dev/null || true)
+  if [ -n "$token" ]; then
+    curl --fail --silent --show-error --location --retry 5 --retry-delay 2 --retry-max-time 60 \
+      -H 'Accept: application/vnd.github+json' \
+      -H 'X-GitHub-Api-Version: 2022-11-28' \
+      -H "Authorization: Bearer $token" \
+      "$API_BASE/$api_path" -o "$output"
+  else
+    curl --fail --silent --show-error --location --retry 5 --retry-delay 2 --retry-max-time 60 \
+      -H 'Accept: application/vnd.github+json' \
+      -H 'X-GitHub-Api-Version: 2022-11-28' \
+      "$API_BASE/$api_path" -o "$output"
+  fi
+}
+
+log 'Resolving the current source branch head from GitHub.'
+SOURCE_LINE=$(git ls-remote "$REPO_URL" "refs/heads/$SOURCE_REF" | awk 'NR == 1 {print $1}')
+[[ "$SOURCE_LINE" =~ ^[0-9a-f]{40}$ ]] || fail "Could not resolve refs/heads/$SOURCE_REF from $REPO_URL."
+SOURCE_SHA=$SOURCE_LINE
+SOURCE_DIR="$BUILDER_ROOT/source/mi50-arm-$SOURCE_SHA"
+mkdir -p "$BUILDER_ROOT/source"
+
+if [ -e "$SOURCE_DIR" ] || [ -L "$SOURCE_DIR" ]; then
+  [ ! -L "$SOURCE_DIR" ] || fail "Refusing symlink source snapshot: $SOURCE_DIR"
+  [ -d "$SOURCE_DIR/.git" ] || [ -f "$SOURCE_DIR/.git" ] || fail "Existing source snapshot is not a Git checkout: $SOURCE_DIR"
+  [ "$(git -C "$SOURCE_DIR" remote get-url origin)" = "$REPO_URL" ] || fail "Existing source snapshot has an unexpected origin: $SOURCE_DIR"
+  [ "$(git -C "$SOURCE_DIR" rev-parse HEAD)" = "$SOURCE_SHA" ] || fail "Existing source snapshot is not at $SOURCE_SHA."
+  [ -z "$(git -C "$SOURCE_DIR" status --porcelain)" ] || fail "Existing source snapshot is dirty: $SOURCE_DIR"
+  log "Reusing verified clean source snapshot $SOURCE_SHA."
+else
+  SOURCE_STAGE="$BUILDER_ROOT/source/.mi50-arm-$RUN_ID"
+  [ ! -e "$SOURCE_STAGE" ] && [ ! -L "$SOURCE_STAGE" ] || fail "Temporary source path already exists: $SOURCE_STAGE"
+  log "Cloning the exact source snapshot $SOURCE_SHA."
+  git clone --filter=blob:none --no-checkout "$REPO_URL" "$SOURCE_STAGE"
+  git -C "$SOURCE_STAGE" fetch --depth 1 origin "$SOURCE_SHA"
+  git -C "$SOURCE_STAGE" checkout --detach FETCH_HEAD
+  [ "$(git -C "$SOURCE_STAGE" rev-parse HEAD)" = "$SOURCE_SHA" ] || fail 'Fetched source snapshot SHA mismatch.'
+  [ -z "$(git -C "$SOURCE_STAGE" status --porcelain)" ] || fail 'Fetched source snapshot is not clean.'
+  mv -- "$SOURCE_STAGE" "$SOURCE_DIR"
+fi
+
+REPO_ROOT=$SOURCE_DIR
+source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"
+for pin in "$MI50_ARMBIAN_FRAMEWORK_COMMIT" "$MI50_KERNEL_SOURCE_COMMIT" \
+  "$MI50_UBOOT_COMMIT" "$MI50_RKBIN_COMMIT" \
+  "$MI50_ARMBIAN_FIRMWARE_COMMIT" "$MI50_LINUX_FIRMWARE_COMMIT"; do
+  [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || fail "Source pin is not a full immutable commit SHA: $pin"
+done
+[ "$MI50_UBOOT_REF" = "commit:$MI50_UBOOT_COMMIT" ] || fail 'U-Boot ref/commit mismatch.'
+[ "$MI50_RKBIN_REF" = "commit:$MI50_RKBIN_COMMIT" ] || fail 'rkbin ref/commit mismatch.'
+[ "$MI50_ARMBIAN_FIRMWARE_REF" = "commit:$MI50_ARMBIAN_FIRMWARE_COMMIT" ] || fail 'Armbian firmware ref/commit mismatch.'
+[[ "$MI50_LINUX_FIRMWARE_REF" == tag:* ]] || fail 'Linux firmware ref must remain an explicit tag.'
+PINS_SHA256=$(sha256sum "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env" | awk '{print $1}')
+
+log "Pulled mi50-arm source: $SOURCE_SHA"
+log "Armbian framework: $MI50_ARMBIAN_FRAMEWORK_COMMIT"
+log "Linux kernel: $MI50_KERNEL_SOURCE_COMMIT"
+log "Radxa U-Boot: $MI50_UBOOT_COMMIT"
+log "Armbian rkbin: $MI50_RKBIN_COMMIT"
+log "Armbian firmware: $MI50_ARMBIAN_FIRMWARE_COMMIT"
+log "Linux firmware: $MI50_LINUX_FIRMWARE_REF ($MI50_LINUX_FIRMWARE_COMMIT)"
+log "Source-pin manifest SHA-256: $PINS_SHA256"
+
+# This image intentionally excludes ROCm. Standard CI already validates source
+# contracts, ARM64 QEMU/KFD paths, the AMDGPU TTM patch compile, and the ARM64
+# Resolute customizer. Require those exact results for the exact pulled commit.
+BRANCH_QUERY=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$SOURCE_REF")
+api_get "actions/workflows/ci.yml/runs?branch=$BRANCH_QUERY&per_page=100" "$WORK_DIR/ci-runs.json"
+python3 - "$WORK_DIR/ci-runs.json" "$SOURCE_SHA" "$SOURCE_REF" "$WORK_DIR/ci-run.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+source = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+expected_sha, expected_branch, output = sys.argv[2], sys.argv[3], Path(sys.argv[4])
+runs = source.get("workflow_runs", [])
+matches = [
+    run for run in runs
+    if run.get("head_sha") == expected_sha
+    and run.get("head_branch") == expected_branch
+    and run.get("event") == "push"
+]
+if not matches:
+    raise SystemExit(
+        f"No push-triggered standard CI run was found for {expected_branch}@{expected_sha}. "
+        "Wait for the branch's CI run, then run this script again."
+    )
+selected = max(matches, key=lambda run: (run.get("created_at", ""), run.get("run_number", 0)))
+output.write_text(json.dumps(selected, indent=2) + "\n", encoding="utf-8")
+print(f"Selected standard CI run {selected.get('id')} ({selected.get('status')}/{selected.get('conclusion')}).")
+PY
+CI_RUN_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$WORK_DIR/ci-run.json")
+api_get "actions/runs/$CI_RUN_ID/jobs?per_page=100" "$WORK_DIR/ci-jobs.json"
+python3 "$REPO_ROOT/scripts/verify-mi50-headless-ci-evidence.py" \
+  --run-json "$WORK_DIR/ci-run.json" --jobs-json "$WORK_DIR/ci-jobs.json" \
+  --expected-sha "$SOURCE_SHA" --expected-branch "$SOURCE_REF" \
+  --output "$WORK_DIR/ci-evidence.json"
+
+source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
+mi50_check_docker_storage "$BUILDER_ROOT" headless
+[ -s /etc/machine-id ] || fail 'Persistent /etc/machine-id is required for cross-stage builder identity.'
+BUILDER_NAME="local-$(hostname -s 2>/dev/null || hostname)"
+RUN_ATTEMPT=1
+RUN_ROOT="$BUILDER_ROOT/mi50-bringup-runs/$RUN_ID-$RUN_ATTEMPT-$SOURCE_SHA"
+CI_EVIDENCE_DIR="$BUILDER_ROOT/mi50-bringup-ci-evidence"
+CI_EVIDENCE_PATH="$CI_EVIDENCE_DIR/$RUN_ID.json"
+REPORT_DIR="$RUN_ROOT/image"
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  log 'Preflight passed. No Armbian source trees, component artifacts or image outputs were built.'
+  log "Exact source: $SOURCE_SHA"
+  log "Standard CI evidence: $CI_RUN_ID (all required jobs passed)"
+  log "Builder storage: $((FREE_KB / 1024 / 1024)) GiB free"
+  log "Docker storage: $DOCKER_ROOT"
+  exit 0
+fi
+
+[ ! -e "$RUN_ROOT" ] && [ ! -L "$RUN_ROOT" ] || fail "Run directory already exists; refusing to overwrite: $RUN_ROOT"
+[ ! -e "$CI_EVIDENCE_PATH" ] && [ ! -L "$CI_EVIDENCE_PATH" ] || fail "CI evidence path already exists: $CI_EVIDENCE_PATH"
+mkdir -p "$CI_EVIDENCE_DIR"
+cp -- "$WORK_DIR/ci-evidence.json" "$CI_EVIDENCE_PATH"
+
+sudo_keepalive() {
+  while kill -0 "$1" 2>/dev/null; do
+    sudo -n -v 2>/dev/null || true
+    sleep 60
+  done
+}
+sudo_keepalive "$$" &
+SUDO_KEEPALIVE_PID=$!
+
+export MI50_BUILDER_ROOT="$BUILDER_ROOT"
+export MI50_BRINGUP_RUN_DIR="$RUN_ROOT"
+export MI50_BRINGUP_REPORT_DIR="$REPORT_DIR"
+export MI50_RUNNER_NAME="$BUILDER_NAME"
+export MI50_CI_EVIDENCE_PATH="$CI_EVIDENCE_PATH"
+export GITHUB_SHA="$SOURCE_SHA"
+export GITHUB_RUN_ID="$RUN_ID"
+export GITHUB_RUN_ATTEMPT="$RUN_ATTEMPT"
+
+log "Starting one-shot local build $RUN_ID."
+log "Builder identity: $BUILDER_NAME (machine ID is recorded only as a SHA-256 fingerprint)."
+log "Free-CI evidence: $CI_EVIDENCE_PATH"
+log 'Stage 1/4: build and audit the Linux kernel artifact.'
+bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" kernel
+log 'Stage 2/4: build and audit the RK3588 U-Boot/rkbin boot chain.'
+bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" bootchain
+log 'Stage 3/4: build and audit Armbian and Linux firmware.'
+bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" firmware
+log 'Stage 4/4: assemble and audit the headless Resolute image.'
+bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-image.sh" image
+cp -- "$CI_EVIDENCE_PATH" "$REPORT_DIR/ci-evidence.json"
+
+log 'All four local build and audit stages completed.'
+log "Image report: $REPORT_DIR"
+log "Stage attestations and logs: $RUN_ROOT"
+log "Armbian work/cache: $BUILDER_ROOT/ArmbianOPi5P"
+log 'No release, public upload or external image transfer was performed.'
