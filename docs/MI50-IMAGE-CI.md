@@ -31,128 +31,105 @@ when Docker Engine is available. See the
 [official Armbian build requirements](https://docs.armbian.com/build-framework/getting-started/)
 and [Docker build instructions](https://docs.armbian.com/build-framework/building-with-docker/).
 
-## Headless MI50 bring-up: staged CI pipeline
+## Headless MI50 bring-up: one-shot local build
 
-The headless diagnostic image has a separate manual-only workflow named
-**MI50 headless bring-up image**. It is independent of the KDE desktop image
-and does not build or install the ROCm userspace payload. It uses the
-dedicated self-hosted mi50-image-builder runner and persistent builder root
-at /mnt/mi50-builder.
+The headless diagnostic image is separate from the KDE desktop image and
+intentionally excludes ROCm userspace. The part that cannot be completed by
+the free GitHub-hosted CI runners is the actual Armbian artifact/image build:
+the pinned ARM64 kernel package, RK3588 U-Boot/rkbin boot chain, firmware
+packages, final headless Resolute image, and their audits.
 
-The pipeline is deliberately sequential because all component jobs reuse
-one pinned Armbian checkout, its source/package caches, and the same Docker
-temporary workspace:
+The former **MI50 headless bring-up image** Actions workflow was retired from
+this branch. It required a repository self-hosted runner that was not
+configured, so run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
+remained queued after its validation job. No kernel/component build began and
+no image was produced. Do not register a runner or dispatch that retired
+workflow again.
 
-1. **Kernel:** runs Armbian's kernel artifact command with the MI50 AMDGPU
-   extension and audits the kernel package, config, module, source checkout,
-   and non-coherent GTT patch evidence.
-2. **Boot chain:** runs Armbian's uboot artifact command and audits the
-   Radxa U-Boot package/metadata, the pinned Armbian rkbin checkout, the
-   RK3588 DDR and BL31 blobs, and the spl-blobs boot scenario. Armbian uses
-   the pinned rkbin BL31 blob here; a separate TF-A build is not implied.
-3. **Firmware:** runs firmware-full and audits the selected Armbian
-   firmware commit object (Armbian archives it by SHA without checking it
-   out), the exact Linux firmware checkout, both selected refs and resolved
-   commits, the full firmware package, and Vega20 firmware files. This
-   command uses Armbian's no-board artifact path, so both firmware refs are
-   passed explicitly instead of relying on the board profile.
-4. **Image:** verifies all three prior stage attestations, builds the
-   headless Resolute image using the retained Armbian artifact cache, and
-   runs the read-only rootfs/image-integrity verifier.
+Use `scripts/run-mi50-headless-bringup-local.sh` for the remaining build. It
+does not require GitHub-hosted runner upgrades, a self-hosted runner, a third
+party Actions app, `gh`, or paid compute. The script:
 
-Every component stage retains its Armbian log, structured audit report,
-package digest, and an attestation containing the MI50 commit, Armbian
-framework commit, source-pin manifest digest, run ID/attempt, and a hashed
-runner-machine identity. These are SHA-256-bound attestations, not
-cryptographic signatures. The next stage rejects missing, failed, stale, or
-mismatched evidence. The final image job repeats those checks before
-assembly. Runner name and machine fingerprint must match across all jobs;
-if GitHub schedules a job on another machine, the pipeline fails closed
-rather than silently using a different workspace.
+1. Resolves the selected Git branch (default `main`) to an exact commit SHA,
+   then fetches a clean detached source snapshot into
+   `$MI50_BUILDER_ROOT/source/mi50-arm-<commit>`. It does not modify the
+   checkout from which the script was launched.
+2. Reads the immutable source pins from
+   `armbian/config/mi50-bringup-source-pins.env` in that snapshot and checks
+   each repository commit/ref relationship before any Armbian build begins.
+3. Requires the standard `ci.yml` run for that exact commit and verifies
+   these jobs are completed successfully: `checks`, ARM64 QEMU discovery/KFD,
+   ARM64 AMDGPU TTM object compilation, and the native ARM64 Resolute
+   customizer. Their run and job IDs are written to `ci-evidence.json`.
+4. Runs the existing audited kernel, boot-chain, firmware, and final-image
+   build helpers sequentially on the same local host. Each component produces
+   its own log, audit report, package hashes and SHA-256-bound attestation;
+   later stages reject missing, failed, stale or mismatched evidence.
+5. Adds the exact-commit free-CI evidence and its SHA-256 to the final image
+   manifest. Raw image, compressed image, checksums, manifest, evidence,
+   component attestations and logs remain in the local builder root.
 
-The workflow is manual-only, serializes use of the image-builder pool, and
-has read-only repository permissions. It does not publish a GitHub release
-or prerelease. The raw and compressed image, checksums, and manifest remain
-on the persistent builder; compact stage reports and logs are also uploaded
-as workflow artifacts. No physical Orange Pi/MI50 test is performed by
-these CI jobs.
+### What is reused from free CI
 
-**Dispatch and runner status (2026-12-27):** PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30)
-merged the workflow to the default branch `main` at commit
-[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
-GitHub reports the **MI50 headless bring-up image** workflow as active.
-Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
-was dispatched with `main` selected at source commit
-`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed.
-The kernel job [161105906820](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078/job/161105906820)
-is still queued with labels `self-hosted`, `linux`, `x64`, and
-`mi50-image-builder`; GitHub reports `runner_id: 0` and an empty
-`runner_name`.
+The standard CI workflow is the source of reusable *validation results*,
+not prebuilt image components. The workflow currently uploads no reusable
+kernel, boot-chain, firmware or image binaries. The ARM64 `amdgpu_ttm.o`
+object is a compile check against the pinned Linux source; it is not a
+substitute for the Armbian-configured kernel package and is not injected into
+the image. The local Armbian build still creates and audits the actual package.
 
-The repository's **Settings → Actions → Runners** page was inspected
-read-only on 2026-12-27 and displayed **“There are no runners configured.”**
-This confirms that the repository has no registered self-hosted runner for
-the job to use. The blocker is runner provisioning/registration, not a slow
-kernel build, the workflow's validation, or the current standard CI. No
-component build or component audit has started, and no image has been
-assembled or published.
+The gfx906 compile workflow is deliberately not a prerequisite here because
+the headless image includes no ROCm userspace payload. Its HSACO and
+bitsandbytes compile results apply to the separate ROCm development path, not
+to this diagnostic image.
 
-To dispatch manually, select `main` as the workflow dispatch ref.
-The maintainer has rejected operating a self-hosted runner. Do not provision
-or register one, and do not dispatch another run using this current workflow:
-run #3 cannot progress without a runner that the maintainer does not intend
-to host. The image CI path is blocked pending migration to a managed,
-ephemeral runner service. This does not require building or publishing the
-desktop KDE image.
+### Run the local build
 
-### Managed ephemeral runner evaluation — 2026-12-27
+The bootstrap script can be downloaded without cloning the repository
+manually; it fetches the exact current source branch itself:
 
-Ubicloud is a candidate managed GitHub Actions runner provider; it is not yet
-approved or integrated. Its documented `ubicloud-standard-16` runner is
-Ubuntu 24.04 x64 with 16 vCPUs, 64 GiB RAM, and 300 GiB disk, exceeding this
-pipeline's documented 24 GiB RAM and 120 GiB persistent-workspace requirements.
-Ubicloud provisions a clean ephemeral VM for each job and deletes the VM and
-its block storage after the job. It does not require the maintainer to operate
-a runner host.
+```bash
+curl -fsSLo run-mi50-headless-bringup-local.sh \
+  https://raw.githubusercontent.com/HelaFaye/mi50-arm/main/scripts/run-mi50-headless-bringup-local.sh
 
-A safe first migration would put kernel, boot-chain, firmware, and image
-build/audit commands into sequential steps of one job on that ephemeral VM.
-This preserves the current shared Armbian checkout, artifact cache, run
-directory, runner identity, and component attestations. The job timeout is
-360 minutes; the combined four-stage duration is unknown because no stage has
-ever started. Do not claim this architecture fits the timeout until the first
-measured run. If it exceeds six hours, design and verify explicit durable
-inter-stage storage before splitting work across ephemeral jobs.
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  bash ./run-mi50-headless-bringup-local.sh --check-only
 
-Ubicloud requires installing its GitHub App and adding a valid payment card.
-It documents a $2.50 monthly credit; the 16-vCPU standard runner is
-$0.010/minute (approximately 250 minutes against an unused monthly credit).
-Premium 16-vCPU capacity is $0.016/minute and is enabled by default for new
-accounts; premium must be disabled to constrain the selected rate. Actual
-usage beyond the credit is billable. No provider account, app installation,
-payment method, or workflow migration has been created or authorized.
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  bash ./run-mi50-headless-bringup-local.sh
+```
 
-Output retention also needs a deliberate decision. The final image step copies
-the compressed `.img.zst`, checksums, manifest, and logs into the uploaded
-workflow artifact. GitHub Free includes 500 MiB of shared Actions artifact /
-Packages storage. Measure the compressed image before relying on that
-destination; any overage may incur storage charges. Do not silently publish a
-public GitHub Release or send the image to an external bucket. Preserve the
-current no-publication policy until the user explicitly authorizes a transfer
-destination and its access model.
+Set `MI50_SOURCE_REF` to another pushed branch when needed; it defaults to
+`main`. Set `GH_TOKEN` or `GITHUB_TOKEN` only if the public GitHub API rate
+limit requires authentication. No GitHub CLI is used and no token is written
+to the repository.
 
-The current manual run #3 remains queued on the absent self-hosted label set.
-Do not duplicate it or change the workflow to a third-party provider until
-that provider and its billing / access terms are approved.
+### Local build host requirements
 
-The first component stage requires at least 50 GiB free in the builder root;
-subsequent component stages require 20 GiB. The final image builder still
-requires 50 GiB free at image-stage entry. Consequently 50 GiB is not a
-claim about the full pipeline's total capacity: retained Armbian sources,
-packages, and stage caches consume additional space. The first successful
-run must measure actual peak usage before a smaller capacity requirement is
-documented. Reserve at least 8 GiB RAM; 24 GiB or more remains preferable
-for kernel compilation.
+- Linux x86-64 with at least 24 GiB RAM.
+- At least 120 GiB free on the selected persistent builder filesystem.
+- Docker Engine with at least 50 GiB free on its image/snapshot store when it
+  is separate from the builder filesystem. If the containerd image store has
+  a separate root, set `MI50_CONTAINERD_ROOT`; the storage helper separately
+  checks its free space and Docker's metadata root.
+- Git, curl, Python 3, Zstandard, ext4/loop/mount utilities and the other
+  commands checked by the script. Docker must work for the invoking user.
+- Sudo access for loop-device attachment and mounting the isolated Armbian
+  `.tmp` scratch filesystem. The script requests authorization once and
+  refreshes its sudo timestamp during the long build; it does not install host
+  packages, change boot settings, repartition disks, or change global mount
+  flags.
+
+Arch Linux is supported because the pinned Armbian build runs inside its
+Debian Trixie Docker environment. The script has a `--check-only` mode; it
+pulls the source snapshot and verifies CI/resource prerequisites but does not
+download Armbian source trees or start component/image builds.
+
+The build is local-only and does **not** create a GitHub Release, upload a
+public artifact, or send the image to an external bucket. Physical Orange Pi
+5 Plus boot and MI50 PCIe/AMDGPU/KFD/HIP testing remain separate qualification
+gates. The image manifest must continue to say `hardware_validation: not_tested`
+until the exact image SHA is tested on the physical target.
 
 ## Preferred build path: run locally
 
