@@ -256,9 +256,30 @@ checks = {
     "audit finds Armbian bare-cache linked worktrees without origin and binds exact HEAD/common directory": ARMBIAN_LINKED_WORKTREE_FOUND,
     "Git ownership exceptions are scoped to individual audit commands": "safe.directory=" in AUDIT and "git_at" in AUDIT,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
-    "kernel audit proves the immutable Armbian source-fetch invocation": (
-        "kernel_fetch_marker" in AUDIT and "fetch_from_repo" in AUDIT
-        and "KERNEL_FETCH_MARKER" in IMAGE
+    "kernel audit binds the pinned stable URL through the pinned Armbian framework and family config": (
+        "kernel-source-framework-selection" in AUDIT
+        and "MAINLINE_KERNEL_SOURCE" in AUDIT
+        and "kernel-source-framework-selection" in IMAGE
+        and "KERNEL_FETCH_MARKER" not in IMAGE
+    ),
+    "kernel audit validates GTT patch application and TTM compilation from source and raw logs": (
+        "gtt-patch-applied-to-kernel-source" in AUDIT
+        and "git_at(kernel_source, [\"apply\", \"--reverse\", \"--check\"" in AUDIT
+        and "gtt-patch-in-log" in AUDIT
+        and "amdgpu-ttm-compile-in-log" in AUDIT
+        and '--command-log "$STAGE_DIR/command.log"' in COMPONENT
+    ),
+    "kernel artifact discovery follows current Armbian output paths": (
+        "output/packages-hashed" in AUDIT
+        and "output/debs" in AUDIT
+    ),
+    "local and component preflight require dpkg-deb for read-only package inspection": (
+        "dpkg-deb" in LOCAL and "dpkg-deb" in COMPONENT
+    ),
+    "final image consumes attested kernel audit checks instead of brittle log markers": (
+        "KERNEL_AUDIT" in IMAGE
+        and "gtt-patch-applied-to-kernel-source" in IMAGE
+        and "amdgpu-ttm-compile-in-log" in IMAGE
     ),
     "final image uses the already-audited kernel-stage log": (
         "$RUN_DIR/kernel/armbian-build.log" in IMAGE
