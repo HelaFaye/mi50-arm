@@ -59,7 +59,7 @@ fi
 RUN_DIR=$(printenv MI50_BRINGUP_RUN_DIR 2>/dev/null || true)
 [ -n "$RUN_DIR" ] || fail "Set MI50_BRINGUP_RUN_DIR to the persistent staged-CI run directory"
 RUNNER_NAME=$(printenv MI50_RUNNER_NAME 2>/dev/null || printenv RUNNER_NAME 2>/dev/null || true)
-[ -n "$RUNNER_NAME" ] || fail "Set MI50_RUNNER_NAME to the self-hosted runner name"
+[ -n "$RUNNER_NAME" ] || fail "Set MI50_RUNNER_NAME to the stable build-host identity"
 RUN_ID=$(printenv GITHUB_RUN_ID 2>/dev/null || true)
 [ -n "$RUN_ID" ] || RUN_ID=manual
 RUN_ATTEMPT=$(printenv GITHUB_RUN_ATTEMPT 2>/dev/null || true)
