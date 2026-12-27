@@ -153,8 +153,9 @@ else
   [ ! -e "$SOURCE_STAGE" ] && [ ! -L "$SOURCE_STAGE" ] || fail "Temporary source path already exists: $SOURCE_STAGE"
   log "Cloning the exact source snapshot $SOURCE_SHA."
   git clone --filter=blob:none --depth 1 --single-branch --branch "$SOURCE_REF" --no-checkout "$REPO_URL" "$SOURCE_STAGE"
-  git -C "$SOURCE_STAGE" fetch --depth 1 origin "$SOURCE_SHA"
-  git -C "$SOURCE_STAGE" checkout --detach FETCH_HEAD
+  CLONED_SHA=$(git -C "$SOURCE_STAGE" rev-parse "refs/remotes/origin/$SOURCE_REF")
+  [ "$CLONED_SHA" = "$SOURCE_SHA" ] || fail "Branch $SOURCE_REF advanced during source fetch (resolved $SOURCE_SHA, cloned $CLONED_SHA); rerun to select one immutable head."
+  git -C "$SOURCE_STAGE" checkout --detach "$SOURCE_SHA"
   [ "$(git -C "$SOURCE_STAGE" rev-parse HEAD)" = "$SOURCE_SHA" ] || fail 'Fetched source snapshot SHA mismatch.'
   [ -z "$(git -C "$SOURCE_STAGE" status --porcelain)" ] || fail 'Fetched source snapshot is not clean.'
   mv -- "$SOURCE_STAGE" "$SOURCE_DIR"
