@@ -211,11 +211,14 @@ class Audit:
         source_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("kernel-build-log", bool(source_text),
                    "Armbian kernel build log was retained", log=str(build_log))
+        kernel_fetch_marker = (
+            f'{pins["MI50_KERNEL_SOURCE_URL"]} kernel:6.18 '
+            f'commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]} yes'
+        )
         self.check("kernel-source-ref-in-log",
-                   f'KERNELBRANCH=\'commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}\'' in source_text
-                   or f'KERNELBRANCH="commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}"' in source_text,
-                   "Kernel build log records the exact Linux source pin",
-                   expected=pins["MI50_KERNEL_SOURCE_COMMIT"])
+                   kernel_fetch_marker in source_text,
+                   "Kernel build log records the exact fetch_from_repo source, major/minor and immutable commit",
+                   expected=kernel_fetch_marker)
         patch_name = "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts"
         self.check("gtt-patch-in-log", patch_name in source_text,
                    "Kernel build log records application of the MI50 non-coherent GTT patch",
@@ -354,7 +357,11 @@ class Audit:
             pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
             require_head=False,
         )
-        armbian_head = self.git_commit(armbian_path)
+        head_result = subprocess.run(
+            ["git", "-C", str(armbian_path), "rev-parse", "HEAD"],
+            check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        armbian_head = head_result.stdout.strip() if head_result.returncode == 0 else None
         self.sources["armbian_firmware"]["checkout"] = str(armbian_path)
         self.sources["armbian_firmware"]["checkout_head"] = armbian_head
         self.check(

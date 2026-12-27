@@ -209,24 +209,20 @@ BUILD_LOG_TEXT="$BUILD_LOG.mi50.txt"
 sed 's/\x1b\[[0-9;]*m//g' "$BUILD_LOG" > "$BUILD_LOG_TEXT"
 grep -Fq 'userpatches/config/sources/families/rockchip-rk3588.conf' "$BUILD_LOG_TEXT" \
   || fail 'Armbian log does not show the Orange Pi 5 Plus family override'
-grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$BUILD_LOG_TEXT" \
-  || fail "Armbian log does not prove the pinned kernel source was selected: $KERNEL_SOURCE_REF"
-
 KERNEL_PKG_VERSION=$(grep -o 'linux-image-current-rockchip64 = [^ ]*' "$BUILD_LOG_TEXT" | tail -n 1 | awk '{print $3}')
 [[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.70-[A-Za-z0-9-]+$ ]] || fail 'Could not identify Linux 6.18.70 kernel package installed into image'
+KERNEL_STAGE_LOG="$RUN_DIR/kernel/armbian-build.log"
+KERNEL_STAGE_LOG_ANS="$RUN_DIR/kernel/armbian-build.log.ans"
+[ -f "$KERNEL_STAGE_LOG" ] || fail "Audited kernel-stage log is missing: $KERNEL_STAGE_LOG"
+[ -f "$KERNEL_STAGE_LOG_ANS" ] || fail "Raw audited kernel-stage log is missing: $KERNEL_STAGE_LOG_ANS"
+KERNEL_FETCH_MARKER="$MI50_KERNEL_SOURCE_URL kernel:6.18 $KERNEL_SOURCE_REF yes"
+grep -Fq "$KERNEL_FETCH_MARKER" "$KERNEL_STAGE_LOG" \
+  || fail "Kernel-stage audit log does not show the pinned Linux source fetch: $KERNEL_FETCH_MARKER"
 KERNEL_EVIDENCE_DIR="$AREA/mi50-bringup-kernel-logs"
 mkdir -p "$KERNEL_EVIDENCE_DIR"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
-if grep -Fq 'Building kernel' "$BUILD_LOG_TEXT"; then
-  KERNEL_LOG_TEXT="$BUILD_LOG_TEXT"
-  cp -f -- "$BUILD_LOG" "$KERNEL_EVIDENCE"
-else
-  [ -f "$KERNEL_EVIDENCE" ] || fail "Kernel package was reused but its retained build log is missing: $KERNEL_EVIDENCE"
-  KERNEL_LOG_TEXT="$KERNEL_EVIDENCE.mi50.txt"
-  sed 's/\x1b\[[0-9;]*m//g' "$KERNEL_EVIDENCE" > "$KERNEL_LOG_TEXT"
-fi
-grep -Fq "$KERNEL_PKG_VERSION" "$KERNEL_LOG_TEXT" || fail 'Kernel evidence does not name the installed kernel package'
-grep -Fq "KERNELBRANCH='$KERNEL_SOURCE_REF'" "$KERNEL_LOG_TEXT" || fail 'Kernel evidence does not record the pinned Linux source'
+cp -f -- "$KERNEL_STAGE_LOG_ANS" "$KERNEL_EVIDENCE"
+KERNEL_LOG_TEXT="$KERNEL_STAGE_LOG"
 grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL_LOG_TEXT" || fail 'Kernel evidence does not show the MI50 GTT coherency patch'
 grep -Fq 'amdgpu_ttm.o' "$KERNEL_LOG_TEXT" || fail 'Kernel evidence does not show AMDGPU TTM object compilation'
 if grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG_TEXT" \
