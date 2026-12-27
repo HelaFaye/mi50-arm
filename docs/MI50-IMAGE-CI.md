@@ -50,11 +50,12 @@ temporary workspace:
    Radxa U-Boot package/metadata, the pinned Armbian rkbin checkout, the
    RK3588 DDR and BL31 blobs, and the spl-blobs boot scenario. Armbian uses
    the pinned rkbin BL31 blob here; a separate TF-A build is not implied.
-3. **Firmware:** runs firmware-full and audits both source checkouts,
-   selected immutable refs and resolved commits, the full firmware package,
-   and Vega20 firmware files. This command uses Armbian's no-board artifact
-   path, so both firmware refs are passed explicitly instead of relying on
-   the board profile.
+3. **Firmware:** runs firmware-full and audits the selected Armbian
+   firmware commit object (Armbian archives it by SHA without checking it
+   out), the exact Linux firmware checkout, both selected refs and resolved
+   commits, the full firmware package, and Vega20 firmware files. This
+   command uses Armbian's no-board artifact path, so both firmware refs are
+   passed explicitly instead of relying on the board profile.
 4. **Image:** verifies all three prior stage attestations, builds the
    headless Resolute image using the retained Armbian artifact cache, and
    runs the read-only rootfs/image-integrity verifier.
@@ -62,7 +63,8 @@ temporary workspace:
 Every component stage retains its Armbian log, structured audit report,
 package digest, and an attestation containing the MI50 commit, Armbian
 framework commit, source-pin manifest digest, run ID/attempt, and a hashed
-runner-machine identity. The next stage rejects missing, failed, stale, or
+runner-machine identity. These are SHA-256-bound attestations, not
+cryptographic signatures. The next stage rejects missing, failed, stale, or
 mismatched evidence. The final image job repeats those checks before
 assembly. Runner name and machine fingerprint must match across all jobs;
 if GitHub schedules a job on another machine, the pipeline fails closed
@@ -74,6 +76,14 @@ or prerelease. The raw and compressed image, checksums, and manifest remain
 on the persistent builder; compact stage reports and logs are also uploaded
 as workflow artifacts. No physical Orange Pi/MI50 test is performed by
 these CI jobs.
+
+**Dispatch prerequisite:** GitHub only enables `workflow_dispatch` when the
+workflow file is present on the repository's default branch. The default
+branch is `main`, and this new workflow currently exists only on
+`feat/headless-mi50-bringup`; it cannot yet be manually dispatched. After
+the workflow file is present on `main`, select
+`feat/headless-mi50-bringup` as the dispatch ref to run this implementation.
+This does not require building or publishing the desktop KDE image.
 
 The first component stage requires at least 50 GiB free in the builder root;
 subsequent component stages require 20 GiB. The final image builder still

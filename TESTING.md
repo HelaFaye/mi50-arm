@@ -216,6 +216,16 @@ Downstream stages validate the prior audit reports, package hashes, MI50 and
 Armbian source commits, source-pin manifest digest, run ID/attempt, and hashed
 runner identity. The firmware stage explicitly supplies both firmware refs
 because Armbian's firmware-full artifact path does not load the board profile.
+Its Armbian firmware source is fetched without checking out the selected
+revision; the audit verifies the pinned commit object and the exact
+`git archive` invocation. Linux firmware is checked out at its pinned SHA.
+The standard CI checks job passed on `ddf16d5`; the ARM64 compile and QEMU
+jobs were still running when this entry was prepared.
+
+The new workflow is not dispatch-ready yet: GitHub requires a
+`workflow_dispatch` file on the default branch, which is `main` here. The
+workflow currently exists only on `feat/headless-mi50-bringup`. No dispatch,
+component build or final image build has been started.
 
 tests/test-mi50-headless-bringup-ci.py checks the static pin, stage-gate,
 workflow, and non-publication contracts and is part of standard CI. The exact

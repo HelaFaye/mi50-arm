@@ -23,6 +23,7 @@ GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
 IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
 WORKFLOW = (ROOT / ".github/workflows/mi50-headless-bringup.yml").read_text()
+DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
 
 def nested_worktree_is_found() -> bool:
     spec = importlib.util.spec_from_file_location(
@@ -159,6 +160,10 @@ checks = {
     "workflow uses built-in runner identity without unsupported runner context expressions": (
         "runner.name" not in WORKFLOW
         and "printenv RUNNER_NAME" in COMPONENT
+    ),
+    "docs explain the default-branch prerequisite for manual dispatch": (
+        "default branch" in DOCS and "feat/headless-mi50-bringup" in DOCS
+        and "cannot yet be manually dispatched" in DOCS
     ),
     "workflow is manual-only, sequential, and non-publishing": (
         "workflow_dispatch:" in WORKFLOW
