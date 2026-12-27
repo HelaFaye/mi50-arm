@@ -53,8 +53,17 @@ class Audit:
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
 
+    def git_at(self, path: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+        # Armbian's Docker build creates source worktrees as root. Keep Git's
+        # ownership exception scoped to this one invocation and exact path;
+        # never modify the user's global safe.directory configuration.
+        resolved = path.resolve()
+        return self.command([
+            "git", "-c", f"safe.directory={resolved}", "-C", str(resolved), *args
+        ])
+
     def git_commit(self, path: Path) -> str:
-        return self.command(["git", "-C", str(path), "rev-parse", "HEAD"]).stdout.strip()
+        return self.git_at(path, ["rev-parse", "HEAD"]).stdout.strip()
 
     def sha256(self, path: Path) -> str:
         digest = hashlib.sha256()
@@ -96,35 +105,77 @@ class Audit:
         self.command(["dpkg-deb", "-x", str(package), str(target)])
 
     def find_git_source(
-        self, repository: str, expected_commit: str, *, require_head: bool = True
+        self,
+        repository: str,
+        expected_commit: str,
+        *,
+        require_head: bool = True,
+        allow_armbian_worktree: bool = False,
     ) -> Path:
         source_root = self.build_root / "cache/sources"
         matches: list[Path] = []
         expected_url = repository.removesuffix(".git").rstrip("/")
         git_markers = sorted(source_root.rglob(".git")) if source_root.is_dir() else []
         candidates = sorted({marker.parent for marker in git_markers})
+        bare_cache = (self.build_root / "cache/git-bare").resolve()
+
         for candidate in candidates:
             if candidate.is_symlink() or not candidate.is_dir():
                 continue
             try:
-                remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()
-                actual_url = remote.removesuffix(".git").rstrip("/")
-                if actual_url != expected_url:
+                actual_head = self.git_commit(candidate)
+                if require_head and actual_head != expected_commit:
                     continue
-                if require_head:
-                    if self.git_commit(candidate) != expected_commit:
-                        continue
-                else:
-                    # Armbian fetches armbian/firmware with do_checkout=no, then
-                    # archives this exact object by SHA. Its working-tree HEAD
-                    # is therefore not evidence of the selected archive commit.
-                    self.command([
-                        "git", "-C", str(candidate), "cat-file", "-e",
-                        f"{expected_commit}^{{commit}}",
-                    ])
-            except (OSError, subprocess.CalledProcessError):
+
+                remote_result = subprocess.run(
+                    [
+                        "git", "-c", f"safe.directory={candidate.resolve()}",
+                        "-C", str(candidate.resolve()), "remote", "get-url", "origin",
+                    ],
+                    check=False, text=True, errors="replace",
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                remote = remote_result.stdout.strip() if remote_result.returncode == 0 else ""
+                actual_url = remote.removesuffix(".git").rstrip("/")
+                if actual_url == expected_url:
+                    if not require_head:
+                        # Armbian may fetch a pinned object without checking it
+                        # out (do_checkout=no); prove that exact commit exists.
+                        self.git_at(candidate, [
+                            "cat-file", "-e", f"{expected_commit}^{{commit}}"
+                        ])
+                    matches.append(candidate)
+                    continue
+
+                # Armbian's kernel/U-Boot cache uses linked worktrees backed by
+                # cache/git-bare. Those worktrees can have no origin remote:
+                # fetch_from_repo() fetches directly from the pinned URL. The
+                # URL/ref therefore must be corroborated by the stage log or
+                # package metadata in addition to this exact worktree HEAD.
+                if (
+                    not allow_armbian_worktree
+                    or not (candidate / ".git").is_file()
+                    or actual_head != expected_commit
+                ):
+                    continue
+                common_dir_text = self.git_at(
+                    candidate, ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+                ).stdout.strip()
+                common_dir = Path(common_dir_text).resolve()
+                if common_dir == bare_cache or bare_cache not in common_dir.parents:
+                    continue
+                matches.append(candidate)
+                self.details.setdefault("armbian_linked_worktrees", []).append({
+                    "repository": repository,
+                    "commit": actual_head,
+                    "checkout": str(candidate.resolve()),
+                    "git_common_dir": str(common_dir),
+                    "remote_url": remote or None,
+                    "source_url_ref_evidence": "stage build log or package metadata",
+                })
+            except (OSError, subprocess.CalledProcessError, ValueError):
                 continue
-            matches.append(candidate)
+
         if len(matches) != 1:
             raise FileNotFoundError(
                 f"Expected exactly one checkout for {repository}@{expected_commit}, found: "
@@ -215,7 +266,11 @@ class Audit:
                      build_log: Path) -> None:
         self.verify_common(pins, repo_commit)
         self.verify_armbian_firmware_cli_pin(pins, build_log)
-        kernel_source = self.find_git_source(pins["MI50_KERNEL_SOURCE_URL"], pins["MI50_KERNEL_SOURCE_COMMIT"])
+        kernel_source = self.find_git_source(
+            pins["MI50_KERNEL_SOURCE_URL"],
+            pins["MI50_KERNEL_SOURCE_COMMIT"],
+            allow_armbian_worktree=True,
+        )
         self.sources["kernel"]["checkout"] = str(kernel_source)
         self.check("kernel-source-checkout", self.git_commit(kernel_source) == pins["MI50_KERNEL_SOURCE_COMMIT"],
                    "Kernel source checkout matches the immutable Linux pin",
@@ -315,7 +370,11 @@ class Audit:
                 ]
             self.details["u_boot_binary_files"] = binaries
 
-        u_boot_root = self.find_git_source(pins["MI50_UBOOT_SOURCE_URL"], pins["MI50_UBOOT_COMMIT"])
+        u_boot_root = self.find_git_source(
+            pins["MI50_UBOOT_SOURCE_URL"],
+            pins["MI50_UBOOT_COMMIT"],
+            allow_armbian_worktree=True,
+        )
         rkbin_root = self.find_git_source(pins["MI50_RKBIN_SOURCE_URL"], pins["MI50_RKBIN_COMMIT"])
         self.sources["u_boot"]["checkout"] = str(u_boot_root)
         self.sources["rkbin"]["checkout"] = str(rkbin_root)
