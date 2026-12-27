@@ -95,7 +95,9 @@ class Audit:
     def unpack_deb(self, package: Path, target: Path) -> None:
         self.command(["dpkg-deb", "-x", str(package), str(target)])
 
-    def find_git_source(self, repository: str, expected_commit: str) -> Path:
+    def find_git_source(
+        self, repository: str, expected_commit: str, *, require_head: bool = True
+    ) -> Path:
         source_root = self.build_root / "cache/sources"
         matches: list[Path] = []
         expected_url = repository.removesuffix(".git").rstrip("/")
@@ -106,12 +108,23 @@ class Audit:
                 continue
             try:
                 remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()
-                actual = self.git_commit(candidate)
+                actual_url = remote.removesuffix(".git").rstrip("/")
+                if actual_url != expected_url:
+                    continue
+                if require_head:
+                    if self.git_commit(candidate) != expected_commit:
+                        continue
+                else:
+                    # Armbian fetches armbian/firmware with do_checkout=no, then
+                    # archives this exact object by SHA. Its working-tree HEAD
+                    # is therefore not evidence of the selected archive commit.
+                    self.command([
+                        "git", "-C", str(candidate), "cat-file", "-e",
+                        f"{expected_commit}^{{commit}}",
+                    ])
             except (OSError, subprocess.CalledProcessError):
                 continue
-            actual_url = remote.removesuffix(".git").rstrip("/")
-            if actual_url == expected_url and actual == expected_commit:
-                matches.append(candidate)
+            matches.append(candidate)
         if len(matches) != 1:
             raise FileNotFoundError(
                 f"Expected exactly one checkout for {repository}@{expected_commit}, found: "
@@ -336,12 +349,36 @@ class Audit:
             ("armbian-firmware", pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"], pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]),
             ("linux-firmware", pins["MI50_LINUX_FIRMWARE_SOURCE_URL"], pins["MI50_LINUX_FIRMWARE_COMMIT"]),
         )
-        for name, repository, expected in firmware_sources:
-            path = self.find_git_source(repository, expected)
-            self.sources[name]["checkout"] = str(path)
-            self.check(f"{name}-source-commit", self.git_commit(path) == expected,
-                       f"{name} firmware source matches its immutable pin",
-                       expected=expected, actual=self.git_commit(path), path=str(path))
+        armbian_path = self.find_git_source(
+            pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
+            pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+            require_head=False,
+        )
+        armbian_head = self.git_commit(armbian_path)
+        self.sources["armbian_firmware"]["checkout"] = str(armbian_path)
+        self.sources["armbian_firmware"]["checkout_head"] = armbian_head
+        self.check(
+            "armbian-firmware-commit-object",
+            True,
+            "Exact Armbian firmware archive commit exists in the fetched Git object database",
+            expected=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+            checkout_head=armbian_head,
+            path=str(armbian_path),
+        )
+
+        linux_path = self.find_git_source(
+            pins["MI50_LINUX_FIRMWARE_SOURCE_URL"],
+            pins["MI50_LINUX_FIRMWARE_COMMIT"],
+        )
+        self.sources["linux_firmware"]["checkout"] = str(linux_path)
+        self.check(
+            "linux-firmware-source-commit",
+            self.git_commit(linux_path) == pins["MI50_LINUX_FIRMWARE_COMMIT"],
+            "Linux firmware checkout matches its immutable pin",
+            expected=pins["MI50_LINUX_FIRMWARE_COMMIT"],
+            actual=self.git_commit(linux_path),
+            path=str(linux_path),
+        )
 
         with tempfile.TemporaryDirectory(prefix="mi50-firmware-audit-") as tmp:
             root = Path(tmp)
@@ -380,6 +417,17 @@ class Audit:
                    armbian_firmware_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
                    linux_firmware_ref=pins["MI50_LINUX_FIRMWARE_REF"],
                    linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"])
+        self.check(
+            "armbian-firmware-archive-log",
+            "git archive" in log_text and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text,
+            "Armbian build log shows the pinned firmware commit being archived into the package",
+            expected_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+        )
+        self.check(
+            "linux-firmware-install-log",
+            "make DESTDIR=" in log_text and "FIRMWAREDIR=/lib/firmware install" in log_text,
+            "Armbian build log shows make install from the exact checked-out Linux firmware tree",
+        )
 
     def as_document(self) -> dict[str, Any]:
         return {

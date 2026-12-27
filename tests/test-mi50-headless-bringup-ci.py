@@ -54,6 +54,42 @@ def nested_worktree_is_found() -> bool:
 
 NESTED_WORKTREE_FOUND = nested_worktree_is_found()
 
+
+def fetched_firmware_commit_is_found_without_checkout() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load component audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-firmware-object-test-") as temp:
+        build_root = Path(temp)
+        checkout = build_root / "cache/sources/armbian-firmware-git"
+        checkout.mkdir(parents=True)
+        subprocess.run(["git", "init", str(checkout)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        readme = checkout / "README"
+        readme.write_text("selected archive commit\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "selected"], check=True, capture_output=True)
+        selected = subprocess.run(
+            ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        readme.write_text("later working tree head\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "later head"], check=True, capture_output=True)
+        repository = "https://github.com/armbian/firmware.git"
+        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", repository], check=True)
+        audit = module.Audit("firmware", ROOT, build_root, "test-run")
+        found = audit.find_git_source(repository, selected, require_head=False)
+        return found == checkout and audit.git_commit(found) != selected
+
+
+ARMBIAN_FIRMWARE_OBJECT_FOUND = fetched_firmware_commit_is_found_without_checkout()
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -85,6 +121,11 @@ checks = {
         and 'MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF"' in COMPONENT
     ),
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
+    "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
+    "firmware audit checks the exact archive and Linux firmware install commands": (
+        '"git archive" in log_text' in AUDIT
+        and '"make DESTDIR=" in log_text' in AUDIT
+    ),
     'source lookup recursively searches .git worktrees': 'rglob(".git")' in AUDIT,
     "kernel bootchain and firmware stages each run their own audit": (
         '--stage "$STAGE"' in COMPONENT and "audit-mi50-bringup-component.py" in COMPONENT
