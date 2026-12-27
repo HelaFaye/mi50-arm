@@ -204,3 +204,38 @@ Exact-head CI triggered on 2026-12-21:
 The immediately preceding exact-image QEMU run [#50524359016](https://github.com/HelaFaye/mi50-arm/actions/runs/50524359016) verified the published raw image SHA-256 and preserved the pristine image, then observed ROM/SPL, TF-A, U-Boot, `/boot/boot.scr`, kernel/initramfs/DTB loading and `Starting kernel`. It produced no Linux userspace/login marker within 1,500 seconds. U-Boot's EFI `mmc 1` probe failure was recovered by the boot script; this is not an image-read failure. The outcome is an unresolved emulator/kernel handoff, not a physical boot result.
 
 Keep the image alpha/hardware-untested. The physical 3/3 Orange Pi cold-boot gate, MI50 PCIe/BAR allocation, AMDGPU/KFD, HIP parity and inference remain outstanding and separate.
+
+
+## 2026-12-27 — staged headless MI50 bring-up pipeline
+
+A separate manual-only workflow now defines four serial stages: kernel,
+boot chain, full firmware, and final headless image. Each component stage runs
+the pinned Armbian artifact command, retains its build log, and requires its
+own component audit to pass before writing a SHA-256-bound attestation.
+Downstream stages validate the prior audit reports, package hashes, MI50 and
+Armbian source commits, source-pin manifest digest, run ID/attempt, and hashed
+runner identity. The firmware stage explicitly supplies both firmware refs
+because Armbian's firmware-full artifact path does not load the board profile.
+Its Armbian firmware source is fetched without checking out the selected
+revision; the audit verifies the pinned commit object and the exact
+`git archive` invocation. Linux firmware is checked out at its pinned SHA.
+At exact branch head `21931ce76ad9e55983e41d5a9a98bba13e8647ab`, the
+standard CI run [52098719034](https://github.com/HelaFaye/mi50-arm/actions/runs/52098719034)
+and gfx906 compile run [52098718993](https://github.com/HelaFaye/mi50-arm/actions/runs/52098718993)
+completed successfully. This includes the static regression suite, ARM64 QEMU
+discovery/KFD/service-path tests, the ARM64 AMDGPU TTM object compile, the
+Resolute ARM64 customizer, libdrm x86_64/ARM64 builds, gfx906 HSACO generation,
+and the bitsandbytes HIP backend compile. The full self-hosted
+MI50 ROCm/PyTorch/bitsandbytes job was skipped; these CI results do not prove
+physical MI50 execution.
+
+The new workflow is not dispatch-ready yet: GitHub requires a
+`workflow_dispatch` file on the default branch, which is `main` here. The
+workflow currently exists only on `feat/headless-mi50-bringup`. No dispatch,
+component build or final image build has been started.
+
+tests/test-mi50-headless-bringup-ci.py checks the static pin, stage-gate,
+workflow, and non-publication contracts and is part of standard CI. The exact
+headless CI workflow has not yet been dispatched; its component builds,
+audits, final image, peak disk consumption, and timings remain unmeasured.
+No physical Orange Pi 5 Plus or MI50 hardware qualification is implied.

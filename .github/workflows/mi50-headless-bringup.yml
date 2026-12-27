@@ -1,0 +1,104 @@
+name: MI50 headless bring-up image
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: mi50-image-builder-shared
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MI50_BUILDER_ROOT: /mnt/mi50-builder
+  MI50_BRINGUP_RUN_DIR: /mnt/mi50-builder/mi50-bringup-runs/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+
+jobs:
+  validate:
+    name: Validate staged pipeline inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell and Python syntax
+        run: |
+          bash -n scripts/ci-build-mi50-bringup-component.sh
+          bash -n scripts/ci-build-mi50-bringup-image.sh
+          python3 -m py_compile scripts/audit-mi50-bringup-component.py scripts/verify-mi50-bringup-stage-gates.py tests/test-mi50-headless-bringup-ci.py
+      - name: Run staged pipeline contract tests
+        run: python3 tests/test-mi50-headless-bringup-ci.py
+
+  build_kernel:
+    name: Build and audit kernel artifact
+    needs: validate
+    runs-on: [self-hosted, linux, x64, mi50-image-builder]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and audit kernel component
+        run: bash scripts/ci-build-mi50-bringup-component.sh kernel
+      - name: Retain kernel build log and audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi50-headless-kernel-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MI50_BRINGUP_RUN_DIR }}/kernel/
+          if-no-files-found: warn
+          retention-days: 14
+
+  build_bootchain:
+    name: Build and audit RK3588 boot chain
+    needs: build_kernel
+    runs-on: [self-hosted, linux, x64, mi50-image-builder]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify kernel gate, then build and audit boot chain
+        run: bash scripts/ci-build-mi50-bringup-component.sh bootchain
+      - name: Retain boot-chain build log and audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi50-headless-bootchain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MI50_BRINGUP_RUN_DIR }}/bootchain/
+          if-no-files-found: warn
+          retention-days: 14
+
+  build_firmware:
+    name: Build and audit full firmware
+    needs: build_bootchain
+    runs-on: [self-hosted, linux, x64, mi50-image-builder]
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify prior gates, then build and audit firmware
+        run: bash scripts/ci-build-mi50-bringup-component.sh firmware
+      - name: Retain firmware build log and audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi50-headless-firmware-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MI50_BRINGUP_RUN_DIR }}/firmware/
+          if-no-files-found: warn
+          retention-days: 14
+
+  assemble_image:
+    name: Assemble and audit headless image
+    needs: build_firmware
+    runs-on: [self-hosted, linux, x64, mi50-image-builder]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify all component gates, then build and audit image
+        run: |
+          MI50_BRINGUP_REPORT_DIR="$MI50_BRINGUP_RUN_DIR/image" \
+            bash scripts/ci-build-mi50-bringup-image.sh image
+      - name: Retain final image manifest and audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi50-headless-image-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MI50_BRINGUP_RUN_DIR }}/image/
+          if-no-files-found: warn
+          retention-days: 14

@@ -75,7 +75,11 @@ mkroot() {
   [ -n "$vb" ] && echo "$vb" > "$dev/vbios_version"
   printf 'CONFIG_DRM_AMDGPU=m\nCONFIG_HSA_AMD=y\nCONFIG_DRM_AMDGPU_USERPTR=y\n' > "$r/boot/config-6.12.0-test"
   : > "$r/lib/firmware/amdgpu/vega20_gpu_info.bin"
+  if [[ $opts == *" gen3x2 " ]]; then
+    echo "		LnkSta:	Speed 8GT/s, Width x2 (downgraded)" > "$r/mock/lspci-vv"
+  else
   echo "		LnkSta:	Speed 8GT/s, Width x4 (downgraded)" > "$r/mock/lspci-vv"
+  fi
   if [[ $opts == *" ringfail "* ]]; then
     echo "[    5.1] amdgpu 0004:41:00.0: [drm:amdgpu_ring_test_helper [amdgpu]] *ERROR* ring gfx test failed (-110)" > "$r/mock/dmesg"
   else
@@ -159,6 +163,10 @@ if [ "$(cat "$WORK/healthy/mock/rocminfo-override")" = unset ]; then
 else
   echo "FAIL - rocminfo probe retains HSA_OVERRIDE_GFX_VERSION"; T_FAIL=$((T_FAIL+1))
 fi
+
+mkroot "$WORK/gen3x2" gen3x2; check "$WORK/gen3x2"
+run "Gen3 x2 link is reported as degraded, not passed" 0 \
+    'WARN\] Gen3 link width is x2; expected x4'
 
 mkroot "$WORK/mislocated" mislocated; check "$WORK/mislocated"
 run "PCI sysfs BDF must match the domain-qualified lspci address" 1 \

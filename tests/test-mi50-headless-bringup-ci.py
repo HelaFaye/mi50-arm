@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Static contract tests for the staged MI50 headless image pipeline."""
+from __future__ import annotations
+
+import importlib.util
+import re
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PINS_PATH = ROOT / "armbian/config/mi50-bringup-source-pins.env"
+PINS = dict(
+    line.split("=", 1)
+    for line in PINS_PATH.read_text(encoding="utf-8").splitlines()
+    if line and not line.startswith("#")
+)
+FAMILY = (ROOT / "armbian/config/sources/families/rockchip-rk3588.conf").read_text()
+PREPARE = (ROOT / "scripts/prepare-mi50-bringup-image.sh").read_text()
+AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
+COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
+GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
+IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
+VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
+WORKFLOW = (ROOT / ".github/workflows/mi50-headless-bringup.yml").read_text()
+DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
+
+def nested_worktree_is_found() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load component audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-source-discovery-test-") as temp:
+        build_root = Path(temp)
+        checkout = build_root / "cache/sources/linux-kernel-worktree/6.18__rockchip64__arm64"
+        checkout.mkdir(parents=True)
+        subprocess.run(["git", "init", str(checkout)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        (checkout / "README").write_text("nested Armbian-style worktree\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "fixture"], check=True, capture_output=True)
+        commit = subprocess.run(
+            ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        repository = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", repository], check=True)
+        audit = module.Audit("kernel", ROOT, build_root, "test-run")
+        return audit.find_git_source(repository, commit) == checkout
+
+
+NESTED_WORKTREE_FOUND = nested_worktree_is_found()
+
+
+def fetched_firmware_commit_is_found_without_checkout() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load component audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-firmware-object-test-") as temp:
+        build_root = Path(temp)
+        checkout = build_root / "cache/sources/armbian-firmware-git"
+        checkout.mkdir(parents=True)
+        subprocess.run(["git", "init", str(checkout)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        readme = checkout / "README"
+        readme.write_text("selected archive commit\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "selected"], check=True, capture_output=True)
+        selected = subprocess.run(
+            ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        readme.write_text("later working tree head\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "later head"], check=True, capture_output=True)
+        repository = "https://github.com/armbian/firmware.git"
+        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", repository], check=True)
+        audit = module.Audit("firmware", ROOT, build_root, "test-run")
+        found = audit.find_git_source(repository, selected, require_head=False)
+        return found == checkout and audit.git_commit(found) != selected
+
+
+ARMBIAN_FIRMWARE_OBJECT_FOUND = fetched_firmware_commit_is_found_without_checkout()
+
+checks = {
+    "all source SHA pins are immutable": all(
+        re.fullmatch(r"[0-9a-f]{40}", PINS[key])
+        for key in (
+            "MI50_ARMBIAN_FRAMEWORK_COMMIT",
+            "MI50_KERNEL_SOURCE_COMMIT",
+            "MI50_UBOOT_COMMIT",
+            "MI50_RKBIN_COMMIT",
+            "MI50_ARMBIAN_FIRMWARE_COMMIT",
+            "MI50_LINUX_FIRMWARE_COMMIT",
+        )
+    ),
+    "U-Boot source resolves to Radxa's configured branch": (
+        PINS["MI50_UBOOT_SOURCE_URL"] == "https://github.com/radxa/u-boot.git"
+        and PINS["MI50_UBOOT_REF"] == "commit:" + PINS["MI50_UBOOT_COMMIT"]
+    ),
+    "Armbian firmware ref is actually selected by the board profile": (
+        'declare -g ARMBIAN_FIRMWARE_BRANCH="' + PINS["MI50_ARMBIAN_FIRMWARE_REF"] + '"' in FAMILY
+        and "ARMBIAN_FIRMWARE_BRANCH" in PREPARE
+        and "rk3588-armbian-firmware-source-pin" in AUDIT
+    ),
+    "Linux firmware tag and commit are both audited": (
+        PINS["MI50_LINUX_FIRMWARE_REF"] in FAMILY
+        and PINS["MI50_LINUX_FIRMWARE_COMMIT"] in PINS_PATH.read_text()
+        and "linux_firmware_commit" in AUDIT
+    ),
+    "component command pins full firmware explicitly despite no-board CLI mode": (
+        'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in COMPONENT
+        and 'MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF"' in COMPONENT
+    ),
+    "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
+    "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
+    "kernel audit proves the immutable Armbian source-fetch invocation": (
+        "kernel_fetch_marker" in AUDIT and "fetch_from_repo" in AUDIT
+        and "KERNEL_FETCH_MARKER" in IMAGE
+    ),
+    "final image uses the already-audited kernel-stage log": (
+        "$RUN_DIR/kernel/armbian-build.log" in IMAGE
+        and "KERNEL_STAGE_LOG_ANS" in IMAGE
+    ),
+    "firmware audit checks the exact archive and Linux firmware install commands": (
+        '"git archive" in log_text' in AUDIT
+        and '"make DESTDIR=" in log_text' in AUDIT
+    ),
+    'source lookup recursively searches .git worktrees': 'rglob(".git")' in AUDIT,
+    "kernel bootchain and firmware stages each run their own audit": (
+        '--stage "$STAGE"' in COMPONENT and "audit-mi50-bringup-component.py" in COMPONENT
+    ),
+    "component stages require prior passing attestations": (
+        'bootchain) REQUIRED_STAGES=kernel' in COMPONENT
+        and 'firmware) REQUIRED_STAGES=kernel,bootchain' in COMPONENT
+        and "verify-mi50-bringup-stage-gates.py" in COMPONENT
+    ),
+    "gate verifier binds report, source pins, runner, log and package hashes": all(
+        token in GATES for token in (
+            "audit_report_sha256", "source_pins_sha256",
+            "runner_fingerprint_sha256", "build_log_sha256",
+            "artifact SHA-256 mismatch", "component_status",
+        )
+    ),
+    "final image builder requires all three component gates": (
+        "verify-mi50-bringup-stage-gates.py" in IMAGE and "kernel,bootchain,firmware" in IMAGE
+    ),
+    "final image manifest validates canonical firmware source repositories": (
+        "armbian_firmware_repository" in VERIFY and "linux_firmware_repository" in VERIFY
+    ),
+    "workflow uses built-in runner identity without unsupported runner context expressions": (
+        "runner.name" not in WORKFLOW
+        and "printenv RUNNER_NAME" in COMPONENT
+    ),
+    "docs explain the default-branch prerequisite for manual dispatch": (
+        "default branch" in DOCS and "feat/headless-mi50-bringup" in DOCS
+        and "cannot yet be manually dispatched" in DOCS
+    ),
+    "workflow is manual-only, sequential, and non-publishing": (
+        "workflow_dispatch:" in WORKFLOW
+        and "pull_request:" not in WORKFLOW
+        and "build_bootchain:" in WORKFLOW
+        and "build_firmware:" in WORKFLOW
+        and "needs: build_kernel" in WORKFLOW
+        and "needs: build_bootchain" in WORKFLOW
+        and "contents: read" in WORKFLOW
+        and "gh release create" not in WORKFLOW
+    ),
+}
+failed = []
+for label, ok in checks.items():
+    print(("PASS" if ok else "FAIL") + ": " + label)
+    if not ok:
+        failed.append(label)
+if failed:
+    raise SystemExit("Headless MI50 pipeline contract failed: " + "; ".join(failed))

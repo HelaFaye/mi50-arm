@@ -1,0 +1,17 @@
+[Unit]
+Description=Collect read-only Orange Pi 5 Plus and MI50 bring-up diagnostics
+After=local-fs.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/sbin/mi50-bringup-collect --wait-for-gpu 12 --quiet
+# A diagnostic FAIL is evidence, not a failed systemd service. The collector
+# returns nonzero only when it cannot produce a report.
+TimeoutStartSec=240
+
+[Install]
+WantedBy=multi-user.target
