@@ -180,7 +180,7 @@ checks = {
         )
     ),
     "gfx906 CI is explicitly not required for the ROCm-free headless image": (
-        "gfx906 compile checks" in LOCAL_COMPACT and "excludes ROCm userspace" in LOCAL_COMPACT
+        "gfx906 compile workflow is not required" in LOCAL_COMPACT and "excludes ROCm userspace" in LOCAL_COMPACT
     ),
     "free-CI evidence verifier regression is part of standard CI": (
         "tests/test-mi50-headless-ci-evidence.py" in CI_WORKFLOW
