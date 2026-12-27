@@ -338,3 +338,38 @@ The failed run's source snapshot, Armbian checkout, staged files, logs, and CI
 evidence are retained under the builder root. Do not delete or clean them as
 a recovery shortcut. The next MI50 source SHA receives its own isolated
 Armbian checkout. No physical board/GPU qualification is implied.
+
+
+### 2026-12-27 — first kernel build and linked-worktree audit failure
+
+The exact-source preflight passed for MI50 source commit
+`cc82aff216c9cce86785b89d571647857ef26104`, with 30 GiB RAM and 193 GiB
+free storage. Standard CI run
+[#52160481115](https://github.com/HelaFaye/mi50-arm/actions/runs/52160481115)
+passed all four required jobs.
+
+The local Armbian kernel build then completed in approximately 72 minutes,
+producing the Linux 6.18.70 kernel package set, including the RK3588 DTB and
+headers. The component audit recorded seven successful preliminary checks,
+then stopped in source discovery with:
+`FileNotFoundError: Expected exactly one checkout for
+https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git@faea3d7...`.
+It failed before package auditing, artifact recording, and stage attestation.
+No boot-chain, firmware, or image stage started.
+
+The source marker inspection confirmed an Armbian linked worktree whose
+`.git` file points to `cache/git-bare/kernel/.git/worktrees`. The checkout
+is root-owned because Armbian ran inside Docker; Git refused host-user
+inspection under its dubious-ownership protection. The auditor has been
+corrected to use invocation-scoped `safe.directory`, verify the pinned
+`HEAD`, and constrain linked-worktree common directories to Armbian's
+`cache/git-bare` tree. Kernel/U-Boot source URLs remain independently tied to
+the recorded build log or package metadata. A synthetic regression covers a
+bare-cache worktree without an `origin` remote.
+
+Preserve the failed run and all generated artifacts. The next action is to
+run the corrected audit against the retained kernel build output, then create
+the kernel attestation only after every source, configuration, and package
+check passes. Do not rerun the kernel build merely to work around an audit
+discovery error. This result is a software build only; physical Orange Pi 5
+Plus boot and MI50 qualification remain untested.
