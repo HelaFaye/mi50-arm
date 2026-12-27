@@ -91,8 +91,9 @@ grep -Fqx "    declare -g RKBIN_GIT_REF=\"$RKBIN_SOURCE_REF\"" "$FAMILY_TARGET" 
   || fail "RK3588 family config does not pin rkbin $RKBIN_SOURCE_REF"
 grep -Fqx "    declare -g MAINLINE_FIRMWARE_BRANCH=\"$MI50_LINUX_FIRMWARE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin linux-firmware $MI50_LINUX_FIRMWARE_REF"
-grep -Fqx "    declare -g ARMBIAN_FIRMWARE_BRANCH=\"$MI50_ARMBIAN_FIRMWARE_REF\"" "$FAMILY_TARGET" \
-  || fail "RK3588 family config does not pin Armbian firmware $MI50_ARMBIAN_FIRMWARE_REF"
+if grep -Eq '^[[:space:]]*(declare[[:space:]].*|export[[:space:]]+)?ARMBIAN_FIRMWARE_BRANCH=' "$FAMILY_TARGET"; then
+  fail "ARMBIAN_FIRMWARE_BRANCH is readonly before the userpatch family config is sourced; pass its pin through compile.sh CLI arguments"
+fi
 mi50_retire_kernel_userpatches "$CLEAN" "$KERNEL_USERPATCH_DIR"
 
 log 'Writing a dedicated headless Armbian profile.'

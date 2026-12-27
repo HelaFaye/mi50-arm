@@ -266,11 +266,12 @@ Free-CI baseline used when designing the gate:
   kernel, boot-chain, firmware package, or image was built. The user's existing
   source snapshot and staged Armbian checkout are preserved; do not delete or
   clean them to recover from this pre-build failure.
-- The patch is being changed to include context from the exact pinned Armbian
-  file. A deterministic regression in `tests/test-mi50-headless-bringup-ci.py`
-  now exercises normal apply/check/reverse against a committed excerpt from
-  that Armbian pin. Exact-head CI must pass this regression before retrying the
-  component build.
+- The zero-context patch was fixed in commit
+  `a193b3ee1e448be2e973ae240483fdebfb8884ac`. Standard CI run
+  [#52158494372](https://github.com/HelaFaye/mi50-arm/actions/runs/52158494372)
+  passed all four required jobs, including the regression that exercises
+  normal apply/check/reverse against an exact excerpt from the pinned Armbian
+  source.
 - No physical Orange Pi 5 Plus boot or MI50 GPU qualification is implied.
 
 The standard `ci.yml` workflow now runs
@@ -303,3 +304,37 @@ regression is part of standard `ci.yml`; it must pass on the revised PR head
 before the local build is retried. The previous source snapshot and generated
 Armbian checkout under the builder root are retained and must not be removed
 as a cleanup shortcut.
+
+
+### 2026-12-27 — second local build attempt: readonly firmware pin blocker
+
+The corrected source revision `a193b3ee1e448be2e973ae240483fdebfb8884ac`
+passed `--check-only` with 30 GiB RAM and 194 GiB free builder storage.
+Standard CI run
+[#52158494372](https://github.com/HelaFaye/mi50-arm/actions/runs/52158494372)
+passed all four required jobs and its exact-source evidence was accepted.
+
+The local kernel-stage invocation successfully applied the context-anchored
+Armbian `.tmp` patch, mounted its dedicated scratch filesystem, entered the
+Armbian Docker build, and staged the headless profile. Armbian then stopped
+while sourcing `userpatches/config/sources/families/rockchip-rk3588.conf`:
+`ARMBIAN_FIRMWARE_BRANCH` had already been declared readonly by
+`do_main_configuration()` in the pinned framework before userpatch family
+configuration was sourced. The family override's attempt to redeclare that
+variable caused the shell to exit before kernel compilation began. No kernel
+package, boot-chain artifact, firmware package, or image was produced.
+
+The correction removes `ARMBIAN_FIRMWARE_BRANCH` from the family override
+and passes its immutable `commit:<sha>` value as an early `compile.sh` CLI
+parameter for kernel, U-Boot, firmware, and final-image commands. Armbian's
+pinned CLI parses and applies key/value parameters before the readonly
+declaration and carries those parameters into its Docker relaunch. The
+component auditor now verifies the selected pin in each Armbian build log.
+A regression sources an exact fixture of the pinned readonly declaration
+followed by the real family override, proving that the early value survives
+without a readonly-variable error.
+
+The failed run's source snapshot, Armbian checkout, staged files, logs, and CI
+evidence are retained under the builder root. Do not delete or clean them as
+a recovery shortcut. The next MI50 source SHA receives its own isolated
+Armbian checkout. No physical board/GPU qualification is implied.

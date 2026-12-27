@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -126,6 +127,33 @@ def docker_tmp_patch_applies_and_reverses() -> bool:
 
 DOCKER_TMP_PATCH_ROUNDTRIP = docker_tmp_patch_applies_and_reverses()
 
+
+
+def family_override_preserves_early_readonly_armbian_firmware_pin() -> bool:
+    fixture = ROOT / "tests/fixtures/mi50-headless/armbian-readonly-firmware-branch-at-3342199060c4d79079e2bca39b31ef089697429a.sh"
+    family = ROOT / "armbian/config/sources/families/rockchip-rk3588.conf"
+    expected = PINS["MI50_ARMBIAN_FIRMWARE_REF"]
+    env = os.environ.copy()
+    env["ARMBIAN_FIRMWARE_BRANCH"] = expected
+    env["EXPECTED_ARMBIAN_FIRMWARE_BRANCH"] = expected
+    env["BRANCH"] = "current"
+    result = subprocess.run(
+        [
+            "bash", "-c",
+            'source "$1" || exit 10\\n'
+            'source "$2" || exit 11\\n'
+            '[[ "$ARMBIAN_FIRMWARE_BRANCH" == "$EXPECTED_ARMBIAN_FIRMWARE_BRANCH" ]]',
+            "mi50-readonly-pin-test", str(fixture), str(family),
+        ],
+        env=env, check=False, capture_output=True, text=True,
+    )
+    return result.returncode == 0
+
+
+READONLY_ARMBIAN_FIRMWARE_PIN_PRESERVED = (
+    family_override_preserves_early_readonly_armbian_firmware_pin()
+)
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -142,19 +170,32 @@ checks = {
         PINS["MI50_UBOOT_SOURCE_URL"] == "https://github.com/radxa/u-boot.git"
         and PINS["MI50_UBOOT_REF"] == "commit:" + PINS["MI50_UBOOT_COMMIT"]
     ),
-    "Armbian firmware ref is actually selected by the board profile": (
-        'declare -g ARMBIAN_FIRMWARE_BRANCH="' + PINS["MI50_ARMBIAN_FIRMWARE_REF"] + '"' in FAMILY
+    "Armbian readonly firmware ref is passed through the early CLI and not redeclared by the family override": (
+        READONLY_ARMBIAN_FIRMWARE_PIN_PRESERVED
         and "ARMBIAN_FIRMWARE_BRANCH" in PREPARE
-        and "rk3588-armbian-firmware-source-pin" in AUDIT
+        and "readonly" in PREPARE
+        and "verify_armbian_firmware_cli_pin" in AUDIT
     ),
     "Linux firmware tag and commit are both audited": (
         PINS["MI50_LINUX_FIRMWARE_REF"] in FAMILY
         and PINS["MI50_LINUX_FIRMWARE_COMMIT"] in PINS_PATH.read_text()
         and "linux_firmware_commit" in AUDIT
     ),
-    "component command pins full firmware explicitly despite no-board CLI mode": (
-        'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in COMPONENT
-        and 'MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF"' in COMPONENT
+    "kernel bootchain and firmware commands pass readonly Armbian firmware pin as CLI parameter": all(
+        'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in block
+        for block in (
+            COMPONENT.split("  kernel)", 1)[1].split("  bootchain)", 1)[0],
+            COMPONENT.split("  bootchain)", 1)[1].split("  firmware)", 1)[0],
+            COMPONENT.split("  firmware)", 1)[1].split("esac", 1)[0],
+        )
+    ),
+    "final image command passes readonly Armbian firmware pin as CLI parameter": (
+        'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in IMAGE
+        and "CPUTHREADS=4 ./compile.sh mi50-bringup" in IMAGE
+    ),
+    "component auditor verifies the readonly firmware pin from Armbian's CLI log": (
+        AUDIT.count("self.verify_armbian_firmware_cli_pin(pins, build_log)") == 3
+        and '"rk3588-armbian-firmware-cli-source-pin"' in AUDIT
     ),
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,

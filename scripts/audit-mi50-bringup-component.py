@@ -144,6 +144,19 @@ class Audit:
         extracted.extend(path for path in target.rglob("*.deb") if path.is_file())
         return extracted
 
+    def verify_armbian_firmware_cli_pin(
+        self, pins: dict[str, str], build_log: Path
+    ) -> None:
+        log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
+        expected = pins["MI50_ARMBIAN_FIRMWARE_REF"]
+        self.check(
+            "rk3588-armbian-firmware-cli-source-pin",
+            "ARMBIAN_FIRMWARE_BRANCH" in log_text and expected in log_text,
+            "Armbian's readonly firmware branch is supplied through an early compile.sh CLI parameter",
+            expected=expected,
+            log=str(build_log),
+        )
+
     def verify_common(self, pins: dict[str, str], repo_commit: str) -> None:
         self.check("repo-clean-commit", bool(re.fullmatch(r"[0-9a-f]{40}", repo_commit)),
                    "MI50 source revision is an immutable commit", commit=repo_commit)
@@ -164,7 +177,6 @@ class Audit:
             "rk3588-u-boot-source-pin": f'declare -g BOOTBRANCH="{pins["MI50_UBOOT_REF"]}"',
             "rk3588-rkbin-source-pin": f'declare -g RKBIN_GIT_REF="{pins["MI50_RKBIN_REF"]}"',
             "rk3588-linux-firmware-source-pin": f'declare -g MAINLINE_FIRMWARE_BRANCH="{pins["MI50_LINUX_FIRMWARE_REF"]}"',
-            "rk3588-armbian-firmware-source-pin": f'declare -g ARMBIAN_FIRMWARE_BRANCH="{pins["MI50_ARMBIAN_FIRMWARE_REF"]}"',
         }
         for check_id, marker in expected_family_pins.items():
             self.check(check_id, marker in family_text,
@@ -202,6 +214,7 @@ class Audit:
     def audit_kernel(self, pins: dict[str, str], repo_commit: str,
                      build_log: Path) -> None:
         self.verify_common(pins, repo_commit)
+        self.verify_armbian_firmware_cli_pin(pins, build_log)
         kernel_source = self.find_git_source(pins["MI50_KERNEL_SOURCE_URL"], pins["MI50_KERNEL_SOURCE_COMMIT"])
         self.sources["kernel"]["checkout"] = str(kernel_source)
         self.check("kernel-source-checkout", self.git_commit(kernel_source) == pins["MI50_KERNEL_SOURCE_COMMIT"],
@@ -266,6 +279,7 @@ class Audit:
     def audit_bootchain(self, pins: dict[str, str], repo_commit: str,
                         build_log: Path) -> None:
         self.verify_common(pins, repo_commit)
+        self.verify_armbian_firmware_cli_pin(pins, build_log)
         package = self.latest_package("linux-u-boot-orangepi5-plus-current_*.deb")
         self.record_artifact(package, "u-boot-deb")
         with tempfile.TemporaryDirectory(prefix="mi50-bootchain-audit-") as tmp:
@@ -345,6 +359,7 @@ class Audit:
     def audit_firmware(self, pins: dict[str, str], repo_commit: str,
                        build_log: Path) -> None:
         self.verify_common(pins, repo_commit)
+        self.verify_armbian_firmware_cli_pin(pins, build_log)
         package = self.latest_package("armbian-firmware-full_*.deb")
         self.record_artifact(package, "full-firmware-deb")
         sources = self.build_root / "cache/sources"

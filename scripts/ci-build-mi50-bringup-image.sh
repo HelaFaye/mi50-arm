@@ -171,7 +171,8 @@ log "Mounted Armbian .tmp with dev+exec on sparse $TMP_SIZE scratch storage."
 log 'Building the Orange Pi 5 Plus headless Resolute image through Armbian Docker.'
 (
   cd "$CLEAN"
-  CPUTHREADS=4 ./compile.sh mi50-bringup PREFER_DOCKER=yes
+  CPUTHREADS=4 ./compile.sh mi50-bringup \
+    ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" PREFER_DOCKER=yes
 )
 
 sudo -n umount "$TMP_PATH"

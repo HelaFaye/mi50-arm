@@ -190,6 +190,7 @@ case "$STAGE" in
     (
       cd "$CLEAN"
       CPUTHREADS=4 ./compile.sh kernel BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
+        ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
         BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no ENABLE_EXTENSIONS=mi50-amdgpu \
         PREFER_DOCKER=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
@@ -198,6 +199,7 @@ case "$STAGE" in
     (
       cd "$CLEAN"
       CPUTHREADS=4 ./compile.sh uboot BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
+        ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
         BUILD_MINIMAL=yes BUILD_DESKTOP=no ENABLE_EXTENSIONS=mi50-amdgpu PREFER_DOCKER=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
     ;;

@@ -350,7 +350,13 @@ before the core family configuration changes `LINUXFAMILY` to
 override loaded for this board. Image validation requires the build log to
 show the correct userpatches family file being sourced and the exact
 `KERNELBRANCH` commit value. The final image manifest records the kernel
-source ref and the family override SHA-256.
+source ref and the family override SHA-256. Armbian declares
+`ARMBIAN_FIRMWARE_BRANCH` readonly in `do_main_configuration()` before it
+sources the userpatch family file, so the exact Armbian firmware commit is
+passed as an early `compile.sh` `KEY=value` argument for kernel, boot-chain,
+firmware, and final-image commands. Do not redeclare this variable from the
+family override; the component audit checks the selected value in Armbian's
+CLI log.
 
 ### Kernel and framework pin (December 24, 2026)
 

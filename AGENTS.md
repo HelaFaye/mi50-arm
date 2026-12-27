@@ -115,6 +115,13 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   `rockchip64.conf`. Keep the Linux 6.18.70 commit pin explicit and verify
   that the Armbian build log records the userpatches family file and selected
   `KERNELBRANCH`.
+- Armbian's `ARMBIAN_FIRMWARE_BRANCH` is declared readonly in
+  `do_main_configuration()` before the userpatch family file is sourced.
+  Pin it with `ARMBIAN_FIRMWARE_BRANCH=commit:<sha>` as an early
+  `compile.sh` key/value argument on every command that sources Armbian
+  configuration; the CLI carries that argument into the Docker relaunch.
+  Never redeclare it in a family override. Verify the selected ref in the
+  Armbian build log and component audit.
 - New ROCm prefixes must use path-independent
   `PREFIX_INPUTS_SHA_VERSION=2` input digests. Reuse an unversioned legacy
   prefix only through the validated Carbide adapter, with the exact original
