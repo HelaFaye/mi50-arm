@@ -237,13 +237,19 @@ The confirmed blocker is that no repository self-hosted runner is registered,
 not that a kernel build is taking an unusually long time. No component build,
 component audit, final image build, or image publication has started.
 
-Do not dispatch a duplicate while run #3 is still queued. Register one trusted
-repository-level x86-64 Linux runner with the default `self-hosted`, `linux`,
-and `x64` labels plus `mi50-image-builder`; prepare its dedicated persistent
-builder filesystem and Docker/sudo access using
-[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md). After it is online and idle,
-recheck run #3 first so GitHub can assign the existing queued job. Do not
-weaken the runner labels or substitute a standard GitHub-hosted runner.
+The maintainer has rejected operating a self-hosted runner. Do not
+provision/register one or dispatch another run using this workflow. Run #3
+cannot progress under its current `self-hosted` labels. A candidate
+replacement is the managed Ubicloud `ubicloud-standard-16` runner
+(16 vCPUs, 64 GiB RAM, 300 GiB disk), with all four stages sequenced as steps
+in one ephemeral job to preserve the Armbian checkout and attestation identity.
+This requires approval to install the provider's GitHub App and use billable
+compute; its 16-vCPU standard rate is $0.010/minute with a $2.50 monthly
+credit, while premium runners are enabled by default at a higher rate. No
+provider integration has been authorized or made. See
+[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md) for the resource, timeout,
+and artifact-storage analysis. Do not weaken build gates, publish an image,
+or upload it to an external destination without explicit authorization.
 
 Standard CI first failed at commit
 `e1854d01e1e36bd433f8d66849ca32157fdbc96d` in run
