@@ -22,7 +22,8 @@ COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
 IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
-WORKFLOW = (ROOT / ".github/workflows/mi50-headless-bringup.yml").read_text()
+LOCAL = (ROOT / "scripts/run-mi50-headless-bringup-local.sh").read_text()
+CI_EVIDENCE = (ROOT / "scripts/verify-mi50-headless-ci-evidence.py").read_text()
 DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
 
 def nested_worktree_is_found() -> bool:
@@ -157,25 +158,48 @@ checks = {
     "final image manifest validates canonical firmware source repositories": (
         "armbian_firmware_repository" in VERIFY and "linux_firmware_repository" in VERIFY
     ),
-    "workflow uses built-in runner identity without unsupported runner context expressions": (
-        "runner.name" not in WORKFLOW
-        and "printenv RUNNER_NAME" in COMPONENT
+    "local launcher pulls a clean, exact source snapshot and reads committed pins": (
+        'git ls-remote "$REPO_URL" "refs/heads/$SOURCE_REF"' in LOCAL
+        and 'git checkout --detach FETCH_HEAD' in LOCAL
+        and 'source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"' in LOCAL
+        and 'MI50_KERNEL_SOURCE_COMMIT' in LOCAL
     ),
-    "docs describe the merged workflow as active on the default branch": (
-        "merged the workflow to the default branch" in DOCS
-        and "default branch `main`" in DOCS
-        and "select `main` as the workflow dispatch ref" in DOCS
-        and "manual-only" in DOCS
+    "local launcher gates on exact-commit standard CI before building": (
+        "actions/workflows/ci.yml/runs" in LOCAL
+        and "verify-mi50-headless-ci-evidence.py" in LOCAL
+        and "Headless MI50" not in LOCAL
+        and "MI50_CI_EVIDENCE_PATH" in LOCAL
     ),
-    "workflow is manual-only, sequential, and non-publishing": (
-        "workflow_dispatch:" in WORKFLOW
-        and "pull_request:" not in WORKFLOW
-        and "build_bootchain:" in WORKFLOW
-        and "build_firmware:" in WORKFLOW
-        and "needs: build_kernel" in WORKFLOW
-        and "needs: build_bootchain" in WORKFLOW
-        and "contents: read" in WORKFLOW
-        and "gh release create" not in WORKFLOW
+    "CI evidence requires ARM64 QEMU, AMDGPU TTM, and Resolute customizer": all(
+        name in CI_EVIDENCE for name in (
+            "MI50 discovery, KFD ABI and Resolute support paths (ARM64 QEMU)",
+            "Compile patched AMDGPU TTM object (Linux v6.18, arm64)",
+            "Execute image customizer on Ubuntu Resolute ARM64",
+        )
+    ),
+    "gfx906 CI is explicitly not required for the ROCm-free headless image": (
+        "gfx906 compile checks" in LOCAL and "no ROCm userspace" in LOCAL
+    ),
+    "local launcher sequences the four audited Armbian stages": (
+        LOCAL.index('component.sh" kernel') < LOCAL.index('component.sh" bootchain')
+        < LOCAL.index('component.sh" firmware') < LOCAL.index('bringup-image.sh" image')
+    ),
+    "image manifest binds CI evidence by source SHA and file digest": (
+        "MI50_CI_EVIDENCE_PATH" in IMAGE
+        and "free_ci_evidence" in IMAGE
+        and "ci-evidence.json" in IMAGE
+    ),
+    "local launcher is non-publishing and does not require a hosted runner": (
+        "gh release create" not in LOCAL
+        and "ubicloud" not in LOCAL.lower()
+        and "self-hosted" not in LOCAL.lower()
+        and "mi50-image-builder" not in LOCAL
+    ),
+    "docs describe the one-shot local headless build and retained CI evidence": (
+        "run-mi50-headless-bringup-local.sh" in DOCS
+        and "CI evidence" in DOCS
+        and "no reusable" in DOCS.lower()
+        and "no release" in DOCS.lower()
     ),
 }
 failed = []
