@@ -227,10 +227,23 @@ The workflow is active on the default branch (workflow ID `470198282`).
 To dispatch manually, select `main` as the workflow dispatch ref.
 Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
 was dispatched with `main` selected at source commit
-`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed;
-the kernel artifact job remains queued. No component build, component audit,
-final image build, or image publication has been confirmed. A queued job is
-not evidence that the self-hosted builder has started.
+`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed.
+The kernel job [161105906820](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078/job/161105906820)
+remains queued with the exact labels `self-hosted`, `linux`, `x64`, and
+`mi50-image-builder`; GitHub reports `runner_id: 0` and an empty
+`runner_name`. On 2026-12-27, the repository **Settings → Actions → Runners**
+page was inspected and explicitly displayed **“There are no runners configured.”**
+The confirmed blocker is that no repository self-hosted runner is registered,
+not that a kernel build is taking an unusually long time. No component build,
+component audit, final image build, or image publication has started.
+
+Do not dispatch a duplicate while run #3 is still queued. Register one trusted
+repository-level x86-64 Linux runner with the default `self-hosted`, `linux`,
+and `x64` labels plus `mi50-image-builder`; prepare its dedicated persistent
+builder filesystem and Docker/sudo access using
+[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md). After it is online and idle,
+recheck run #3 first so GitHub can assign the existing queued job. Do not
+weaken the runner labels or substitute a standard GitHub-hosted runner.
 
 Standard CI first failed at commit
 `e1854d01e1e36bd433f8d66849ca32157fdbc96d` in run
