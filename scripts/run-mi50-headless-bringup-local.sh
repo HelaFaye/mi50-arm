@@ -68,8 +68,10 @@ done
 [[ "$SOURCE_REF" != -* ]] || fail "Invalid source branch name: $SOURCE_REF"
 git check-ref-format "refs/heads/$SOURCE_REF" >/dev/null 2>&1 || fail "Invalid source branch name: $SOURCE_REF"
 
+if [ -L "$BUILDER_ROOT" ]; then
+  fail "Refusing symlink builder root: $BUILDER_ROOT"
+fi
 mkdir -p "$BUILDER_ROOT"
-[ ! -L "$BUILDER_ROOT" ] || fail "Refusing symlink builder root: $BUILDER_ROOT"
 BUILDER_ROOT=$(cd "$BUILDER_ROOT" && pwd -P)
 FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
 [[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space at $BUILDER_ROOT"
@@ -150,7 +152,9 @@ if [ -e "$SOURCE_DIR" ] || [ -L "$SOURCE_DIR" ]; then
   log "Reusing verified clean source snapshot $SOURCE_SHA."
 else
   SOURCE_STAGE="$BUILDER_ROOT/source/.mi50-arm-$RUN_ID"
-  [ ! -e "$SOURCE_STAGE" ] && [ ! -L "$SOURCE_STAGE" ] || fail "Temporary source path already exists: $SOURCE_STAGE"
+  if [ -e "$SOURCE_STAGE" ] || [ -L "$SOURCE_STAGE" ]; then
+    fail "Temporary source path already exists: $SOURCE_STAGE"
+  fi
   log "Cloning the exact source snapshot $SOURCE_SHA."
   git clone --filter=blob:none --depth 1 --single-branch --branch "$SOURCE_REF" --no-checkout "$REPO_URL" "$SOURCE_STAGE"
   CLONED_SHA=$(git -C "$SOURCE_STAGE" rev-parse "refs/remotes/origin/$SOURCE_REF")
@@ -243,8 +247,12 @@ fi
 LOCK_HELD=1
 printf '%s' "$BASHPID" > "$LOCK_DIR/pid"
 
-[ ! -e "$RUN_ROOT" ] && [ ! -L "$RUN_ROOT" ] || fail "Run directory already exists; refusing to overwrite: $RUN_ROOT"
-[ ! -e "$CI_EVIDENCE_PATH" ] && [ ! -L "$CI_EVIDENCE_PATH" ] || fail "CI evidence path already exists: $CI_EVIDENCE_PATH"
+if [ -e "$RUN_ROOT" ] || [ -L "$RUN_ROOT" ]; then
+  fail "Run directory already exists; refusing to overwrite: $RUN_ROOT"
+fi
+if [ -e "$CI_EVIDENCE_PATH" ] || [ -L "$CI_EVIDENCE_PATH" ]; then
+  fail "CI evidence path already exists: $CI_EVIDENCE_PATH"
+fi
 mkdir -p "$CI_EVIDENCE_DIR"
 cp -- "$WORK_DIR/ci-evidence.json" "$CI_EVIDENCE_PATH"
 
