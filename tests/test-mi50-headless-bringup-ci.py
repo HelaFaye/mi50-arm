@@ -140,9 +140,7 @@ def family_override_preserves_early_readonly_armbian_firmware_pin() -> bool:
     result = subprocess.run(
         [
             "bash", "-c",
-            'source "$1" || exit 10\\n'
-            'source "$2" || exit 11\\n'
-            '[[ "$ARMBIAN_FIRMWARE_BRANCH" == "$EXPECTED_ARMBIAN_FIRMWARE_BRANCH" ]]',
+            'source "$1" && source "$2" && [[ "$ARMBIAN_FIRMWARE_BRANCH" == "$EXPECTED_ARMBIAN_FIRMWARE_BRANCH" ]]',
             "mi50-readonly-pin-test", str(fixture), str(family),
         ],
         env=env, check=False, capture_output=True, text=True,
