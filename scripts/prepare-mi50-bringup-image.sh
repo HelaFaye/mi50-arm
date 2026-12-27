@@ -114,7 +114,9 @@ KERNEL_GIT="shallow"
 ENABLE_EXTENSIONS="mi50-amdgpu"
 CONFIG
 if [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
-  [ -f "$PROFILE" ] && [ ! -L "$PROFILE" ] || fail "Refusing non-regular image profile: $PROFILE"
+  if [ ! -f "$PROFILE" ] || [ -L "$PROFILE" ]; then
+    fail "Refusing non-regular image profile: $PROFILE"
+  fi
   if ! cmp -s "$PROFILE_TMP" "$PROFILE"; then
     rm -f "$PROFILE_TMP"
     fail "Existing bring-up profile differs from the intended profile: $PROFILE"
@@ -148,7 +150,9 @@ HOOK
 CUSTOMIZE_TMP="$CUSTOMIZE.tmp.$$"
 printf '%s\n' "$CUSTOMIZE_BLOCK" > "$CUSTOMIZE_TMP"
 if [ -e "$CUSTOMIZE" ] || [ -L "$CUSTOMIZE" ]; then
-  [ -f "$CUSTOMIZE" ] && [ ! -L "$CUSTOMIZE" ] || fail "Refusing non-regular image customizer: $CUSTOMIZE"
+  if [ ! -f "$CUSTOMIZE" ] || [ -L "$CUSTOMIZE" ]; then
+    fail "Refusing non-regular image customizer: $CUSTOMIZE"
+  fi
   if ! cmp -s "$CUSTOMIZE_TMP" "$CUSTOMIZE"; then
     rm -f "$CUSTOMIZE_TMP"
     fail "Existing Armbian customizer differs from the headless integration: $CUSTOMIZE"
