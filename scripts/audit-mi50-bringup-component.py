@@ -15,13 +15,13 @@ import tarfile
 import tempfile
 from typing import Any
 
-SCHEMA = "mi50-bringup-component-audit-v1"
+SCHEMA = "mi50-bringup-component-audit-v2"
 PIN_FILE = Path("armbian/config/mi50-bringup-source-pins.env")
 KERNEL_PACKAGE = "linux-image-current-rockchip64"
 UBOOT_PACKAGE = "linux-u-boot-orangepi5-plus-current"
 FIRMWARE_PACKAGE = "armbian-firmware-full"
-RK3588_DDR_BLOB = "rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.20_20250926.bin"
-RK3588_BL31_BLOB = "rk3588_bl31_v1.48.elf"
+RK3588_DDR_BLOB_KEY = "MI50_RK3588_DDR_BLOB"
+RK3588_BL31_BLOB_KEY = "MI50_RK3588_BL31_BLOB"
 
 
 class Audit:
@@ -95,6 +95,28 @@ class Audit:
     def unpack_deb(self, package: Path, target: Path) -> None:
         self.command(["dpkg-deb", "-x", str(package), str(target)])
 
+    def find_git_source(self, repository: str, expected_commit: str) -> Path:
+        source_root = self.build_root / "cache/sources"
+        matches: list[Path] = []
+        expected_url = repository.removesuffix(".git").rstrip("/")
+        for candidate in sorted(source_root.iterdir() if source_root.is_dir() else []):
+            if not candidate.is_dir():
+                continue
+            try:
+                remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()
+                actual = self.git_commit(candidate)
+            except (OSError, subprocess.CalledProcessError):
+                continue
+            actual_url = remote.removesuffix(".git").rstrip("/")
+            if actual_url == expected_url and actual == expected_commit:
+                matches.append(candidate)
+        if len(matches) != 1:
+            raise FileNotFoundError(
+                f"Expected exactly one checkout for {repository}@{expected_commit}, found: "
+                + ", ".join(str(path) for path in matches)
+            )
+        return matches[0]
+
     def package_tar_members(self, package_tar: Path, target: Path) -> list[Path]:
         extracted: list[Path] = []
         with tarfile.open(package_tar, "r:*") as archive:
@@ -120,37 +142,43 @@ class Audit:
                    "Armbian framework checkout matches the pinned source",
                    expected=expected, actual=armbian_ref)
 
-        kernel_family = self.build_root / "userpatches/config/sources/families/rockchip-rk3588.conf"
-        expected_kernel = f'declare -g KERNELBRANCH="commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}"'
-        family_text = kernel_family.read_text(encoding="utf-8") if kernel_family.is_file() else ""
-        self.check("rk3588-kernel-source-pin", expected_kernel in family_text,
-                   "RK3588 family override selects the pinned Linux commit",
-                   expected=pins["MI50_KERNEL_SOURCE_COMMIT"])
+        family_path = self.build_root / "userpatches/config/sources/families/rockchip-rk3588.conf"
+        family_text = family_path.read_text(encoding="utf-8") if family_path.is_file() else ""
+        expected_family_pins = {
+            "rk3588-kernel-source-pin": f'declare -g KERNELBRANCH="commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}"',
+            "rk3588-u-boot-source-pin": f'declare -g BOOTBRANCH="{pins["MI50_UBOOT_REF"]}"',
+            "rk3588-rkbin-source-pin": f'declare -g RKBIN_GIT_REF="{pins["MI50_RKBIN_REF"]}"',
+            "rk3588-linux-firmware-source-pin": f'declare -g MAINLINE_FIRMWARE_BRANCH="{pins["MI50_LINUX_FIRMWARE_REF"]}"',
+        }
+        for check_id, marker in expected_family_pins.items():
+            self.check(check_id, marker in family_text,
+                       "RK3588 family override selects the exact immutable component source",
+                       expected=marker)
 
         self.sources["kernel"] = {
-            "repository": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
+            "repository": pins["MI50_KERNEL_SOURCE_URL"],
+            "ref": f'commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}',
             "commit": pins["MI50_KERNEL_SOURCE_COMMIT"],
         }
         self.sources["u_boot"] = {
-            "repository": "https://github.com/u-boot/u-boot.git",
+            "repository": pins["MI50_UBOOT_SOURCE_URL"],
             "ref": pins["MI50_UBOOT_REF"],
             "commit": pins["MI50_UBOOT_COMMIT"],
         }
-        self.sources["trusted_firmware_a"] = {
-            "repository": "https://github.com/ARM-software/arm-trusted-firmware.git",
-            "ref": pins["MI50_ATF_REF"],
-            "commit": pins["MI50_ATF_COMMIT"],
-        }
         self.sources["rkbin"] = {
-            "repository": "https://github.com/armbian/rkbin.git",
+            "repository": pins["MI50_RKBIN_SOURCE_URL"],
+            "ref": pins["MI50_RKBIN_REF"],
             "commit": pins["MI50_RKBIN_COMMIT"],
+            "ddr_blob": pins[RK3588_DDR_BLOB_KEY],
+            "bl31_blob": pins[RK3588_BL31_BLOB_KEY],
         }
         self.sources["armbian_firmware"] = {
-            "repository": "https://github.com/armbian/firmware.git",
+            "repository": pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
+            "ref": pins["MI50_ARMBIAN_FIRMWARE_REF"],
             "commit": pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
         }
         self.sources["linux_firmware"] = {
-            "repository": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git",
+            "repository": pins["MI50_LINUX_FIRMWARE_SOURCE_URL"],
             "ref": pins["MI50_LINUX_FIRMWARE_REF"],
             "commit": pins["MI50_LINUX_FIRMWARE_COMMIT"],
         }
@@ -218,7 +246,7 @@ class Audit:
         with tempfile.TemporaryDirectory(prefix="mi50-bootchain-audit-") as tmp:
             root = Path(tmp)
             self.unpack_deb(package, root)
-            metadata_files = sorted(root.glob("usr/lib/linux-u-boot-current-orangepi5-plus/u-boot-metadata.sh"))
+            metadata_files = sorted(root.rglob("u-boot-metadata.sh"))
             self.check("u-boot-metadata", bool(metadata_files),
                        "U-Boot package contains Armbian source metadata",
                        metadata_files=[str(p.relative_to(root)) for p in metadata_files])
@@ -226,6 +254,7 @@ class Audit:
                 metadata = metadata_files[0].read_text(encoding="utf-8", errors="replace")
                 for variable, expected in (
                     ("UBOOT_GIT_REVISION", pins["MI50_UBOOT_COMMIT"]),
+                    ("UBOOT_GIT_SOURCE", pins["MI50_UBOOT_SOURCE_URL"]),
                     ("UBOOT_GIT_BRANCH", pins["MI50_UBOOT_REF"]),
                 ):
                     found = re.search(rf'(?m)^\s*declare\s+{variable}="([^"]+)"', metadata)
@@ -247,50 +276,46 @@ class Audit:
                 ]
             self.details["u_boot_binary_files"] = binaries
 
-        source_roots = self.build_root / "cache/sources"
-        source_paths = {
-            "u_boot": source_roots / "u-boot-orangepi5-plus",
-            "trusted_firmware_a": source_roots / "arm-trusted-firmware",
-            "rkbin": source_roots / "rkbin-tools",
-        }
-        for name, path in source_paths.items():
-            exists = path.is_dir()
-            actual = self.git_commit(path) if exists else "missing"
-            expected_key = {
-                "u_boot": "MI50_UBOOT_COMMIT",
-                "trusted_firmware_a": "MI50_ATF_COMMIT",
-                "rkbin": "MI50_RKBIN_COMMIT",
-            }[name]
-            expected = pins[expected_key]
-            self.check(f"{name}-source-commit", exists and actual == expected,
-                       f"{name} source checkout matches its immutable pin",
-                       expected=expected, actual=actual, path=str(path))
-        rkbin_root = source_paths["rkbin"]
+        u_boot_root = self.find_git_source(pins["MI50_UBOOT_SOURCE_URL"], pins["MI50_UBOOT_COMMIT"])
+        rkbin_root = self.find_git_source(pins["MI50_RKBIN_SOURCE_URL"], pins["MI50_RKBIN_COMMIT"])
+        self.sources["u_boot"]["checkout"] = str(u_boot_root)
+        self.sources["rkbin"]["checkout"] = str(rkbin_root)
         commit_id = (rkbin_root / ".commit_id").read_text(encoding="utf-8").strip() if (rkbin_root / ".commit_id").is_file() else "missing"
         self.check("rkbin-tool-installed-commit", commit_id == pins["MI50_RKBIN_COMMIT"],
                    "Rockchip host tooling was installed from the pinned rkbin commit",
                    expected=pins["MI50_RKBIN_COMMIT"], actual=commit_id)
         binary_hashes = {}
-        for filename in (RK3588_DDR_BLOB, RK3588_BL31_BLOB):
-            path = rkbin_root / "rk35" / filename
+        for blob_key in (RK3588_DDR_BLOB_KEY, RK3588_BL31_BLOB_KEY):
+            relative = Path(pins[blob_key])
+            path = rkbin_root / relative
             exists = path.is_file() and path.stat().st_size > 0
             digest = self.sha256(path) if exists else None
-            self.check(f"rkbin-{filename}", exists,
-                       f"Pinned rkbin contains {filename}",
+            self.check(f"rkbin-{relative.name}", exists,
+                       f"Pinned rkbin contains {relative.as_posix()}",
                        path=str(path), sha256=digest, size_bytes=path.stat().st_size if exists else 0)
             if exists:
-                binary_hashes[filename] = {"sha256": digest, "size_bytes": path.stat().st_size}
+                binary_hashes[relative.as_posix()] = {"sha256": digest, "size_bytes": path.stat().st_size}
         self.details["rkbin_binary_hashes"] = binary_hashes
 
         log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("bootchain-build-log", bool(log_text),
                    "Armbian boot-chain build log was retained", log=str(build_log))
-        for marker, label in (
-            ("compile_atf", "Trusted Firmware-A build stage"),
-            ("compile_uboot", "U-Boot build stage"),
-        ):
-            self.check(f"bootchain-log-{marker}", marker in log_text,
-                       f"Boot-chain log records {label}", marker=marker)
+        self.check("bootchain-log-spl-blobs", pins["MI50_RK3588_BOOT_SCENARIO"] in log_text,
+                   "Armbian selected the pinned RK3588 SPL-plus-firmware-blob boot scenario",
+                   scenario=pins["MI50_RK3588_BOOT_SCENARIO"])
+        self.check("bootchain-log-rk3588-ddr-blob", Path(pins[RK3588_DDR_BLOB_KEY]).name in log_text,
+                   "Boot-chain log records the pinned Rockchip DDR blob")
+        self.check("bootchain-log-rk3588-bl31-blob", Path(pins[RK3588_BL31_BLOB_KEY]).name in log_text,
+                   "Boot-chain log records the pinned Rockchip BL31 blob")
+        self.check("bootchain-log-uboot", "compile_uboot" in log_text,
+                   "Boot-chain log records the U-Boot build stage")
+        self.check("bootchain-atf-not-compiled", "compile_atf" not in log_text,
+                   "Separate Trusted Firmware-A compilation was not selected for the spl-blobs profile")
+        self.details["trusted_firmware_a"] = {
+            "compiled": False,
+            "reason": "Armbian RK3588 spl-blobs uses the pinned rkbin BL31 binary",
+            "bl31_blob": pins[RK3588_BL31_BLOB_KEY],
+        }
 
     def audit_firmware(self, pins: dict[str, str], repo_commit: str,
                        build_log: Path) -> None:
@@ -298,16 +323,16 @@ class Audit:
         package = self.latest_package("armbian-firmware-full_*.deb")
         self.record_artifact(package, "full-firmware-deb")
         sources = self.build_root / "cache/sources"
-        for name, folder, expected in (
-            ("armbian-firmware", "armbian-firmware-git", pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]),
-            ("linux-firmware", "linux-firmware-git", pins["MI50_LINUX_FIRMWARE_COMMIT"]),
-        ):
-            path = sources / folder
-            exists = path.is_dir()
-            actual = self.git_commit(path) if exists else "missing"
-            self.check(f"{name}-source-commit", exists and actual == expected,
+        firmware_sources = (
+            ("armbian-firmware", pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"], pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]),
+            ("linux-firmware", pins["MI50_LINUX_FIRMWARE_SOURCE_URL"], pins["MI50_LINUX_FIRMWARE_COMMIT"]),
+        )
+        for name, repository, expected in firmware_sources:
+            path = self.find_git_source(repository, expected)
+            self.sources[name]["checkout"] = str(path)
+            self.check(f"{name}-source-commit", self.git_commit(path) == expected,
                        f"{name} firmware source matches its immutable pin",
-                       expected=expected, actual=actual, path=str(path))
+                       expected=expected, actual=self.git_commit(path), path=str(path))
 
         with tempfile.TemporaryDirectory(prefix="mi50-firmware-audit-") as tmp:
             root = Path(tmp)
@@ -338,10 +363,12 @@ class Audit:
                    "Armbian firmware build log was retained", log=str(build_log))
         self.check("firmware-pin-in-build-log",
                    pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text
+                   and pins["MI50_LINUX_FIRMWARE_COMMIT"] in log_text
                    and pins["MI50_LINUX_FIRMWARE_REF"].split(":", 1)[-1] in log_text,
-                   "Firmware build log records the pinned Armbian and upstream firmware references",
+                   "Firmware build log records both immutable firmware commits and the upstream release tag",
                    armbian_firmware=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
-                   linux_firmware_ref=pins["MI50_LINUX_FIRMWARE_REF"])
+                   linux_firmware_ref=pins["MI50_LINUX_FIRMWARE_REF"],
+                   linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"])
 
     def as_document(self) -> dict[str, Any]:
         return {

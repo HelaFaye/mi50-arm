@@ -86,23 +86,40 @@ for key in ("mi50_arm_commit", "armbian_commit"):
     value = manifest.get(key, "")
     if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
         raise SystemExit(f"manifest does not contain an immutable {key}")
-for component, fields in (
-    ("boot_chain", ("u_boot_commit", "trusted_firmware_a_commit", "rkbin_commit")),
-    ("firmware", ("armbian_firmware_commit", "linux_firmware_commit")),
-):
-    record = manifest.get(component)
-    if not isinstance(record, dict):
-        raise SystemExit(f"manifest is missing {component}")
-    for key in fields:
-        value = record.get(key, "")
-        if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
-            raise SystemExit(f"manifest does not contain an immutable {component}.{key}")
-    if component == "boot_chain" and record.get("u_boot_ref") != "tag:v2026.01":
-        raise SystemExit("manifest U-Boot tag does not match the qualified board pin")
-    if component == "boot_chain" and record.get("trusted_firmware_a_ref") != "tag:v2.13.0":
-        raise SystemExit("manifest Trusted Firmware-A tag does not match the qualified board pin")
-    if component == "firmware" and record.get("linux_firmware_ref") != "tag:20261224":
-        raise SystemExit("manifest Linux firmware tag does not match the qualified image pin")
+boot_chain = manifest.get("boot_chain")
+if not isinstance(boot_chain, dict):
+    raise SystemExit("manifest is missing boot_chain")
+for key in ("u_boot_commit", "rkbin_commit"):
+    value = boot_chain.get(key, "")
+    if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
+        raise SystemExit(f"manifest does not contain an immutable boot_chain.{key}")
+if boot_chain.get("u_boot_repository") != "https://github.com/radxa/u-boot.git":
+    raise SystemExit("manifest U-Boot repository is not the Armbian-selected Radxa source")
+if boot_chain.get("u_boot_ref") != "commit:" + boot_chain["u_boot_commit"]:
+    raise SystemExit("manifest U-Boot ref is not pinned to its recorded commit")
+if boot_chain.get("rkbin_repository") != "https://github.com/armbian/rkbin.git":
+    raise SystemExit("manifest rkbin repository is not the selected Armbian source")
+if boot_chain.get("rkbin_ref") != "commit:" + boot_chain["rkbin_commit"]:
+    raise SystemExit("manifest rkbin ref is not pinned to its recorded commit")
+if boot_chain.get("boot_scenario") != "spl-blobs" or boot_chain.get("atf_compiled") is not False:
+    raise SystemExit("manifest does not describe the RK3588 spl-blobs boot scenario")
+if boot_chain.get("ddr_blob") != "rk35/rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.20_20250926.bin":
+    raise SystemExit("manifest DDR blob does not match the RK3588 framework selection")
+if boot_chain.get("bl31_blob") != "rk35/rk3588_bl31_v1.48.elf":
+    raise SystemExit("manifest BL31 blob does not match the RK3588 framework selection")
+firmware = manifest.get("firmware")
+if not isinstance(firmware, dict):
+    raise SystemExit("manifest is missing firmware")
+for key in ("armbian_firmware_commit", "linux_firmware_commit"):
+    value = firmware.get(key, "")
+    if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
+        raise SystemExit(f"manifest does not contain an immutable firmware.{key}")
+if firmware.get("armbian_firmware_ref") != "commit:" + firmware["armbian_firmware_commit"]:
+    raise SystemExit("manifest Armbian firmware ref is not pinned to its recorded commit")
+if firmware.get("linux_firmware_ref") != "tag:20261224":
+    raise SystemExit("manifest Linux firmware tag does not match the pinned release")
+if firmware.get("linux_firmware_commit") != "6569e83cfaab540272bc7ae4a28957a00e9f8d1a":
+    raise SystemExit("manifest Linux firmware commit does not match the pinned release")
 for key in ("source_sha256", "staged_sha256"):
     hashes = manifest.get(key)
     if not isinstance(hashes, dict) or not hashes:

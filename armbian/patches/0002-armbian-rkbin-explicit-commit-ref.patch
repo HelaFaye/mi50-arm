@@ -3,8 +3,9 @@ index 0000000..0000000 100644
 --- a/extensions/rkbin-tools.sh
 +++ b/extensions/rkbin-tools.sh
 @@ -2,5 +2,9 @@
- # @description Fetches the Rockchip `rkbin` repository (default `armbian/rkbin`) and installs the `loaderimage` and `trust_merger` host tools into `/usr/local/bin`, reinstalling only when the git commit changes. Needed to package Rockchip U-Boot/TPL/SPL images. Override the source with `RKBIN_GIT_URL` and `RKBIN_GIT_BRANCH`.
-
+-# @description Fetches the Rockchip `rkbin` repository (default `armbian/rkbin`) and installs the `loaderimage` and `trust_merger` host tools into `/usr/local/bin`, reinstalling only when the git commit changes. Needed to package Rockchip U-Boot/TPL/SPL images. Override the source with `RKBIN_GIT_URL` and `RKBIN_GIT_BRANCH`.
++# @description Fetches the Rockchip `rkbin` repository (default `armbian/rkbin`) and installs the `loaderimage` and `trust_merger` host tools into `/usr/local/bin`, reinstalling only when the git commit changes. Needed to package Rockchip U-Boot/TPL/SPL images. Pin with `RKBIN_GIT_REF`; `RKBIN_GIT_URL` and `RKBIN_GIT_BRANCH` remain available.
+ 
  function fetch_sources_tools__rkbin_tools() {
 -	fetch_from_repo "${RKBIN_GIT_URL:-"https://github.com/armbian/rkbin"}" "rkbin-tools" "branch:${RKBIN_GIT_BRANCH:-"master"}"
 +	local rkbin_git_ref="${RKBIN_GIT_REF:-}"
@@ -13,5 +14,3 @@ index 0000000..0000000 100644
 +	fi
 +	fetch_from_repo "${RKBIN_GIT_URL:-"https://github.com/armbian/rkbin"}" "rkbin-tools" "${rkbin_git_ref}"
  }
-
- function build_host_tools__install_rkbin_tools() {

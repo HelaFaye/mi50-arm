@@ -17,10 +17,15 @@ ARMBIAN_REF=$(printenv MI50_ARMBIAN_REF 2>/dev/null || true)
 [ -n "$ARMBIAN_REF" ] || ARMBIAN_REF=$MI50_ARMBIAN_FRAMEWORK_COMMIT
 [ "$ARMBIAN_REF" = "$MI50_ARMBIAN_FRAMEWORK_COMMIT" ] || fail "Bring-up image Armbian pin is fixed at $MI50_ARMBIAN_FRAMEWORK_COMMIT; refusing $ARMBIAN_REF"
 KERNEL_SOURCE_REF=commit:$MI50_KERNEL_SOURCE_COMMIT
+UBOOT_SOURCE_REF=$MI50_UBOOT_REF
+RKBIN_SOURCE_REF=$MI50_RKBIN_REF
 
 
 [ -n "$CLEAN" ] || fail 'Set MI50_CLEAN_BUILD to the dedicated Armbian build checkout'
 [[ "$ARMBIAN_REF" =~ ^[0-9a-f]{40}$ ]] || fail "MI50_ARMBIAN_REF must be a full immutable commit SHA: $ARMBIAN_REF"
+for source_sha in "$MI50_KERNEL_SOURCE_COMMIT" "$MI50_UBOOT_COMMIT" "$MI50_RKBIN_COMMIT" "$MI50_ARMBIAN_FIRMWARE_COMMIT" "$MI50_LINUX_FIRMWARE_COMMIT"; do
+  [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid immutable component source SHA: $source_sha"
+done
 [ -d "$CLEAN/.git" ] || [ -f "$CLEAN/.git" ] || fail "Armbian build checkout missing: $CLEAN"
 [ "$(git -C "$CLEAN" rev-parse HEAD)" = "$ARMBIAN_REF" ] || fail "Armbian checkout does not match $ARMBIAN_REF"
 [ -z "$(git -C "$CLEAN" status --porcelain --untracked-files=no)" ] || fail 'Tracked changes exist in the dedicated Armbian checkout'
@@ -78,6 +83,12 @@ stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coh
 stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644
 grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin $KERNEL_SOURCE_REF"
+grep -Fqx "    declare -g BOOTBRANCH=\"$UBOOT_SOURCE_REF\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not pin Radxa U-Boot $UBOOT_SOURCE_REF"
+grep -Fqx "    declare -g RKBIN_GIT_REF=\"$RKBIN_SOURCE_REF\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not pin rkbin $RKBIN_SOURCE_REF"
+grep -Fqx "    declare -g MAINLINE_FIRMWARE_BRANCH=\"$MI50_LINUX_FIRMWARE_REF\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not pin linux-firmware $MI50_LINUX_FIRMWARE_REF"
 mi50_retire_kernel_userpatches "$CLEAN" "$KERNEL_USERPATCH_DIR"
 
 log 'Writing a dedicated headless Armbian profile.'
@@ -146,12 +157,11 @@ chmod 0755 "$CUSTOMIZE"
 
 log 'Writing immutable source and staged-file provenance into the image.'
 MI50_REPO_SHA="$REPO_SHA" ARMBIAN_REF="$ARMBIAN_REF" KERNEL_SOURCE_REF="$KERNEL_SOURCE_REF" \
-  MI50_UBOOT_REF="$MI50_UBOOT_REF" MI50_UBOOT_COMMIT="$MI50_UBOOT_COMMIT" \
-  MI50_ATF_REF="$MI50_ATF_REF" MI50_ATF_COMMIT="$MI50_ATF_COMMIT" \
-  MI50_RKBIN_COMMIT="$MI50_RKBIN_COMMIT" \
-  MI50_ARMBIAN_FIRMWARE_COMMIT="$MI50_ARMBIAN_FIRMWARE_COMMIT" \
-  MI50_LINUX_FIRMWARE_REF="$MI50_LINUX_FIRMWARE_REF" \
-  MI50_LINUX_FIRMWARE_COMMIT="$MI50_LINUX_FIRMWARE_COMMIT" \
+  MI50_UBOOT_SOURCE_URL="$MI50_UBOOT_SOURCE_URL" MI50_UBOOT_REF="$MI50_UBOOT_REF" MI50_UBOOT_COMMIT="$MI50_UBOOT_COMMIT" \
+  MI50_RKBIN_SOURCE_URL="$MI50_RKBIN_SOURCE_URL" MI50_RKBIN_REF="$MI50_RKBIN_REF" MI50_RKBIN_COMMIT="$MI50_RKBIN_COMMIT" \
+  MI50_RK3588_BOOT_SCENARIO="$MI50_RK3588_BOOT_SCENARIO" MI50_RK3588_DDR_BLOB="$MI50_RK3588_DDR_BLOB" MI50_RK3588_BL31_BLOB="$MI50_RK3588_BL31_BLOB" \
+  MI50_ARMBIAN_FIRMWARE_SOURCE_URL="$MI50_ARMBIAN_FIRMWARE_SOURCE_URL" MI50_ARMBIAN_FIRMWARE_REF="$MI50_ARMBIAN_FIRMWARE_REF" MI50_ARMBIAN_FIRMWARE_COMMIT="$MI50_ARMBIAN_FIRMWARE_COMMIT" \
+  MI50_LINUX_FIRMWARE_SOURCE_URL="$MI50_LINUX_FIRMWARE_SOURCE_URL" MI50_LINUX_FIRMWARE_REF="$MI50_LINUX_FIRMWARE_REF" MI50_LINUX_FIRMWARE_COMMIT="$MI50_LINUX_FIRMWARE_COMMIT" \
   python3 - "$OVERLAY/mi50-bringup-image.json" "$REPO_ROOT" "$OVERLAY" <<'PY'
 import hashlib
 import json
@@ -192,14 +202,22 @@ manifest = {
     "armbian_repository": "https://github.com/armbian/build.git",
     "armbian_commit": os.environ["ARMBIAN_REF"],
     "boot_chain": {
+        "u_boot_repository": os.environ["MI50_UBOOT_SOURCE_URL"],
         "u_boot_ref": os.environ["MI50_UBOOT_REF"],
         "u_boot_commit": os.environ["MI50_UBOOT_COMMIT"],
-        "trusted_firmware_a_ref": os.environ["MI50_ATF_REF"],
-        "trusted_firmware_a_commit": os.environ["MI50_ATF_COMMIT"],
+        "rkbin_repository": os.environ["MI50_RKBIN_SOURCE_URL"],
+        "rkbin_ref": os.environ["MI50_RKBIN_REF"],
         "rkbin_commit": os.environ["MI50_RKBIN_COMMIT"],
+        "boot_scenario": os.environ["MI50_RK3588_BOOT_SCENARIO"],
+        "ddr_blob": os.environ["MI50_RK3588_DDR_BLOB"],
+        "bl31_blob": os.environ["MI50_RK3588_BL31_BLOB"],
+        "atf_compiled": False,
     },
     "firmware": {
+        "armbian_firmware_repository": os.environ["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
+        "armbian_firmware_ref": os.environ["MI50_ARMBIAN_FIRMWARE_REF"],
         "armbian_firmware_commit": os.environ["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+        "linux_firmware_repository": os.environ["MI50_LINUX_FIRMWARE_SOURCE_URL"],
         "linux_firmware_ref": os.environ["MI50_LINUX_FIRMWARE_REF"],
         "linux_firmware_commit": os.environ["MI50_LINUX_FIRMWARE_COMMIT"],
     },
