@@ -97,15 +97,53 @@ kernel build, the workflow's validation, or the current standard CI. No
 component build or component audit has started, and no image has been
 assembled or published.
 
-To dispatch manually, select `main` as the workflow dispatch ref. Before dispatching another run, register one trusted repository-level
-x86-64 Linux runner and verify that the page lists it as **Idle** with the
-default `self-hosted`, `linux`, and `x64` labels plus the custom
-`mi50-image-builder` label. Prepare the dedicated persistent
-`/mnt/mi50-builder` filesystem, Docker access, and the storage/sudo
-requirements in the runner setup section below. Once it is online, recheck
-run #3 first: the existing queued job should be eligible for assignment, so
-do not create a duplicate run unless GitHub shows that run has become
-terminal. This does not require building or publishing the desktop KDE image.
+To dispatch manually, select `main` as the workflow dispatch ref.
+The maintainer has rejected operating a self-hosted runner. Do not provision
+or register one, and do not dispatch another run using this current workflow:
+run #3 cannot progress without a runner that the maintainer does not intend
+to host. The image CI path is blocked pending migration to a managed,
+ephemeral runner service. This does not require building or publishing the
+desktop KDE image.
+
+### Managed ephemeral runner evaluation — 2026-12-27
+
+Ubicloud is a candidate managed GitHub Actions runner provider; it is not yet
+approved or integrated. Its documented `ubicloud-standard-16` runner is
+Ubuntu 24.04 x64 with 16 vCPUs, 64 GiB RAM, and 300 GiB disk, exceeding this
+pipeline's documented 24 GiB RAM and 120 GiB persistent-workspace requirements.
+Ubicloud provisions a clean ephemeral VM for each job and deletes the VM and
+its block storage after the job. It does not require the maintainer to operate
+a runner host.
+
+A safe first migration would put kernel, boot-chain, firmware, and image
+build/audit commands into sequential steps of one job on that ephemeral VM.
+This preserves the current shared Armbian checkout, artifact cache, run
+directory, runner identity, and component attestations. The job timeout is
+360 minutes; the combined four-stage duration is unknown because no stage has
+ever started. Do not claim this architecture fits the timeout until the first
+measured run. If it exceeds six hours, design and verify explicit durable
+inter-stage storage before splitting work across ephemeral jobs.
+
+Ubicloud requires installing its GitHub App and adding a valid payment card.
+It documents a $2.50 monthly credit; the 16-vCPU standard runner is
+$0.010/minute (approximately 250 minutes against an unused monthly credit).
+Premium 16-vCPU capacity is $0.016/minute and is enabled by default for new
+accounts; premium must be disabled to constrain the selected rate. Actual
+usage beyond the credit is billable. No provider account, app installation,
+payment method, or workflow migration has been created or authorized.
+
+Output retention also needs a deliberate decision. The final image step copies
+the compressed `.img.zst`, checksums, manifest, and logs into the uploaded
+workflow artifact. GitHub Free includes 500 MiB of shared Actions artifact /
+Packages storage. Measure the compressed image before relying on that
+destination; any overage may incur storage charges. Do not silently publish a
+public GitHub Release or send the image to an external bucket. Preserve the
+current no-publication policy until the user explicitly authorizes a transfer
+destination and its access model.
+
+The current manual run #3 remains queued on the absent self-hosted label set.
+Do not duplicate it or change the workflow to a third-party provider until
+that provider and its billing / access terms are approved.
 
 The first component stage requires at least 50 GiB free in the builder root;
 subsequent component stages require 20 GiB. The final image builder still
