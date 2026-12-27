@@ -216,16 +216,49 @@ KERNEL_STAGE_LOG="$RUN_DIR/kernel/armbian-build.log"
 KERNEL_STAGE_LOG_ANS="$RUN_DIR/kernel/armbian-build.log.ans"
 [ -f "$KERNEL_STAGE_LOG" ] || fail "Audited kernel-stage log is missing: $KERNEL_STAGE_LOG"
 [ -f "$KERNEL_STAGE_LOG_ANS" ] || fail "Raw audited kernel-stage log is missing: $KERNEL_STAGE_LOG_ANS"
-KERNEL_FETCH_MARKER="$MI50_KERNEL_SOURCE_URL kernel:6.18 $KERNEL_SOURCE_REF yes"
-grep -Fq "$KERNEL_FETCH_MARKER" "$KERNEL_STAGE_LOG" \
-  || fail "Kernel-stage audit log does not show the pinned Linux source fetch: $KERNEL_FETCH_MARKER"
 KERNEL_EVIDENCE_DIR="$AREA/mi50-bringup-kernel-logs"
 mkdir -p "$KERNEL_EVIDENCE_DIR"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
 cp -f -- "$KERNEL_STAGE_LOG_ANS" "$KERNEL_EVIDENCE"
-KERNEL_LOG_TEXT="$KERNEL_STAGE_LOG"
-grep -Fq '0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts' "$KERNEL_LOG_TEXT" || fail 'Kernel evidence does not show the MI50 GTT coherency patch'
-grep -Fq 'amdgpu_ttm.o' "$KERNEL_LOG_TEXT" || fail 'Kernel evidence does not show AMDGPU TTM object compilation'
+KERNEL_AUDIT="$RUN_DIR/kernel/audit.json"
+[ -f "$KERNEL_AUDIT" ] || fail "Audited kernel component report is missing: $KERNEL_AUDIT"
+python3 - "$KERNEL_AUDIT" "$MI50_KERNEL_SOURCE_URL" "$KERNEL_SOURCE_REF" "$REPO_SHA" "$ARMBIAN_REF" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+expected_url, expected_ref, expected_repo, expected_armbian = sys.argv[2:]
+report = json.loads(path.read_text(encoding="utf-8"))
+source = report.get("sources", {}).get("kernel", {})
+checks = {item.get("id"): item.get("status") for item in report.get("checks", [])}
+required = (
+    "kernel-source-checkout",
+    "kernel-source-framework-selection",
+    "gtt-patch-applied-to-kernel-source",
+    "gtt-patch-in-log",
+    "amdgpu-ttm-compile-in-log",
+)
+failures = []
+if report.get("component_status") != "PASS":
+    failures.append("kernel component report is not PASS")
+if report.get("repo_commit") != expected_repo:
+    failures.append("MI50 repository commit mismatch")
+if report.get("armbian_commit") != expected_armbian:
+    failures.append("Armbian framework commit mismatch")
+if source.get("repository") != expected_url:
+    failures.append("kernel repository URL mismatch")
+if source.get("ref") != expected_ref:
+    failures.append("kernel source ref mismatch")
+if source.get("commit") != expected_ref.removeprefix("commit:"):
+    failures.append("kernel source commit mismatch")
+for check in required:
+    if checks.get(check) != "PASS":
+        failures.append(f"kernel audit check did not pass: {check}")
+if failures:
+    raise SystemExit("; ".join(failures))
+print("PASS: stage-gated kernel report binds pinned source, applied GTT patch, and AMDGPU TTM compilation")
+PY
 if grep -Fq 'rk3588-1302-mi50-drm-rockchip-dw-hdmi-qp-attach-hdmi-connector' "$KERNEL_LOG_TEXT" \
   || grep -Fq 'rk3588-1301-drm-dw-hdmi-qp-HDMI-2.0-scrambling' "$KERNEL_LOG_TEXT"; then
   fail 'Kernel evidence contains the retired rk3588-1301/1302 HDMI workarounds'
