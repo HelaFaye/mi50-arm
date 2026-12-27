@@ -213,7 +213,7 @@ PY
 firmware_root=''
 for root in "$MNT/lib/firmware/amdgpu" "$MNT/usr/lib/firmware/amdgpu"; do
   [ -d "$root" ] || continue
-  if find "$root" -maxdepth 1 -name 'vega20_*' -print -quit | grep -q .; then
+  if grep -q . < <(find "$root" -maxdepth 1 -name 'vega20_*' -print -quit); then
     firmware_root="$root"
     break
   fi
