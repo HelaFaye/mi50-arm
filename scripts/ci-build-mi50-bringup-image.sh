@@ -300,6 +300,8 @@ if ci_evidence_path:
     manifest["free_ci_evidence"] = {
         "file": "ci-evidence.json",
         "sha256": hashlib.sha256(evidence_bytes).hexdigest(),
+        "branch": evidence["branch"],
+        "head_sha": evidence["head_sha"],
         "workflow_run_id": evidence["workflow"]["run_id"],
         "workflow_run_url": evidence["workflow"]["url"],
         "required_jobs": [
