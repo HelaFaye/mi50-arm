@@ -98,10 +98,17 @@ RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_ID="local-$RUN_STAMP-$$"
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mi50-headless-local.XXXXXX")
 SUDO_KEEPALIVE_PID=
+LOCK_DIR="$BUILDER_ROOT/.mi50-headless-build.lock"
+LOCK_HELD=0
 cleanup() {
   if [ -n "$SUDO_KEEPALIVE_PID" ]; then
     kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
     wait "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+  fi
+  if [ "$LOCK_HELD" -eq 1 ] && [ -f "$LOCK_DIR/pid" ] \
+      && [ "$(cat "$LOCK_DIR/pid")" = "$" ]; then
+    rm -f -- "$LOCK_DIR/pid"
+    rmdir -- "$LOCK_DIR" 2>/dev/null || true
   fi
   if [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ]; then
     rm -rf -- "$WORK_DIR"
@@ -228,6 +235,12 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   log "Docker storage: $DOCKER_ROOT"
   exit 0
 fi
+
+if ! mkdir -m 700 "$LOCK_DIR" 2>/dev/null; then
+  fail "Another headless build may be active, or a stale lock needs inspection: $LOCK_DIR"
+fi
+LOCK_HELD=1
+printf '%s\\n' "$" > "$LOCK_DIR/pid"
 
 [ ! -e "$RUN_ROOT" ] && [ ! -L "$RUN_ROOT" ] || fail "Run directory already exists; refusing to overwrite: $RUN_ROOT"
 [ ! -e "$CI_EVIDENCE_PATH" ] && [ ! -L "$CI_EVIDENCE_PATH" ] || fail "CI evidence path already exists: $CI_EVIDENCE_PATH"
