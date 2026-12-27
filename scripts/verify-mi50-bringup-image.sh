@@ -86,6 +86,23 @@ for key in ("mi50_arm_commit", "armbian_commit"):
     value = manifest.get(key, "")
     if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
         raise SystemExit(f"manifest does not contain an immutable {key}")
+for component, fields in (
+    ("boot_chain", ("u_boot_commit", "trusted_firmware_a_commit", "rkbin_commit")),
+    ("firmware", ("armbian_firmware_commit", "linux_firmware_commit")),
+):
+    record = manifest.get(component)
+    if not isinstance(record, dict):
+        raise SystemExit(f"manifest is missing {component}")
+    for key in fields:
+        value = record.get(key, "")
+        if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
+            raise SystemExit(f"manifest does not contain an immutable {component}.{key}")
+    if component == "boot_chain" and record.get("u_boot_ref") != "tag:v2026.01":
+        raise SystemExit("manifest U-Boot tag does not match the qualified board pin")
+    if component == "boot_chain" and record.get("trusted_firmware_a_ref") != "tag:v2.13.0":
+        raise SystemExit("manifest Trusted Firmware-A tag does not match the qualified board pin")
+    if component == "firmware" and record.get("linux_firmware_ref") != "tag:20261224":
+        raise SystemExit("manifest Linux firmware tag does not match the qualified image pin")
 for key in ("source_sha256", "staged_sha256"):
     hashes = manifest.get(key)
     if not isinstance(hashes, dict) or not hashes:
@@ -140,5 +157,47 @@ done
   || fail 'Boot-time diagnostic collection service is not enabled'
 [ -x "$MNT/usr/local/sbin/mi50-bringup-collect" ] || fail 'Diagnostic collector is not executable'
 [ -x "$MNT/usr/local/sbin/mi50-bringup-dashboard" ] || fail 'ncurses dashboard is not executable'
+[ -s "$MNT/usr/share/mi50-bringup/installed-packages.tsv" ] || fail 'Rootfs installed-package inventory is missing'
+python3 - "$MNT/etc/mi50-bringup-image.json" "$MNT/usr/share/mi50-bringup/installed-packages.tsv" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+packages_path = Path(sys.argv[2])
+packages = packages_path.read_text(encoding="utf-8").splitlines()
+record = manifest.get("rootfs_packages", {})
+digest = hashlib.sha256(packages_path.read_bytes()).hexdigest()
+if record.get("sha256") != digest:
+    raise SystemExit("installed package manifest SHA-256 does not match the image manifest")
+if record.get("entries") != len(packages):
+    raise SystemExit("installed package manifest entry count does not match the image manifest")
+if not packages:
+    raise SystemExit("installed package inventory is empty")
+desktop = re.compile(
+    r"^(plasma-desktop|kubuntu-desktop|ubuntu-desktop|ubuntu-desktop-minimal|"
+    r"gnome-shell|gnome-session|xfce4|xserver-xorg-core|sddm|gdm3|lightdm)$"
+)
+unexpected = [line for line in packages if desktop.match(line.split("\t", 1)[0].split(":", 1)[0])]
+if unexpected:
+    raise SystemExit("headless image contains desktop packages: " + ", ".join(unexpected))
+if manifest.get("rocm_payload_included") is not False:
+    raise SystemExit("headless profile unexpectedly declares a ROCm payload")
+print(f"PASS: {len(packages)} installed package versions recorded; no desktop meta/display manager packages")
+PY
+[ ! -d "$MNT/opt/rocm" ] || [ -z "$(find "$MNT/opt/rocm" -mindepth 1 -print -quit 2>/dev/null)" ] \
+  || fail 'The headless image unexpectedly contains a populated /opt/rocm payload'
+firmware_root=''
+for root in "$MNT/lib/firmware/amdgpu" "$MNT/usr/lib/firmware/amdgpu"; do
+  [ -d "$root" ] || continue
+  if find "$root" -maxdepth 1 -name 'vega20_*' -print -quit | grep -q .; then
+    firmware_root="$root"
+    break
+  fi
+done
+[ -n "$firmware_root" ] || fail 'The final image does not contain Vega20 firmware files'
+log "Vega20 firmware directory: ${firmware_root#"$MNT"}"
 
 log 'Headless MI50 image integrity audit passed.'

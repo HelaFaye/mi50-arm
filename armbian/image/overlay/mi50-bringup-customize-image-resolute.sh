@@ -49,6 +49,13 @@ for path in /usr/lib/firmware/amdgpu/vega20_* /lib/firmware/amdgpu/vega20_*; do
 done
 [ "$firmware_found" -eq 1 ] || fail 'Vega20 firmware blobs were not installed'
 
+
+
+install -d -m 0755 /usr/local/lib/mi50-bringup
+install -m 0755 "$OVERLAY/mi50-bringup-collect.py" /usr/local/lib/mi50-bringup/mi50-bringup-collect.py
+install -m 0755 "$OVERLAY/mi50-bringup-dashboard.py" /usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py
+install -m 0755 "$OVERLAY/check-mi50.sh" /usr/local/lib/mi50-bringup/check-mi50.sh
+install -m 0644 "$OVERLAY/mi50-bringup-image.json" /etc/mi50-bringup-image.json
 # Capture the actual target userspace package set, not only the source pins.
 # This makes apt snapshot drift visible in the final image audit.
 install -d -m 0755 /usr/share/mi50-bringup
@@ -71,12 +78,6 @@ manifest["rootfs_packages"] = {
 }
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 PY
-
-install -d -m 0755 /usr/local/lib/mi50-bringup
-install -m 0755 "$OVERLAY/mi50-bringup-collect.py" /usr/local/lib/mi50-bringup/mi50-bringup-collect.py
-install -m 0755 "$OVERLAY/mi50-bringup-dashboard.py" /usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py
-install -m 0755 "$OVERLAY/check-mi50.sh" /usr/local/lib/mi50-bringup/check-mi50.sh
-install -m 0644 "$OVERLAY/mi50-bringup-image.json" /etc/mi50-bringup-image.json
 install -m 0644 "$OVERLAY/mi50-bringup-collect.service" /etc/systemd/system/mi50-bringup-collect.service
 install -m 0644 "$OVERLAY/mi50-bringup.sh" /etc/profile.d/mi50-bringup.sh
 
