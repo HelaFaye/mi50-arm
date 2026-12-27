@@ -219,8 +219,15 @@ because Armbian's firmware-full artifact path does not load the board profile.
 Its Armbian firmware source is fetched without checking out the selected
 revision; the audit verifies the pinned commit object and the exact
 `git archive` invocation. Linux firmware is checked out at its pinned SHA.
-The standard CI checks job passed on `ddf16d5`; the ARM64 compile and QEMU
-jobs were still running when this entry was prepared.
+At exact branch head `21931ce76ad9e55983e41d5a9a98bba13e8647ab`, the
+standard CI run [52098719034](https://github.com/HelaFaye/mi50-arm/actions/runs/52098719034)
+and gfx906 compile run [52098718993](https://github.com/HelaFaye/mi50-arm/actions/runs/52098718993)
+completed successfully. This includes the static regression suite, ARM64 QEMU
+discovery/KFD/service-path tests, the ARM64 AMDGPU TTM object compile, the
+Resolute ARM64 customizer, libdrm x86_64/ARM64 builds, gfx906 HSACO generation,
+and the bitsandbytes HIP backend compile. The full self-hosted
+MI50 ROCm/PyTorch/bitsandbytes job was skipped; these CI results do not prove
+physical MI50 execution.
 
 The new workflow is not dispatch-ready yet: GitHub requires a
 `workflow_dispatch` file on the default branch, which is `main` here. The
