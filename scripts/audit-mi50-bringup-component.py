@@ -94,11 +94,28 @@ class Audit:
         })
 
     def latest_package(self, pattern: str) -> Path:
-        package_root = self.build_root / "cache/packages-hashed"
-        matches = [p for p in package_root.rglob(pattern) if p.is_file()]
+        # Armbian's current package outputs are under output/. Older cached
+        # layouts are retained as fallbacks for existing build trees.
+        package_roots = (
+            self.build_root / "output/packages-hashed",
+            self.build_root / "output/debs",
+            self.build_root / "cache/packages-hashed",
+        )
+        matches: list[Path] = []
+        searched: list[str] = []
+        for package_root in package_roots:
+            if not package_root.is_dir():
+                continue
+            searched.append(str(package_root))
+            matches.extend(
+                path for path in package_root.rglob(pattern) if path.is_file()
+            )
         if not matches:
-            raise FileNotFoundError(f"No package matching {pattern!r} under {package_root}")
-        matches.sort(key=lambda p: (p.stat().st_mtime_ns, str(p)))
+            raise FileNotFoundError(
+                f"No package matching {pattern!r}; searched: "
+                + ", ".join(searched or map(str, package_roots))
+            )
+        matches.sort(key=lambda path: (path.stat().st_mtime_ns, str(path)))
         return matches[-1]
 
     def unpack_deb(self, package: Path, target: Path) -> None:
@@ -263,7 +280,7 @@ class Audit:
         }
 
     def audit_kernel(self, pins: dict[str, str], repo_commit: str,
-                     build_log: Path) -> None:
+                     build_log: Path, command_log: Path) -> None:
         self.verify_common(pins, repo_commit)
         self.verify_armbian_firmware_cli_pin(pins, build_log)
         kernel_source = self.find_git_source(
@@ -271,26 +288,97 @@ class Audit:
             pins["MI50_KERNEL_SOURCE_COMMIT"],
             allow_armbian_worktree=True,
         )
+        actual_kernel_commit = self.git_commit(kernel_source)
         self.sources["kernel"]["checkout"] = str(kernel_source)
-        self.check("kernel-source-checkout", self.git_commit(kernel_source) == pins["MI50_KERNEL_SOURCE_COMMIT"],
-                   "Kernel source checkout matches the immutable Linux pin",
-                   expected=pins["MI50_KERNEL_SOURCE_COMMIT"], actual=self.git_commit(kernel_source),
-                   path=str(kernel_source))
-        source_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
-        self.check("kernel-build-log", bool(source_text),
-                   "Armbian kernel build log was retained", log=str(build_log))
-        kernel_fetch_marker = (
-            f'{pins["MI50_KERNEL_SOURCE_URL"]} kernel:6.18 '
-            f'commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]} yes'
+        self.check(
+            "kernel-source-checkout",
+            actual_kernel_commit == pins["MI50_KERNEL_SOURCE_COMMIT"],
+            "Kernel source checkout matches the immutable Linux pin",
+            expected=pins["MI50_KERNEL_SOURCE_COMMIT"],
+            actual=actual_kernel_commit,
+            path=str(kernel_source),
         )
-        self.check("kernel-source-ref-in-log",
-                   kernel_fetch_marker in source_text,
-                   "Kernel build log records the exact fetch_from_repo source, major/minor and immutable commit",
-                   expected=kernel_fetch_marker)
+
+        # Armbian may fetch the stable tree through its mirror resolver and
+        # does not preserve an origin remote in the shared bare cache. Bind the
+        # canonical URL to the pinned framework's actual default selection,
+        # the family commit ref, and the checked-out commit instead of looking
+        # for a URL string that Armbian does not emit in its console log.
+        family_path = self.build_root / "userpatches/config/sources/families/rockchip-rk3588.conf"
+        common_path = self.build_root / "config/sources/common.conf"
+        main_config_path = self.build_root / "lib/functions/configuration/main-config.sh"
+        family_text = family_path.read_text(encoding="utf-8", errors="replace") if family_path.is_file() else ""
+        common_text = common_path.read_text(encoding="utf-8", errors="replace") if common_path.is_file() else ""
+        main_config_text = main_config_path.read_text(encoding="utf-8", errors="replace") if main_config_path.is_file() else ""
+        kernel_branch_marker = f'declare -g KERNELBRANCH="commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}"'
+        source_fallback_marker = 'KERNELSOURCE="${MAINLINE_KERNEL_SOURCE}"'
+        source_url_marker = (
+            "declare -g -r MAINLINE_KERNEL_SOURCE='"
+            + pins["MI50_KERNEL_SOURCE_URL"]
+            + "'"
+        )
+        source_selection_ok = (
+            kernel_branch_marker in family_text
+            and "KERNELSOURCE" not in family_text
+            and source_fallback_marker in common_text
+            and source_url_marker in main_config_text
+        )
+        self.check(
+            "kernel-source-framework-selection",
+            source_selection_ok,
+            "Pinned Armbian framework resolves the configured RK3588 kernel branch to the pinned stable-tree URL",
+            expected_url=pins["MI50_KERNEL_SOURCE_URL"],
+            expected_branch=f'commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}',
+            family_config=str(family_path),
+            common_config=str(common_path),
+            main_config=str(main_config_path),
+        )
+
+        source_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
+        command_text = command_log.read_text(encoding="utf-8", errors="replace") if command_log.is_file() else ""
+        self.check(
+            "kernel-build-log",
+            bool(source_text),
+            "Armbian kernel build log was retained",
+            log=str(build_log),
+        )
+        self.check(
+            "kernel-command-log",
+            bool(command_text),
+            "Raw component command log was retained for patch/build evidence",
+            log=str(command_log),
+        )
+
         patch_name = "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts"
-        self.check("gtt-patch-in-log", patch_name in source_text,
-                   "Kernel build log records application of the MI50 non-coherent GTT patch",
-                   patch=patch_name)
+        patch_path = self.repo_root / "armbian/patches" / f"{patch_name}.patch"
+        try:
+            self.git_at(kernel_source, ["apply", "--reverse", "--check", str(patch_path)])
+            patch_is_applied = patch_path.is_file()
+            patch_error = None
+        except (OSError, subprocess.CalledProcessError) as exc:
+            patch_is_applied = False
+            patch_error = str(exc)
+        self.check(
+            "gtt-patch-applied-to-kernel-source",
+            patch_is_applied,
+            "The exact MI50 non-coherent GTT patch reverses cleanly against the built kernel source",
+            patch=str(patch_path),
+            reverse_check_error=patch_error,
+        )
+        self.check(
+            "gtt-patch-in-log",
+            patch_name in command_text,
+            "Armbian's raw component log records application of the MI50 non-coherent GTT patch",
+            patch=patch_name,
+            log=str(command_log),
+        )
+        self.check(
+            "amdgpu-ttm-compile-in-log",
+            "amdgpu_ttm.o" in command_text,
+            "Armbian's raw component log records compilation of the patched AMDGPU TTM object",
+            object="drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.o",
+            log=str(command_log),
+        )
 
         artifact = self.latest_package("kernel-rockchip64-current_*.tar")
         self.record_artifact(artifact, "kernel-deb-tar")
@@ -298,20 +386,28 @@ class Audit:
             extracted = Path(tmp)
             debs = self.package_tar_members(artifact, extracted)
             image_debs = [p for p in debs if p.name.startswith(KERNEL_PACKAGE + "_")]
-            self.check("kernel-image-deb", len(image_debs) == 1,
-                       "Kernel artifact contains exactly one linux-image package",
-                       packages=[p.name for p in image_debs])
+            self.check(
+                "kernel-image-deb",
+                len(image_debs) == 1,
+                "Kernel artifact contains exactly one linux-image package",
+                packages=[p.name for p in image_debs],
+            )
             if not image_debs:
                 return
             pkg = image_debs[0]
-            control = self.command(["dpkg-deb", "-f", str(pkg), "Package", "Version", "Architecture"]).stdout
+            control = self.command([
+                "dpkg-deb", "-f", str(pkg), "Package", "Version", "Architecture"
+            ]).stdout
             self.details["kernel_package_control"] = control.strip()
             package_root = extracted / "kernel-image"
             self.unpack_deb(pkg, package_root)
             configs = sorted(package_root.glob("boot/config-*"))
-            self.check("kernel-config-installed", bool(configs),
-                       "Kernel image package contains its exact build configuration",
-                       config_paths=[str(p.relative_to(package_root)) for p in configs])
+            self.check(
+                "kernel-config-installed",
+                bool(configs),
+                "Kernel image package contains its exact build configuration",
+                config_paths=[str(p.relative_to(package_root)) for p in configs],
+            )
             if configs:
                 config = configs[0].read_text(encoding="utf-8", errors="replace")
                 for option, expected in (
@@ -322,14 +418,20 @@ class Audit:
                 ):
                     value_match = re.search(rf"(?m)^{option}=(.*)$", config)
                     actual = value_match.group(1) if value_match else "not-set"
-                    self.check(f"kernel-config-{option.lower()}",
-                               actual == expected,
-                               f"{option} is built as {expected}",
-                               expected=expected, actual=actual)
+                    self.check(
+                        f"kernel-config-{option.lower()}",
+                        actual == expected,
+                        f"{option} is built as {expected}",
+                        expected=expected,
+                        actual=actual,
+                    )
             modules = sorted(package_root.glob("lib/modules/**/amdgpu.ko*"))
-            self.check("amdgpu-module-packaged", bool(modules),
-                       "Kernel image package contains the AMDGPU module",
-                       modules=[str(p.relative_to(package_root)) for p in modules])
+            self.check(
+                "amdgpu-module-packaged",
+                bool(modules),
+                "Kernel image package contains the AMDGPU module",
+                modules=[str(p.relative_to(package_root)) for p in modules],
+            )
 
     def audit_bootchain(self, pins: dict[str, str], repo_commit: str,
                         build_log: Path) -> None:
@@ -532,6 +634,11 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--build-root", type=Path, required=True)
     parser.add_argument("--build-log", type=Path, required=True)
+    parser.add_argument(
+        "--command-log",
+        type=Path,
+        help="Raw component command log (defaults to command.log beside --build-log)",
+    )
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--repo-commit", required=True)
     parser.add_argument("--run-id", required=True)
@@ -542,7 +649,8 @@ def main() -> int:
     try:
         pins = audit.load_pins()
         if args.stage == "kernel":
-            audit.audit_kernel(pins, args.repo_commit, args.build_log)
+            command_log = args.command_log or (args.build_log.parent / "command.log")
+            audit.audit_kernel(pins, args.repo_commit, args.build_log, command_log)
         elif args.stage == "bootchain":
             audit.audit_bootchain(pins, args.repo_commit, args.build_log)
         else:
