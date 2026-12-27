@@ -2,7 +2,7 @@ diff --git a/extensions/rkbin-tools.sh b/extensions/rkbin-tools.sh
 index 0000000..0000000 100644
 --- a/extensions/rkbin-tools.sh
 +++ b/extensions/rkbin-tools.sh
-@@ -2,7 +2,11 @@
+@@ -2,5 +2,9 @@
  # @description Fetches the Rockchip `rkbin` repository (default `armbian/rkbin`) and installs the `loaderimage` and `trust_merger` host tools into `/usr/local/bin`, reinstalling only when the git commit changes. Needed to package Rockchip U-Boot/TPL/SPL images. Override the source with `RKBIN_GIT_URL` and `RKBIN_GIT_BRANCH`.
 
  function fetch_sources_tools__rkbin_tools() {
