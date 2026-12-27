@@ -60,6 +60,68 @@ def nested_worktree_is_found() -> bool:
 NESTED_WORKTREE_FOUND = nested_worktree_is_found()
 
 
+def armbian_linked_worktree_is_found_without_origin() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-armbian-linked-worktree-test-") as temp:
+        build_root = Path(temp)
+        source_repo = build_root / "fixture-source"
+        source_repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(source_repo)], check=True)
+        subprocess.run(["git", "-C", str(source_repo), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(source_repo), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        (source_repo / "README").write_text("pinned kernel fixture\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source_repo), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(source_repo), "commit", "-m", "pinned kernel"], check=True, capture_output=True)
+        commit = subprocess.run(
+            ["git", "-C", str(source_repo), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+        bare_repo = build_root / "cache/git-bare/kernel/.git"
+        bare_repo.parent.mkdir(parents=True)
+        subprocess.run(["git", "clone", "--bare", str(source_repo), str(bare_repo)], check=True, capture_output=True)
+        subprocess.run(["git", "--git-dir", str(bare_repo), "remote", "remove", "origin"], check=True)
+
+        checkout = build_root / "cache/sources/linux-kernel-worktree/6.18__rockchip64__arm64"
+        checkout.parent.mkdir(parents=True)
+        subprocess.run(
+            ["git", "--git-dir", str(bare_repo), "worktree", "add", "--detach", str(checkout), commit],
+            check=True, capture_output=True,
+        )
+        if not (checkout / ".git").is_file():
+            return False
+
+        repository = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+        audit = module.Audit("kernel", ROOT, build_root, "test-run")
+        try:
+            audit.find_git_source(repository, commit)
+        except FileNotFoundError:
+            pass
+        else:
+            return False
+
+        found = audit.find_git_source(repository, commit, allow_armbian_worktree=True)
+        common_dir = Path(audit.git_at(
+            found, ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ).stdout.strip()).resolve()
+        expected_cache = (build_root / "cache/git-bare").resolve()
+        return (
+            found == checkout
+            and common_dir != expected_cache
+            and expected_cache in common_dir.parents
+            and audit.git_commit(found) == commit
+        )
+
+
+ARMBIAN_LINKED_WORKTREE_FOUND = armbian_linked_worktree_is_found_without_origin()
+
+
 def fetched_firmware_commit_is_found_without_checkout() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
@@ -191,6 +253,8 @@ checks = {
         and '"rk3588-armbian-firmware-cli-source-pin"' in AUDIT
     ),
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
+    "audit finds Armbian bare-cache linked worktrees without origin and binds exact HEAD/common directory": ARMBIAN_LINKED_WORKTREE_FOUND,
+    "Git ownership exceptions are scoped to individual audit commands": "safe.directory=" in AUDIT and "git_at" in AUDIT,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
         "kernel_fetch_marker" in AUDIT and "fetch_from_repo" in AUDIT
