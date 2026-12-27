@@ -197,7 +197,7 @@ checks = {
     "local launcher is non-publishing and does not require a hosted runner": (
         "gh release create" not in LOCAL
         and "ubicloud" not in LOCAL.lower()
-        and "self-hosted" not in LOCAL.lower()
+        and "runs-on:" not in LOCAL
         and "mi50-image-builder" not in LOCAL
     ),
     "docs describe the one-shot local headless build and retained CI evidence": (
