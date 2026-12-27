@@ -72,6 +72,10 @@ checks = {
     "final image manifest validates canonical firmware source repositories": (
         "armbian-firmware repository" in VERIFY and "linux-firmware repository" in VERIFY
     ),
+    "workflow uses built-in runner identity without unsupported runner context expressions": (
+        "runner.name" not in WORKFLOW
+        and "printenv RUNNER_NAME" in COMPONENT
+    ),
     "workflow is manual-only, sequential, and non-publishing": (
         "workflow_dispatch:" in WORKFLOW
         and "pull_request:" not in WORKFLOW

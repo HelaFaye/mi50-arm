@@ -34,8 +34,6 @@ jobs:
     needs: validate
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 360
-    env:
-      MI50_RUNNER_NAME: ${{ runner.name }}
     steps:
       - uses: actions/checkout@v4
       - name: Build and audit kernel component
@@ -54,8 +52,6 @@ jobs:
     needs: build_kernel
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 240
-    env:
-      MI50_RUNNER_NAME: ${{ runner.name }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify kernel gate, then build and audit boot chain
@@ -74,8 +70,6 @@ jobs:
     needs: build_bootchain
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 180
-    env:
-      MI50_RUNNER_NAME: ${{ runner.name }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify prior gates, then build and audit firmware
@@ -94,8 +88,6 @@ jobs:
     needs: build_firmware
     runs-on: [self-hosted, linux, x64, mi50-image-builder]
     timeout-minutes: 360
-    env:
-      MI50_RUNNER_NAME: ${{ runner.name }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify all component gates, then build and audit image
