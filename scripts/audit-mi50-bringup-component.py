@@ -187,6 +187,12 @@ class Audit:
     def audit_kernel(self, pins: dict[str, str], repo_commit: str,
                      build_log: Path) -> None:
         self.verify_common(pins, repo_commit)
+        kernel_source = self.find_git_source(pins["MI50_KERNEL_SOURCE_URL"], pins["MI50_KERNEL_SOURCE_COMMIT"])
+        self.sources["kernel"]["checkout"] = str(kernel_source)
+        self.check("kernel-source-checkout", self.git_commit(kernel_source) == pins["MI50_KERNEL_SOURCE_COMMIT"],
+                   "Kernel source checkout matches the immutable Linux pin",
+                   expected=pins["MI50_KERNEL_SOURCE_COMMIT"], actual=self.git_commit(kernel_source),
+                   path=str(kernel_source))
         source_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("kernel-build-log", bool(source_text),
                    "Armbian kernel build log was retained", log=str(build_log))

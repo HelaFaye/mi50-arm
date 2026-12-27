@@ -204,3 +204,21 @@ Exact-head CI triggered on 2026-12-21:
 The immediately preceding exact-image QEMU run [#50524359016](https://github.com/HelaFaye/mi50-arm/actions/runs/50524359016) verified the published raw image SHA-256 and preserved the pristine image, then observed ROM/SPL, TF-A, U-Boot, `/boot/boot.scr`, kernel/initramfs/DTB loading and `Starting kernel`. It produced no Linux userspace/login marker within 1,500 seconds. U-Boot's EFI `mmc 1` probe failure was recovered by the boot script; this is not an image-read failure. The outcome is an unresolved emulator/kernel handoff, not a physical boot result.
 
 Keep the image alpha/hardware-untested. The physical 3/3 Orange Pi cold-boot gate, MI50 PCIe/BAR allocation, AMDGPU/KFD, HIP parity and inference remain outstanding and separate.
+
+
+## 2026-12-27 — staged headless MI50 bring-up pipeline
+
+A separate manual-only workflow now defines four serial stages: kernel,
+boot chain, full firmware, and final headless image. Each component stage runs
+the pinned Armbian artifact command, retains its build log, and requires its
+own component audit to pass before writing a SHA-256-bound attestation.
+Downstream stages validate the prior audit reports, package hashes, MI50 and
+Armbian source commits, source-pin manifest digest, run ID/attempt, and hashed
+runner identity. The firmware stage explicitly supplies both firmware refs
+because Armbian's firmware-full artifact path does not load the board profile.
+
+tests/test-mi50-headless-bringup-ci.py checks the static pin, stage-gate,
+workflow, and non-publication contracts and is part of standard CI. The exact
+headless CI workflow has not yet been dispatched; its component builds,
+audits, final image, peak disk consumption, and timings remain unmeasured.
+No physical Orange Pi 5 Plus or MI50 hardware qualification is implied.

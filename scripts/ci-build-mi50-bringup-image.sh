@@ -9,10 +9,11 @@ case "$MODE" in check|image) ;; *) fail 'Usage: ci-build-mi50-bringup-image.sh c
 
 REPO_ROOT=$(git -C "$(dirname -- "$0")/.." rev-parse --show-toplevel)
 REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)
+source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"
 [ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || fail 'mi50-arm checkout must be clean and committed'
 ARMBIAN_REF=$(printenv MI50_ARMBIAN_REF 2>/dev/null || true)
-[ -n "$ARMBIAN_REF" ] || ARMBIAN_REF=3342199060c4d79079e2bca39b31ef089697429a
-[[ "$ARMBIAN_REF" =~ ^[0-9a-f]{40}$ ]] || fail "MI50_ARMBIAN_REF must be a full immutable Armbian commit SHA: $ARMBIAN_REF"
+[ -n "$ARMBIAN_REF" ] || ARMBIAN_REF=$MI50_ARMBIAN_FRAMEWORK_COMMIT
+[ "$ARMBIAN_REF" = "$MI50_ARMBIAN_FRAMEWORK_COMMIT" ] || fail "Bring-up image Armbian pin is fixed at $MI50_ARMBIAN_FRAMEWORK_COMMIT; refusing $ARMBIAN_REF"
 
 BUILDER_ROOT=$(printenv MI50_BUILDER_ROOT 2>/dev/null || true)
 [ -n "$BUILDER_ROOT" ] || BUILDER_ROOT=/mnt/mi50-builder
@@ -20,7 +21,7 @@ AREA="$BUILDER_ROOT/ArmbianOPi5P"
 CLEAN="$AREA/build-mi50-bringup-$REPO_SHA-$ARMBIAN_REF"
 TMP_PATH="$CLEAN/.tmp"
 TMP_DISK="$AREA/mi50-bringup-tmp-$REPO_SHA.ext4"
-KERNEL_SOURCE_REF=commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07
+KERNEL_SOURCE_REF=commit:$MI50_KERNEL_SOURCE_COMMIT
 RUN_ID=$(printenv GITHUB_RUN_ID 2>/dev/null || true)
 [ -n "$RUN_ID" ] || RUN_ID=manual
 RUN_ATTEMPT=$(printenv GITHUB_RUN_ATTEMPT 2>/dev/null || true)
@@ -55,6 +56,19 @@ if [ "$MODE" = check ]; then
   exit 0
 fi
 
+RUN_DIR=$(printenv MI50_BRINGUP_RUN_DIR 2>/dev/null || true)
+[ -n "$RUN_DIR" ] || fail "Set MI50_BRINGUP_RUN_DIR to the persistent staged-CI run directory"
+RUNNER_NAME=$(printenv MI50_RUNNER_NAME 2>/dev/null || printenv RUNNER_NAME 2>/dev/null || true)
+[ -n "$RUNNER_NAME" ] || fail "Set MI50_RUNNER_NAME to the self-hosted runner name"
+RUN_ID=$(printenv GITHUB_RUN_ID 2>/dev/null || true)
+[ -n "$RUN_ID" ] || RUN_ID=manual
+RUN_ATTEMPT=$(printenv GITHUB_RUN_ATTEMPT 2>/dev/null || true)
+[ -n "$RUN_ATTEMPT" ] || RUN_ATTEMPT=1
+python3 "$REPO_ROOT/scripts/verify-mi50-bringup-stage-gates.py" \\
+  --run-dir "$RUN_DIR" --stages kernel,bootchain,firmware \\
+  --repo-commit "$REPO_SHA" --armbian-commit "$ARMBIAN_REF" \\
+  --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --runner-name "$RUNNER_NAME"
+
 mkdir -p "$AREA"
 if [ -L "$CLEAN" ]; then
   fail "Refusing symlink as Armbian checkout: $CLEAN"
@@ -81,12 +95,15 @@ MI50_REPO="$REPO_ROOT" MI50_CLEAN_BUILD="$CLEAN" MI50_ARMBIAN_REF="$ARMBIAN_REF"
   bash "$REPO_ROOT/scripts/prepare-mi50-bringup-image.sh"
 
 IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
+RKBIN_SOURCE_PATCH="$REPO_ROOT/armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch"
 [ -s "$IMAGE_TMP_PATCH" ] || fail "Missing Armbian .tmp compatibility patch: $IMAGE_TMP_PATCH"
+[ -s "$RKBIN_SOURCE_PATCH" ] || fail "Missing Armbian rkbin source pin patch: $RKBIN_SOURCE_PATCH"
 git -C "$CLEAN" apply --check "$IMAGE_TMP_PATCH" || fail 'Armbian .tmp bind-mount patch does not apply cleanly to the pinned framework'
-git -C "$CLEAN" apply "$IMAGE_TMP_PATCH"
+git -C "$CLEAN" apply --check "$RKBIN_SOURCE_PATCH" || fail 'Armbian rkbin source pin patch does not apply cleanly to the pinned framework'
 
 IMAGE_TMP_MOUNTED=0
-IMAGE_TMP_PATCH_APPLIED=1
+IMAGE_TMP_PATCH_APPLIED=0
+RKBIN_SOURCE_PATCH_APPLIED=0
 BUILD_STARTED=$(date +%s)
 cleanup() {
   rc=$?
@@ -101,7 +118,7 @@ cleanup() {
       && ! grep -q . < <(sudo -n losetup -j "$TMP_DISK" 2>/dev/null); then
     rm -f -- "$TMP_DISK" || rc=1
   fi
-  if [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ] && [ "$IMAGE_TMP_MOUNTED" -eq 0 ]; then
+  if [ "$IMAGE_TMP_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
     if git -C "$CLEAN" apply --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
       git -C "$CLEAN" apply --reverse "$IMAGE_TMP_PATCH" || rc=1
       IMAGE_TMP_PATCH_APPLIED=0
@@ -110,9 +127,23 @@ cleanup() {
       rc=1
     fi
   fi
+  if [ "$IMAGE_TMP_MOUNTED" -eq 0 ] && [ "$RKBIN_SOURCE_PATCH_APPLIED" -eq 1 ]; then
+    if git -C "$CLEAN" apply --reverse --check "$RKBIN_SOURCE_PATCH" >/dev/null 2>&1; then
+      git -C "$CLEAN" apply --reverse "$RKBIN_SOURCE_PATCH" || rc=1
+      RKBIN_SOURCE_PATCH_APPLIED=0
+    else
+      printf '[mi50-bringup-build] WARNING: refusing to reverse a changed rkbin pin patch; inspect %s\n' "$CLEAN" >&2
+      rc=1
+    fi
+  fi
   exit "$rc"
 }
 trap cleanup EXIT
+
+git -C "$CLEAN" apply "$RKBIN_SOURCE_PATCH"
+RKBIN_SOURCE_PATCH_APPLIED=1
+git -C "$CLEAN" apply "$IMAGE_TMP_PATCH"
+IMAGE_TMP_PATCH_APPLIED=1
 
 mkdir -p "$TMP_PATH"
 mountpoint -q "$TMP_PATH" && fail "Refusing an existing mount at $TMP_PATH"
@@ -148,6 +179,12 @@ if git -C "$CLEAN" apply --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; t
   IMAGE_TMP_PATCH_APPLIED=0
 else
   fail 'Armbian .tmp source no longer matches the reversible compatibility patch'
+fi
+if git -C "$CLEAN" apply --reverse --check "$RKBIN_SOURCE_PATCH" >/dev/null 2>&1; then
+  git -C "$CLEAN" apply --reverse "$RKBIN_SOURCE_PATCH"
+  RKBIN_SOURCE_PATCH_APPLIED=0
+else
+  fail 'Armbian rkbin extension no longer matches the reversible pin patch'
 fi
 trap - EXIT
 

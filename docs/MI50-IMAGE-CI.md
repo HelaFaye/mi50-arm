@@ -31,6 +31,59 @@ when Docker Engine is available. See the
 [official Armbian build requirements](https://docs.armbian.com/build-framework/getting-started/)
 and [Docker build instructions](https://docs.armbian.com/build-framework/building-with-docker/).
 
+## Headless MI50 bring-up: staged CI pipeline
+
+The headless diagnostic image has a separate manual-only workflow named
+**MI50 headless bring-up image**. It is independent of the KDE desktop image
+and does not build or install the ROCm userspace payload. It uses the
+dedicated self-hosted mi50-image-builder runner and persistent builder root
+at /mnt/mi50-builder.
+
+The pipeline is deliberately sequential because all component jobs reuse
+one pinned Armbian checkout, its source/package caches, and the same Docker
+temporary workspace:
+
+1. **Kernel:** runs Armbian's kernel artifact command with the MI50 AMDGPU
+   extension and audits the kernel package, config, module, source checkout,
+   and non-coherent GTT patch evidence.
+2. **Boot chain:** runs Armbian's uboot artifact command and audits the
+   Radxa U-Boot package/metadata, the pinned Armbian rkbin checkout, the
+   RK3588 DDR and BL31 blobs, and the spl-blobs boot scenario. Armbian uses
+   the pinned rkbin BL31 blob here; a separate TF-A build is not implied.
+3. **Firmware:** runs firmware-full and audits both source checkouts,
+   selected immutable refs and resolved commits, the full firmware package,
+   and Vega20 firmware files. This command uses Armbian's no-board artifact
+   path, so both firmware refs are passed explicitly instead of relying on
+   the board profile.
+4. **Image:** verifies all three prior stage attestations, builds the
+   headless Resolute image using the retained Armbian artifact cache, and
+   runs the read-only rootfs/image-integrity verifier.
+
+Every component stage retains its Armbian log, structured audit report,
+package digest, and an attestation containing the MI50 commit, Armbian
+framework commit, source-pin manifest digest, run ID/attempt, and a hashed
+runner-machine identity. The next stage rejects missing, failed, stale, or
+mismatched evidence. The final image job repeats those checks before
+assembly. Runner name and machine fingerprint must match across all jobs;
+if GitHub schedules a job on another machine, the pipeline fails closed
+rather than silently using a different workspace.
+
+The workflow is manual-only, serializes use of the image-builder pool, and
+has read-only repository permissions. It does not publish a GitHub release
+or prerelease. The raw and compressed image, checksums, and manifest remain
+on the persistent builder; compact stage reports and logs are also uploaded
+as workflow artifacts. No physical Orange Pi/MI50 test is performed by
+these CI jobs.
+
+The first component stage requires at least 50 GiB free in the builder root;
+subsequent component stages require 20 GiB. The final image builder still
+requires 50 GiB free at image-stage entry. Consequently 50 GiB is not a
+claim about the full pipeline's total capacity: retained Armbian sources,
+packages, and stage caches consume additional space. The first successful
+run must measure actual peak usage before a smaller capacity requirement is
+documented. Reserve at least 8 GiB RAM; 24 GiB or more remains preferable
+for kernel compilation.
+
 ## Preferred build path: run locally
 
 A permanent GitHub self-hosted runner is **not required**. The preferred path
