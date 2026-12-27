@@ -131,7 +131,7 @@ transfer is performed. Physical Orange Pi
 gates. The image manifest must continue to say `hardware_validation: not_tested`
 until the exact image SHA is tested on the physical target.
 
-## Preferred build path: run locally
+## Full KDE/ROCm image: preferred local build path
 
 A permanent GitHub self-hosted runner is **not required**. The preferred path
 for the first image is a one-shot build on a maintainer's own x86-64 Linux
@@ -466,111 +466,21 @@ with device-node and execution support when the persistent builder filesystem
 is mounted `nodev` or `noexec`. The build script recursively cleans these
 temporary views without changing the original builder-volume mount options.
 
-## Optional GitHub self-hosted runner
+## Legacy manual Actions workflow for the full KDE/ROCm image
 
-A permanent GitHub self-hosted runner is an alternative for maintainers who
-want Actions to execute the image build automatically. It is not needed for
-the one-shot local process above.
+`.github/workflows/mi50-resolute-image.yml` is a separate, manual-only
+workflow for the full KDE/ROCm desktop image. Its existing jobs still require
+the `mi50-image-builder` self-hosted runner and its persistent Armbian cache.
+That workflow is not used by the one-shot headless build described above.
 
-Register one dedicated repository-level self-hosted runner with all of these
-labels:
+The supported no-runner paths are:
+- `scripts/run-mi50-headless-bringup-local.sh` for the headless diagnostic image;
+- `scripts/run-mi50-resolute-image-local.sh` for the full KDE/ROCm image.
 
-- `self-hosted`
-- `linux`
-- `x64`
-- `mi50-image-builder`
-
-The pipeline assumes exactly one online runner has the `mi50-image-builder`
-label. The ROCm prefix is kept on persistent local storage between the
-`rebuild_rocm` and `rebuild_image` jobs. Do not register multiple machines with
-this label unless the workspace is moved to a shared, safely locked filesystem.
-
-Use any Docker-capable x86-64 Linux host as the builder host; Ubuntu 24.04 is
-a convenient reference. It needs at least 24 GiB RAM, 120 GiB free on the
-builder filesystem, and a working Docker daemon. If Docker's data-root is on
-a separate filesystem, leave at least 50 GiB free there for the Armbian image
-and named cache volumes. When Docker's containerd image store has its own
-root, require 50 GiB free on that root and 10 GiB on a distinct Docker
-data-root; set `MI50_CONTAINERD_ROOT` to the active root after switching the
-Docker profile. The runner must have Docker access plus non-interactive
-sudo permission for host-side loop-device attachment and `mount`/`umount`
-operations used by the read-only image audit.
-
-Standard GitHub-hosted public Linux runners currently provide 16 GiB RAM and
-14 GiB SSD, so they cannot run this full image builder: they fall short of both
-the documented memory and persistent-storage requirements. The dedicated image-builder runner may use Arch or another Docker-capable
-Linux distribution; the Armbian build itself runs inside its Debian Trixie
-container. Ordinary GitHub
-Actions CI still runs the source, static, native ARM64 customizer, gfx906
-code-generation, and patched-kernel-object checks. The full rootfs/image
-assembly and prerelease publication remain gated on the dedicated persistent
-builder. See [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
-
-Install the host prerequisites once:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y --no-install-recommends \
-  build-essential cmake ninja-build clang llvm lld gfortran-aarch64-linux-gnu \
-  mmdebstrap qemu-user-static binfmt-support \
-  python3 python3-venv python3-dev pkg-config \
-  git curl wget rsync patch zstd xz-utils \
-  libdrm-dev libelf-dev libnuma-dev libzstd-dev zlib1g-dev \
-  libxml2-dev libedit-dev libncurses-dev libffi-dev libssl-dev \
-  libtinfo-dev libpciaccess-dev liblzma-dev \
-  fdisk e2fsprogs util-linux file jq gh docker.io docker-buildx
-```
-
-Docker Engine and Buildx are required for the image stage. Start the Docker
-daemon and confirm the runner account can run `docker info` without sudo.
-The workflow checks Docker access and the configured Docker/containerd
-storage capacity before building. The host's Clang/LLVM, `mmdebstrap` or `debootstrap`, and
-`qemu-aarch64-static` or `qemu-aarch64` remain necessary for the separate
-ROCm cross-build; the Armbian image-stage host dependencies live in the
-Debian Trixie build container.
-
-Mount a dedicated persistent filesystem at the builder path; a directory
-on the system root filesystem is not sufficient because the cross-build
-requires an external writable mount. Confirm `findmnt -T` reports that
-dedicated mount, then grant ownership to the runner account:
-
-```bash
-sudo mkdir -p /mnt/mi50-builder
-sudo chown RUNNER_USER:RUNNER_USER /mnt/mi50-builder
-```
-
-The default path is `/mnt/mi50-builder`. To use another mount point, create the
-repository Actions variable `MI50_BUILDER_ROOT` with that absolute path. Keep
-this workspace dedicated to this repository and this runner; do not point it
-at a directory containing unrelated Armbian work.
-
-Because this runner executes repository build scripts, has access to the
-Docker daemon (effectively root-equivalent), and uses sudo for loop-mount
-operations, keep it dedicated to trusted maintainers and do not accept
-untrusted pull-request workloads on it.
-
-## Optional Actions rebuild
-
-The manual Actions workflow requires one dedicated self-hosted runner with
-the `mi50-image-builder` label and the persistent builder filesystem
-described above. It is not a prerequisite for local builds. Open
-**Actions → MI50 Resolute image rebuild → Run workflow** only after that runner
-is online.
-
-- `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 runtime and BLAS
-  prefix, then builds the Armbian image.
-- `rebuild_rocm = false` reuses the existing
-  `$MI50_BUILDER_ROOT/ArmbianOPi5P/build/cache/mi50-arm64-cross/target-rocm`
-  prefix and rebuilds only the Armbian kernel/rootfs/image.
-- `armbian_ref` defaults to Armbian framework commit `3342199` (December 24,
-  2026), adopted with Linux 6.18.70; see "Kernel and framework pin" below.
-  Changing it is an explicit framework update; the
-  kernel patch directory and supported kernel branch must be reviewed when
-  moving to a different Armbian/kernel baseline.
-
-The build is split into separate jobs because GitHub Actions caps a job at
-360 minutes. Both jobs use the one labelled self-hosted runner and its
-persistent build directory.
+Do not register a runner solely to execute the headless build. The full-image
+Actions workflow is retained for compatibility but is not required by either
+local build script. Its manual workflow does not change the local-only,
+no-publication default.
 
 ## Outputs and verification
 
