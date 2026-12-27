@@ -161,9 +161,11 @@ checks = {
         "runner.name" not in WORKFLOW
         and "printenv RUNNER_NAME" in COMPONENT
     ),
-    "docs explain the default-branch prerequisite for manual dispatch": (
-        "default branch" in DOCS and "feat/headless-mi50-bringup" in DOCS
-        and "cannot yet be manually dispatched" in DOCS
+    "docs describe the merged workflow as active on the default branch": (
+        "merged the workflow to the default branch" in DOCS
+        and "default branch `main`" in DOCS
+        and "select `main` as the workflow dispatch ref" in DOCS
+        and "manual-only" in DOCS
     ),
     "workflow is manual-only, sequential, and non-publishing": (
         "workflow_dispatch:" in WORKFLOW
