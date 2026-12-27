@@ -114,6 +114,10 @@ for key in ("armbian_firmware_commit", "linux_firmware_commit"):
     value = firmware.get(key, "")
     if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
         raise SystemExit(f"manifest does not contain an immutable firmware.{key}")
+if firmware.get("armbian_firmware_repository") != "https://github.com/armbian/firmware.git":
+    raise SystemExit("manifest Armbian firmware repository does not match the pinned Armbian firmware source")
+if firmware.get("linux_firmware_repository") != "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git":
+    raise SystemExit("manifest Linux firmware repository does not match the canonical kernel.org source")
 if firmware.get("armbian_firmware_ref") != "commit:" + firmware["armbian_firmware_commit"]:
     raise SystemExit("manifest Armbian firmware ref is not pinned to its recorded commit")
 if firmware.get("linux_firmware_ref") != "tag:20261224":

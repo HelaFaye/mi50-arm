@@ -149,6 +149,7 @@ class Audit:
             "rk3588-u-boot-source-pin": f'declare -g BOOTBRANCH="{pins["MI50_UBOOT_REF"]}"',
             "rk3588-rkbin-source-pin": f'declare -g RKBIN_GIT_REF="{pins["MI50_RKBIN_REF"]}"',
             "rk3588-linux-firmware-source-pin": f'declare -g MAINLINE_FIRMWARE_BRANCH="{pins["MI50_LINUX_FIRMWARE_REF"]}"',
+            "rk3588-armbian-firmware-source-pin": f'declare -g ARMBIAN_FIRMWARE_BRANCH="{pins["MI50_ARMBIAN_FIRMWARE_REF"]}"',
         }
         for check_id, marker in expected_family_pins.items():
             self.check(check_id, marker in family_text,
@@ -362,11 +363,13 @@ class Audit:
         self.check("firmware-build-log", bool(log_text),
                    "Armbian firmware build log was retained", log=str(build_log))
         self.check("firmware-pin-in-build-log",
-                   pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text
-                   and pins["MI50_LINUX_FIRMWARE_COMMIT"] in log_text
-                   and pins["MI50_LINUX_FIRMWARE_REF"].split(":", 1)[-1] in log_text,
-                   "Firmware build log records both immutable firmware commits and the upstream release tag",
-                   armbian_firmware=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+                   pins["MI50_ARMBIAN_FIRMWARE_REF"] in log_text
+                   and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text
+                   and pins["MI50_LINUX_FIRMWARE_REF"] in log_text
+                   and pins["MI50_LINUX_FIRMWARE_COMMIT"] in log_text,
+                   "Firmware build log records both selected immutable refs and resolved commits",
+                   armbian_firmware_ref=pins["MI50_ARMBIAN_FIRMWARE_REF"],
+                   armbian_firmware_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
                    linux_firmware_ref=pins["MI50_LINUX_FIRMWARE_REF"],
                    linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"])
 
