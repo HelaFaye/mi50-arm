@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: mi50-headless-bringup-builder
+  group: mi50-image-builder-shared
   cancel-in-progress: false
 
 permissions:

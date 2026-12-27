@@ -67,7 +67,9 @@ mkdir -p \
 stage_file() {
   local source=$1 destination=$2 mode=$3
   if [ -e "$destination" ] || [ -L "$destination" ]; then
-    [ -f "$destination" ] && [ ! -L "$destination" ] || fail "Refusing non-regular staged path: $destination"
+    if [ ! -f "$destination" ] || [ -L "$destination" ]; then
+      fail "Refusing non-regular staged path: $destination"
+    fi
     cmp -s "$source" "$destination" || fail "Existing staged file differs from the pinned source: $destination"
     chmod "$mode" "$destination"
     return 0
@@ -89,7 +91,7 @@ grep -Fqx "    declare -g RKBIN_GIT_REF=\"$RKBIN_SOURCE_REF\"" "$FAMILY_TARGET" 
   || fail "RK3588 family config does not pin rkbin $RKBIN_SOURCE_REF"
 grep -Fqx "    declare -g MAINLINE_FIRMWARE_BRANCH=\"$MI50_LINUX_FIRMWARE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin linux-firmware $MI50_LINUX_FIRMWARE_REF"
-grep -Fqx "    declare -g ARMBIAN_FIRMWARE_BRANCH=\"$MI50_ARMBIAN_FIRMWARE_REF\"" "$FAMILY_TARGET" \\
+grep -Fqx "    declare -g ARMBIAN_FIRMWARE_BRANCH=\"$MI50_ARMBIAN_FIRMWARE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin Armbian firmware $MI50_ARMBIAN_FIRMWARE_REF"
 mi50_retire_kernel_userpatches "$CLEAN" "$KERNEL_USERPATCH_DIR"
 

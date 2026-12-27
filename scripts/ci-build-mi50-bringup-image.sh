@@ -64,9 +64,9 @@ RUN_ID=$(printenv GITHUB_RUN_ID 2>/dev/null || true)
 [ -n "$RUN_ID" ] || RUN_ID=manual
 RUN_ATTEMPT=$(printenv GITHUB_RUN_ATTEMPT 2>/dev/null || true)
 [ -n "$RUN_ATTEMPT" ] || RUN_ATTEMPT=1
-python3 "$REPO_ROOT/scripts/verify-mi50-bringup-stage-gates.py" \\
-  --run-dir "$RUN_DIR" --stages kernel,bootchain,firmware \\
-  --repo-commit "$REPO_SHA" --armbian-commit "$ARMBIAN_REF" \\
+python3 "$REPO_ROOT/scripts/verify-mi50-bringup-stage-gates.py" \
+  --run-dir "$RUN_DIR" --stages kernel,bootchain,firmware \
+  --repo-commit "$REPO_SHA" --armbian-commit "$ARMBIAN_REF" \
   --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --runner-name "$RUNNER_NAME"
 
 mkdir -p "$AREA"
@@ -149,7 +149,9 @@ mkdir -p "$TMP_PATH"
 mountpoint -q "$TMP_PATH" && fail "Refusing an existing mount at $TMP_PATH"
 tmp_entry=$(find "$TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
 [ -z "$tmp_entry" ] || fail "Refusing to hide existing content in Armbian .tmp: $TMP_PATH"
-[ ! -e "$TMP_DISK" ] && [ ! -L "$TMP_DISK" ] || fail "Scratch image already exists; inspect before reuse: $TMP_DISK"
+if [ -e "$TMP_DISK" ] || [ -L "$TMP_DISK" ]; then
+  fail "Scratch image already exists; inspect before reuse: $TMP_DISK"
+fi
 TMP_SIZE=$(printenv MI50_BRINGUP_TMP_SIZE 2>/dev/null || true)
 [ -n "$TMP_SIZE" ] || TMP_SIZE=24G
 [[ "$TMP_SIZE" =~ ^[1-9][0-9]*G$ ]] || fail "MI50_BRINGUP_TMP_SIZE must be a positive integer followed by G; found $TMP_SIZE"
@@ -191,14 +193,18 @@ trap - EXIT
 IMAGE=$(find "$CLEAN/output/images" -maxdepth 1 -type f \
   -name '*Orangepi5-plus*resolute*current*.img' \
   -printf '%T@ %p\n' 2>/dev/null | awk -v start="$BUILD_STARTED" '$1 >= start { $1=""; sub(/^ /,""); print }' | sort -nr | sed -n '1p')
-[ -n "$IMAGE" ] && [ -f "$IMAGE" ] || fail 'Could not locate a fresh Orange Pi 5 Plus Resolute image'
+if [ -z "$IMAGE" ] || [ ! -f "$IMAGE" ]; then
+  fail 'Could not locate a fresh Orange Pi 5 Plus Resolute image'
+fi
 IMAGE=$(realpath "$IMAGE")
 log "Built image: $IMAGE"
 
 log 'Verifying Armbian build provenance and MI50 kernel patch compilation.'
 BUILD_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-build-*.log.ans' \
   -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
-[ -n "$BUILD_LOG" ] && [ -f "$BUILD_LOG" ] || fail 'Armbian build log is missing'
+if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
+  fail 'Armbian build log is missing'
+fi
 BUILD_LOG_TEXT="$BUILD_LOG.mi50.txt"
 sed 's/\x1b\[[0-9;]*m//g' "$BUILD_LOG" > "$BUILD_LOG_TEXT"
 grep -Fq 'userpatches/config/sources/families/rockchip-rk3588.conf' "$BUILD_LOG_TEXT" \

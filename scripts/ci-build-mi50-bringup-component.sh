@@ -54,7 +54,9 @@ if [ "$STAGE" = kernel ]; then
 else
   [ -d "$RUN_ROOT" ] || fail "Run context is missing: $RUN_ROOT"
 fi
-[ ! -e "$STAGE_DIR" ] && [ ! -L "$STAGE_DIR" ] || fail "Stage directory already exists; do not overwrite: $STAGE_DIR"
+if [ -e "$STAGE_DIR" ] || [ -L "$STAGE_DIR" ]; then
+  fail "Stage directory already exists; do not overwrite: $STAGE_DIR"
+fi
 mkdir -p "$STAGE_DIR"
 
 case "$STAGE" in
@@ -163,7 +165,9 @@ mkdir -p "$TMP_PATH"
 mountpoint -q "$TMP_PATH" && fail "Refusing an existing mount at $TMP_PATH"
 tmp_entry=$(find "$TMP_PATH" -mindepth 1 -maxdepth 1 -print -quit)
 [ -z "$tmp_entry" ] || fail "Refusing to hide existing content in Armbian .tmp: $TMP_PATH"
-[ ! -e "$TMP_DISK" ] && [ ! -L "$TMP_DISK" ] || fail "Scratch image already exists; inspect before reuse: $TMP_DISK"
+if [ -e "$TMP_DISK" ] || [ -L "$TMP_DISK" ]; then
+  fail "Scratch image already exists; inspect before reuse: $TMP_DISK"
+fi
 TMP_SIZE=$(printenv MI50_BRINGUP_TMP_SIZE 2>/dev/null || true)
 [ -n "$TMP_SIZE" ] || TMP_SIZE=24G
 [[ "$TMP_SIZE" =~ ^[1-9][0-9]*G$ ]] || fail "MI50_BRINGUP_TMP_SIZE must be a positive integer followed by G; found $TMP_SIZE"
@@ -183,7 +187,6 @@ LOG_MARKER="$STAGE_DIR/build-start.marker"
 : > "$LOG_MARKER"
 case "$STAGE" in
   kernel)
-    ARMBIAN_COMMAND=kernel
     (
       cd "$CLEAN"
       CPUTHREADS=4 ./compile.sh kernel BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
@@ -192,7 +195,6 @@ case "$STAGE" in
     ) 2>&1 | tee "$STAGE_DIR/command.log"
     ;;
   bootchain)
-    ARMBIAN_COMMAND=uboot
     (
       cd "$CLEAN"
       CPUTHREADS=4 ./compile.sh uboot BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
@@ -200,7 +202,6 @@ case "$STAGE" in
     ) 2>&1 | tee "$STAGE_DIR/command.log"
     ;;
   firmware)
-    ARMBIAN_COMMAND=firmware-full
     (
       cd "$CLEAN"
       CPUTHREADS=4 ./compile.sh firmware-full \
@@ -212,7 +213,9 @@ esac
 
 BUILD_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name '*.log.ans' -newer "$LOG_MARKER" \
   -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
-[ -n "$BUILD_LOG" ] && [ -f "$BUILD_LOG" ] || fail "No fresh Armbian build log was produced for $STAGE"
+if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
+  fail "No fresh Armbian build log was produced for $STAGE"
+fi
 sed 's/\x1b\[[0-9;]*m//g' "$BUILD_LOG" > "$STAGE_DIR/armbian-build.log"
 cp -- "$BUILD_LOG" "$STAGE_DIR/armbian-build.log.ans"
 

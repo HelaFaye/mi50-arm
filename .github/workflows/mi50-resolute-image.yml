@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mi50-resolute-image-rebuild
+  group: mi50-image-builder-shared
   cancel-in-progress: false
 
 jobs:
