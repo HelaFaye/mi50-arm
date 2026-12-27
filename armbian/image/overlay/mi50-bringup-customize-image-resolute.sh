@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+RELEASE=$1
+LINUXFAMILY=$2
+BOARD=$3
+BUILD_DESKTOP=$4
+OVERLAY=/tmp/overlay
+
+fail() { printf '[mi50-bringup-customizer] ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[mi50-bringup-customizer] %s\n' "$*"; }
+
+[ "$(id -u)" -eq 0 ] || fail 'must run as root inside the Armbian target-rootfs chroot'
+[ "$(dpkg --print-architecture)" = arm64 ] || fail 'target rootfs is not arm64'
+[ "$RELEASE" = resolute ] || fail "expected Resolute target (found $RELEASE)"
+[ "$BOARD" = orangepi5-plus ] || fail "expected orangepi5-plus target (found $BOARD)"
+[ "$BUILD_DESKTOP" = no ] || fail "bring-up image must remain headless (BUILD_DESKTOP=$BUILD_DESKTOP)"
+[ -d "$OVERLAY" ] || fail "missing Armbian userpatches overlay: $OVERLAY"
+
+for file in \
+  "$OVERLAY/mi50-bringup-collect.py" \
+  "$OVERLAY/mi50-bringup-dashboard.py" \
+  "$OVERLAY/check-mi50.sh" \
+  "$OVERLAY/mi50-bringup-image.json" \
+  "$OVERLAY/mi50-bringup-collect.service" \
+  "$OVERLAY/mi50-bringup.sh"; do
+  [ -s "$file" ] || fail "missing staged bring-up file: $file"
+done
+
+log 'Installing the headless diagnostic userspace.'
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends \
+  python3 pciutils kmod ethtool openssh-server \
+  linux-firmware-amd-graphics libvulkan1 mesa-vulkan-drivers vulkan-tools
+python3 -c 'import curses, json, pathlib, subprocess' || fail 'Python curses/stdlib support is unavailable'
+command -v lspci >/dev/null 2>&1 || fail 'pciutils did not install lspci'
+command -v modinfo >/dev/null 2>&1 || fail 'kmod did not install modinfo'
+
+firmware_found=0
+for path in /usr/lib/firmware/amdgpu/vega20_* /lib/firmware/amdgpu/vega20_*; do
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    firmware_found=1
+    break
+  fi
+done
+[ "$firmware_found" -eq 1 ] || fail 'Vega20 firmware blobs were not installed'
+
+install -d -m 0755 /usr/local/lib/mi50-bringup
+install -m 0755 "$OVERLAY/mi50-bringup-collect.py" /usr/local/lib/mi50-bringup/mi50-bringup-collect.py
+install -m 0755 "$OVERLAY/mi50-bringup-dashboard.py" /usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py
+install -m 0755 "$OVERLAY/check-mi50.sh" /usr/local/lib/mi50-bringup/check-mi50.sh
+install -m 0644 "$OVERLAY/mi50-bringup-image.json" /etc/mi50-bringup-image.json
+install -m 0644 "$OVERLAY/mi50-bringup-collect.service" /etc/systemd/system/mi50-bringup-collect.service
+install -m 0644 "$OVERLAY/mi50-bringup.sh" /etc/profile.d/mi50-bringup.sh
+
+cat > /usr/local/sbin/mi50-bringup-collect <<'SCRIPT'
+#!/bin/sh
+exec /usr/bin/python3 /usr/local/lib/mi50-bringup/mi50-bringup-collect.py "$@"
+SCRIPT
+cat > /usr/local/sbin/mi50-bringup-dashboard <<'SCRIPT'
+#!/bin/sh
+exec /usr/bin/python3 /usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py "$@"
+SCRIPT
+cat > /usr/local/sbin/mi50-bringup <<'SCRIPT'
+#!/bin/sh
+/usr/local/sbin/mi50-bringup-collect "$@"
+status=$?
+[ "$status" -eq 0 ] || exit "$status"
+exec /usr/local/sbin/mi50-bringup-dashboard
+SCRIPT
+chmod 0755 /usr/local/sbin/mi50-bringup /usr/local/sbin/mi50-bringup-collect /usr/local/sbin/mi50-bringup-dashboard
+
+install -d -m 0700 -o root -g root /var/log/mi50-bringup
+systemctl --root=/ enable mi50-bringup-collect.service
+apt-get clean
+log "Installed headless MI50 diagnostics: board=$BOARD release=$RELEASE family=$LINUXFAMILY"
+log 'Automatic boot collection is enabled; run sudo mi50-bringup-dashboard for the ncurses view.'
