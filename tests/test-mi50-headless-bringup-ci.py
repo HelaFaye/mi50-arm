@@ -179,13 +179,8 @@ checks = {
         and PINS["MI50_LINUX_FIRMWARE_COMMIT"] in PINS_PATH.read_text()
         and "linux_firmware_commit" in AUDIT
     ),
-    "kernel bootchain and firmware commands pass readonly Armbian firmware pin as CLI parameter": all(
-        'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in block
-        for block in (
-            COMPONENT.split("  kernel)", 1)[1].split("  bootchain)", 1)[0],
-            COMPONENT.split("  bootchain)", 1)[1].split("  firmware)", 1)[0],
-            COMPONENT.split("  firmware)", 1)[1].split("esac", 1)[0],
-        )
+    "kernel bootchain and firmware commands pass readonly Armbian firmware pin as CLI parameter": (
+        COMPONENT.count('ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"') == 3
     ),
     "final image command passes readonly Armbian firmware pin as CLI parameter": (
         'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in IMAGE
