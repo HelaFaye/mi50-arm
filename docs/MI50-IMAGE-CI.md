@@ -125,8 +125,8 @@ Debian Trixie Docker environment. The script has a `--check-only` mode; it
 pulls the source snapshot and verifies CI/resource prerequisites but does not
 download Armbian source trees or start component/image builds.
 
-The build is local-only and does **not** create a GitHub Release, upload a
-public artifact, or send the image to an external bucket. Physical Orange Pi
+The build is local-only: no release, public artifact upload, or external image
+transfer is performed. Physical Orange Pi
 5 Plus boot and MI50 PCIe/AMDGPU/KFD/HIP testing remain separate qualification
 gates. The image manifest must continue to say `hardware_validation: not_tested`
 until the exact image SHA is tested on the physical target.
