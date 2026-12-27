@@ -255,6 +255,7 @@ fi
 
 export IMAGE IMAGE_SHA COMPRESSED COMPRESSED_SHA BOOT_REGION_SHA REPO_SHA ARMBIAN_REF KERNEL_SOURCE_REF KERNEL_PKG_VERSION CLEAN
 python3 - "$REPORT_DIR/manifest.json" <<'PY'
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -282,6 +283,32 @@ manifest = {
     "hardware_validation": "not_tested",
     "rocm_payload_included": False,
 }
+
+ci_evidence_path = os.environ.get("MI50_CI_EVIDENCE_PATH")
+if ci_evidence_path:
+    evidence_path = Path(ci_evidence_path)
+    if not evidence_path.is_file():
+        raise SystemExit(f"free-CI evidence file is missing: {evidence_path}")
+    evidence_bytes = evidence_path.read_bytes()
+    evidence = json.loads(evidence_bytes)
+    if evidence.get("schema") != "mi50-headless-free-ci-evidence-v1":
+        raise SystemExit("free-CI evidence schema is not recognized")
+    if evidence.get("head_sha") != os.environ["REPO_SHA"]:
+        raise SystemExit("free-CI evidence does not match the built MI50 source commit")
+    if evidence.get("workflow", {}).get("conclusion") != "success":
+        raise SystemExit("free-CI evidence does not record a successful standard CI run")
+    manifest["free_ci_evidence"] = {
+        "file": "ci-evidence.json",
+        "sha256": hashlib.sha256(evidence_bytes).hexdigest(),
+        "workflow_run_id": evidence["workflow"]["run_id"],
+        "workflow_run_url": evidence["workflow"]["url"],
+        "required_jobs": [
+            {"name": item["name"], "job_id": item["job_id"], "url": item["url"]}
+            for item in evidence["required_jobs"]
+        ],
+    }
+    (Path(sys.argv[1]).parent / "ci-evidence.json").write_bytes(evidence_bytes)
+
 Path(sys.argv[1]).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 PY
 
