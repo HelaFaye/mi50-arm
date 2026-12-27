@@ -206,83 +206,63 @@ The immediately preceding exact-image QEMU run [#50524359016](https://github.com
 Keep the image alpha/hardware-untested. The physical 3/3 Orange Pi cold-boot gate, MI50 PCIe/BAR allocation, AMDGPU/KFD, HIP parity and inference remain outstanding and separate.
 
 
-## 2026-12-27 — staged headless MI50 bring-up pipeline
+## 2026-12-27 — local headless MI50 build orchestration
 
-A separate manual-only workflow defines four serial stages: kernel, boot
-chain, full firmware, and final headless image. Each component stage runs the
-pinned Armbian artifact command, retains its build log, and requires its own
-component audit to pass before writing a SHA-256-bound attestation.
-Downstream stages validate prior reports, package hashes, MI50 and Armbian
-source commits, source-pin manifest digest, run ID/attempt, and hashed runner
-identity. The firmware stage explicitly supplies both firmware refs because
-Armbian's firmware-full artifact path does not load the board profile. Its
-Armbian firmware source is fetched without checking out the selected revision;
-the audit verifies the pinned commit object and exact `git archive`
-invocation. Linux firmware is checked out at its pinned SHA.
+The former `.github/workflows/mi50-headless-bringup.yml` was retired because
+its four build stages required a repository self-hosted runner and the
+repository had none configured. Manual run
+[#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078) was pinned
+to `6fa1dfe51b107de60c3aadbc65df94ae3a27462b`: its input-validation job passed,
+but kernel job 161105906820 remained queued with `runner_id: 0`. The
+Settings → Actions → Runners page explicitly showed “There are no runners
+configured.” No component build, component audit, image build, or publication
+occurred.
 
-PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to `main` on
-2026-12-27 as
-[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
-The workflow is active on the default branch (workflow ID `470198282`).
-To dispatch manually, select `main` as the workflow dispatch ref.
-Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
-was dispatched with `main` selected at source commit
-`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed.
-The kernel job [161105906820](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078/job/161105906820)
-remains queued with the exact labels `self-hosted`, `linux`, `x64`, and
-`mi50-image-builder`; GitHub reports `runner_id: 0` and an empty
-`runner_name`. On 2026-12-27, the repository **Settings → Actions → Runners**
-page was inspected and explicitly displayed **“There are no runners configured.”**
-The confirmed blocker is that no repository self-hosted runner is registered,
-not that a kernel build is taking an unusually long time. No component build,
-component audit, final image build, or image publication has started.
+The replacement is `scripts/run-mi50-headless-bringup-local.sh`. It resolves
+the latest commit of the selected branch (default `main`), creates/reuses a
+clean detached source snapshot under the builder root, reads that snapshot's
+immutable `armbian/config/mi50-bringup-source-pins.env`, and verifies the
+standard `ci.yml` workflow passed for the exact source SHA. It then runs the
+existing Armbian kernel, boot-chain, firmware, and image helpers sequentially
+on one local host. No self-hosted Actions runner, third-party Actions app, or
+paid compute is required.
 
-The maintainer has rejected operating a self-hosted runner. Do not
-provision/register one or dispatch another run using this workflow. Run #3
-cannot progress under its current `self-hosted` labels. A candidate
-replacement is the managed Ubicloud `ubicloud-standard-16` runner
-(16 vCPUs, 64 GiB RAM, 300 GiB disk), with all four stages sequenced as steps
-in one ephemeral job to preserve the Armbian checkout and attestation identity.
-This requires approval to install the provider's GitHub App and use billable
-compute; its 16-vCPU standard rate is $0.010/minute with a $2.50 monthly
-credit, while premium runners are enabled by default at a higher rate. No
-provider integration has been authorized or made. See
-[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md) for the resource, timeout,
-and artifact-storage analysis. Do not weaken build gates, publish an image,
-or upload it to an external destination without explicit authorization.
+The local CI-evidence gate requires successful exact-commit results for:
+- `checks` (including shell/static contracts and the headless build tests);
+- ARM64 QEMU discovery/KFD ABI and Resolute support tests;
+- ARM64 AMDGPU TTM object compilation against Linux v6.18;
+- the native ARM64 Resolute image customizer test.
 
-Standard CI first failed at commit
-`e1854d01e1e36bd433f8d66849ca32157fdbc96d` in run
-[52102569735](https://github.com/HelaFaye/mi50-arm/actions/runs/52102569735)
-because the documentation assertion no longer matched the escaped Markdown
-code spans. The first correction, commit
-`6414205e167f6f893a9e00135a11bd1ed400bbe0`, removed those escapes but run
-[52142123010](https://github.com/HelaFaye/mi50-arm/actions/runs/52142123010)
-still failed the same assertion because the wording used “selecting” rather
-than the exact documented instruction “select `main` as the workflow dispatch
-ref.” This update aligns the procedure with that assertion.
-In run 52142123010, the native ARM64 Resolute customizer job passed; the QEMU
-discovery/KFD and AMDGPU TTM jobs were still in progress at the latest
-inspection. The docs assertion is the only failing step reported in the
-`checks` job.
+The gfx906 compile workflow is not a prerequisite because the headless image
+contains no ROCm userspace. Inspection of the successful standard CI and gfx906
+runs found no uploaded reusable workflow artifacts. Their results are
+pass/fail evidence, not downloadable kernel/boot-chain/image payloads. The
+standalone `amdgpu_ttm.o` compile result is not reused as an Armbian kernel
+package: the actual package must be built with the pinned Armbian profile,
+configuration, and patch stack. The CI run and required job IDs are written
+to `ci-evidence.json`, hashed into the final image manifest, and included in
+the local report.
 
-The gfx906 workflow for commit `6414205`,
-[run 52142122985](https://github.com/HelaFaye/mi50-arm/actions/runs/52142122985),
-had both x86_64 and ARM64 libdrm builds pass; gfx906 HSACO and bitsandbytes
-HIP compilation was still in progress. The full self-hosted MI50
-ROCm/PyTorch/bitsandbytes job was skipped. These checks do not prove physical
-GPU execution.
+The local launcher preflights x86-64 Linux, at least 24 GiB RAM, 120 GiB free
+builder storage, Docker/containerd storage, and loop-mount/sudo access. It has
+a `--check-only` mode. The build remains local-only: it does not create a
+GitHub Release or send artifacts to an external destination. Its first
+successful run will measure actual peak storage and stage timings; those
+measurements remain unknown until the user runs it.
 
-The earlier merge-commit standard CI attempt encountered repeated HTTP 503
-responses while retrieving the pinned Armbian `mountpoints.sh` for an
-existing policy check. `tests/test-mi50-resolute-ci.py` now retries only
-transient HTTP 500/502/503/504 responses with bounded backoff and has a
-regression test confirming HTTP 404 is rejected immediately. That corrected
-policy check passed in the standard CI run on `6fa1dfe`.
+Free-CI baseline used when designing the gate:
+- Standard CI [#52148247913](https://github.com/HelaFaye/mi50-arm/actions/runs/52148247913)
+  on `09bff6e6610f0e03902c9ef9564196005a321129`: completed successfully,
+  including the four required jobs.
+- gfx906 compile [#52148247953](https://github.com/HelaFaye/mi50-arm/actions/runs/52148247953)
+  on the same commit: completed successfully. It is informational for this
+  headless image and is not a gate.
+- The local Armbian component and final-image stages have not yet been run.
+  No physical Orange Pi 5 Plus boot or MI50 GPU qualification is implied.
 
-`tests/test-mi50-headless-bringup-ci.py` checks immutable source pins,
-stage gates, workflow sequencing, documentation, and non-publication
-contracts. The manual headless run remains the first real component build
-attempt; component outputs and audits, final image, peak disk consumption,
-and stage timings remain unmeasured. No physical Orange Pi 5 Plus or MI50
-qualification is implied.
+The standard `ci.yml` workflow now runs
+`tests/test-mi50-headless-ci-evidence.py` to cover successful evidence,
+wrong-SHA rejection, pending/failed jobs, mismatched job SHAs, and refusal to
+overwrite prior evidence. `tests/test-mi50-headless-bringup-ci.py` validates
+the local orchestration, immutable pins, sequential component audits, and
+manifest/evidence binding.
