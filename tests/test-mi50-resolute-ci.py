@@ -5,8 +5,87 @@ import re
 import shutil
 import subprocess
 import tempfile
-from urllib.error import URLError
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+
+RETRYABLE_HTTP_STATUS = {500, 502, 503, 504}
+
+
+def fetch_pinned_source(url, *, attempts=4, opener=urlopen, sleeper=time.sleep):
+    """Fetch immutable upstream source, retrying only transient HTTP 5xx responses."""
+    if attempts < 1:
+        raise ValueError("attempts must be positive")
+    request = Request(url, headers={"User-Agent": "mi50-arm-ci"})
+    for attempt in range(1, attempts + 1):
+        try:
+            with opener(request, timeout=45) as response:
+                return response.read().decode("utf-8")
+        except HTTPError as exc:
+            if exc.code not in RETRYABLE_HTTP_STATUS or attempt == attempts:
+                raise
+            delay = min(2 ** (attempt - 1), 8)
+            print(
+                f"Transient HTTP {exc.code} fetching pinned source; "
+                f"retrying in {delay}s ({attempt}/{attempts - 1})"
+            )
+            sleeper(delay)
+    raise RuntimeError("pinned-source fetch exhausted retries")
+
+
+def test_pinned_source_fetch_retries_only_transient_http_errors():
+    calls = 0
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return b"immutable pinned source"
+
+    def transient_then_success(request, timeout):
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise HTTPError(request.full_url, 503, "temporary backend overload", None, None)
+        return Response()
+
+    result = fetch_pinned_source(
+        "https://example.invalid/pinned-source",
+        opener=transient_then_success,
+        sleeper=lambda _: None,
+    )
+    if result != "immutable pinned source" or calls != 3:
+        raise SystemExit("Transient HTTP 503 retry regression failed")
+
+    missing_calls = 0
+
+    def missing_source(request, timeout):
+        nonlocal missing_calls
+        missing_calls += 1
+        raise HTTPError(request.full_url, 404, "not found", None, None)
+
+    try:
+        fetch_pinned_source(
+            "https://example.invalid/missing-source",
+            opener=missing_source,
+            sleeper=lambda _: None,
+        )
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise
+    else:
+        raise SystemExit("Pinned-source fetch unexpectedly accepted an HTTP 404")
+    if missing_calls != 1:
+        raise SystemExit("Pinned-source fetch retried a permanent HTTP 404")
+    print("PASS: pinned-source fetch retries transient HTTP 5xx and rejects HTTP 404 immediately")
+
+
+test_pinned_source_fetch_retries_only_transient_http_errors()
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/mi50-resolute-image.yml"
@@ -76,9 +155,7 @@ armbian_url = (
     f"{armbian_ref}/lib/functions/host/mountpoints.sh"
 )
 try:
-    request = Request(armbian_url, headers={"User-Agent": "mi50-arm-ci"})
-    with urlopen(request, timeout=45) as response:
-        armbian_source = response.read().decode("utf-8")
+    armbian_source = fetch_pinned_source(armbian_url)
 except (URLError, TimeoutError, UnicodeDecodeError) as exc:
     raise SystemExit(
         f"Could not fetch the pinned Armbian mountpoints.sh at {armbian_ref}: {exc}"
