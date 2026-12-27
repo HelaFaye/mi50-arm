@@ -698,3 +698,36 @@ This change edits `scripts/build-rocm-arm64-cross.sh`, which is a
 contains this change, and image mode will refuse it as intended. Rebuild the
 prefix with the `rocm` (or `all`) mode from the new pin; the new manifest uses
 the v2 digest. No physical MI50/RK3588 result is implied by this change.
+
+
+## 2026-12-27 — Armbian linked-worktree source audit correction
+
+The first full local headless build on MI50 source commit
+`cc82aff216c9cce86785b89d571647857ef26104` completed Armbian's Linux
+6.18.70 kernel compilation and package creation. Its component audit stopped
+before recording an artifact or issuing a stage attestation: source discovery
+reported that it could not find the pinned Linux checkout.
+
+Inspection of the generated source tree showed that Armbian uses a linked
+worktree at
+`cache/sources/linux-kernel-worktree/6.18__rockchip64__arm64`; its
+`.git` file points into the shared `cache/git-bare/kernel/.git/worktrees`
+repository. Docker created that worktree as root, so audit Git commands run as
+the host user were rejected by Git's dubious-ownership protection. The prior
+auditor also required an `origin` remote, which Armbian's direct-URL fetch
+path does not guarantee.
+
+The component auditor now scopes `safe.directory` to each individual Git
+command (no global Git configuration change) and recognizes Armbian linked
+worktrees only when their exact `HEAD` matches the immutable source pin and
+their common Git directory is contained in the dedicated
+`cache/git-bare` tree. The selected source URL/ref must still be corroborated
+by the kernel build log or U-Boot package metadata. A regression constructs
+an Armbian-style bare cache and detached worktree with no `origin`, and
+checks both the exact commit and common-directory boundary.
+
+The failed run's kernel build output, source checkout, logs, and audit report
+are preserved. The kernel component must be re-audited and attested from those
+existing outputs before the boot-chain stage can start. No kernel rebuild,
+boot-chain build, firmware build, image assembly, or physical hardware
+qualification is implied by this audit correction.
