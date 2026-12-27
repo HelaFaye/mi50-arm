@@ -99,8 +99,10 @@ class Audit:
         source_root = self.build_root / "cache/sources"
         matches: list[Path] = []
         expected_url = repository.removesuffix(".git").rstrip("/")
-        for candidate in sorted(source_root.iterdir() if source_root.is_dir() else []):
-            if not candidate.is_dir():
+        git_markers = sorted(source_root.rglob(".git")) if source_root.is_dir() else []
+        candidates = sorted({marker.parent for marker in git_markers})
+        for candidate in candidates:
+            if candidate.is_symlink() or not candidate.is_dir():
                 continue
             try:
                 remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()

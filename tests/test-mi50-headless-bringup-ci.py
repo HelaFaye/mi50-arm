@@ -2,8 +2,11 @@
 """Static contract tests for the staged MI50 headless image pipeline."""
 from __future__ import annotations
 
+import importlib.util
 import re
 from pathlib import Path
+import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS_PATH = ROOT / "armbian/config/mi50-bringup-source-pins.env"
@@ -20,6 +23,36 @@ GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
 IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
 WORKFLOW = (ROOT / ".github/workflows/mi50-headless-bringup.yml").read_text()
+
+def nested_worktree_is_found() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load component audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-source-discovery-test-") as temp:
+        build_root = Path(temp)
+        checkout = build_root / "cache/sources/linux-kernel-worktree/6.18__rockchip64__arm64"
+        checkout.mkdir(parents=True)
+        subprocess.run(["git", "init", str(checkout)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        (checkout / "README").write_text("nested Armbian-style worktree\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "fixture"], check=True, capture_output=True)
+        commit = subprocess.run(
+            ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        repository = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", repository], check=True)
+        audit = module.Audit("kernel", ROOT, build_root, "test-run")
+        return audit.find_git_source(repository, commit) == checkout
+
+
+NESTED_WORKTREE_FOUND = nested_worktree_is_found()
 
 checks = {
     "all source SHA pins are immutable": all(
@@ -51,6 +84,8 @@ checks = {
         'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in COMPONENT
         and 'MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF"' in COMPONENT
     ),
+    "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
+    'source lookup recursively searches .git worktrees': 'rglob(".git")' in AUDIT,
     "kernel bootchain and firmware stages each run their own audit": (
         '--stage "$STAGE"' in COMPONENT and "audit-mi50-bringup-component.py" in COMPONENT
     ),
