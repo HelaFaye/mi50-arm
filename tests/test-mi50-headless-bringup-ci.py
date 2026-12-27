@@ -24,6 +24,7 @@ IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
 LOCAL = (ROOT / "scripts/run-mi50-headless-bringup-local.sh").read_text()
 CI_EVIDENCE = (ROOT / "scripts/verify-mi50-headless-ci-evidence.py").read_text()
+CI_WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
 DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
 
 def nested_worktree_is_found() -> bool:
@@ -179,6 +180,10 @@ checks = {
     ),
     "gfx906 CI is explicitly not required for the ROCm-free headless image": (
         "gfx906 compile checks" in LOCAL and "no ROCm userspace" in LOCAL
+    ),
+    "free-CI evidence verifier regression is part of standard CI": (
+        "tests/test-mi50-headless-ci-evidence.py" in CI_WORKFLOW
+        and "scripts/verify-mi50-headless-ci-evidence.py" in CI_WORKFLOW
     ),
     "local launcher sequences the four audited Armbian stages": (
         LOCAL.index('component.sh" kernel') < LOCAL.index('component.sh" bootchain')
