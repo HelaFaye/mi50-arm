@@ -24,7 +24,7 @@ RUN_ID=$(printenv GITHUB_RUN_ID 2>/dev/null || true)
 RUN_ATTEMPT=$(printenv GITHUB_RUN_ATTEMPT 2>/dev/null || true)
 [ -n "$RUN_ATTEMPT" ] || RUN_ATTEMPT=1
 RUNNER_NAME=$(printenv MI50_RUNNER_NAME 2>/dev/null || printenv RUNNER_NAME 2>/dev/null || true)
-[ -n "$RUNNER_NAME" ] || fail 'MI50_RUNNER_NAME must identify the self-hosted runner'
+[ -n "$RUNNER_NAME" ] || fail 'MI50_RUNNER_NAME must identify the local builder or CI runner'
 MACHINE_ID=$(cat /etc/machine-id 2>/dev/null || true)
 [ -n "$MACHINE_ID" ] || fail 'Persistent /etc/machine-id is required to bind stages to one runner'
 RUNNER_FINGERPRINT=$(printf '%s' "$MACHINE_ID" | sha256sum | awk '{print $1}')
