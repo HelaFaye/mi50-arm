@@ -208,55 +208,52 @@ Keep the image alpha/hardware-untested. The physical 3/3 Orange Pi cold-boot gat
 
 ## 2026-12-27 — staged headless MI50 bring-up pipeline
 
-A separate manual-only workflow now defines four serial stages: kernel,
-boot chain, full firmware, and final headless image. Each component stage runs
-the pinned Armbian artifact command, retains its build log, and requires its
-own component audit to pass before writing a SHA-256-bound attestation.
-Downstream stages validate the prior audit reports, package hashes, MI50 and
-Armbian source commits, source-pin manifest digest, run ID/attempt, and hashed
-runner identity. The firmware stage explicitly supplies both firmware refs
-because Armbian's firmware-full artifact path does not load the board profile.
-Its Armbian firmware source is fetched without checking out the selected
-revision; the audit verifies the pinned commit object and the exact
-`git archive` invocation. Linux firmware is checked out at its pinned SHA.
-At exact branch head `21931ce76ad9e55983e41d5a9a98bba13e8647ab`, the
-standard CI run [52098719034](https://github.com/HelaFaye/mi50-arm/actions/runs/52098719034)
-and gfx906 compile run [52098718993](https://github.com/HelaFaye/mi50-arm/actions/runs/52098718993)
-completed successfully. This includes the static regression suite, ARM64 QEMU
-discovery/KFD/service-path tests, the ARM64 AMDGPU TTM object compile, the
-Resolute ARM64 customizer, libdrm x86_64/ARM64 builds, gfx906 HSACO generation,
-and the bitsandbytes HIP backend compile. The full self-hosted
-MI50 ROCm/PyTorch/bitsandbytes job was skipped; these CI results do not prove
-physical MI50 execution.
+A separate manual-only workflow defines four serial stages: kernel, boot
+chain, full firmware, and final headless image. Each component stage runs the
+pinned Armbian artifact command, retains its build log, and requires its own
+component audit to pass before writing a SHA-256-bound attestation.
+Downstream stages validate prior reports, package hashes, MI50 and Armbian
+source commits, source-pin manifest digest, run ID/attempt, and hashed runner
+identity. The firmware stage explicitly supplies both firmware refs because
+Armbian's firmware-full artifact path does not load the board profile. Its
+Armbian firmware source is fetched without checking out the selected revision;
+the audit verifies the pinned commit object and exact \`git archive\`
+invocation. Linux firmware is checked out at its pinned SHA.
 
-PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to
-`main` on 2026-12-27 as
-[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
-The workflow file is now present on the default branch and GitHub reports
-**MI50 headless bring-up image** (workflow ID `470198282`) as active. It is
-manual-only; no dispatch, component build, or final image build has been
-started. When manually dispatching it, select `main` as the ref.
+PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to \`main\` on
+2026-12-27 as
+[\`9774a18138f35c9d14da9d0838f98688ae65f287\`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
+The workflow is active on the default branch (workflow ID \`470198282\`).
+Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
+was dispatched on \`main\` at source commit
+\`6fa1dfe51b107de60c3aadbc65df94ae3a27462b\`. Its validation job passed;
+the kernel artifact job was still queued at the latest inspection. No
+component build, component audit, final image build, or image publication
+has yet been confirmed. A queued job is not evidence that the self-hosted
+builder has started.
 
-Both push and pull-request CI on PR head
-`3e2f512106004e46c581cc0f551f930d25908df7` passed:
-- Standard CI: [52100062055](https://github.com/HelaFaye/mi50-arm/actions/runs/52100062055) and [52100095731](https://github.com/HelaFaye/mi50-arm/actions/runs/52100095731).
-- gfx906 compile checks: [52100061975](https://github.com/HelaFaye/mi50-arm/actions/runs/52100061975) and [52100095751](https://github.com/HelaFaye/mi50-arm/actions/runs/52100095751).
+Latest standard CI on the same \`main\` commit passed in full:
+[52101916737](https://github.com/HelaFaye/mi50-arm/actions/runs/52101916737).
+All four jobs completed successfully: shell/static and policy checks,
+ARM64 QEMU MI50 discovery/KFD/service-path coverage, ARM64 AMDGPU TTM object
+compilation, and the native ARM64 Resolute image customizer test.
 
-Merge-commit push CI is still being verified. Standard CI run
-[52101175861](https://github.com/HelaFaye/mi50-arm/actions/runs/52101175861)
-had all checks through the Resolute SPDX SBOM pass, but the existing
-`tests/test-mi50-resolute-ci.py` policy check failed while fetching pinned
-Armbian source: GitHub returned HTTP 503 (`Backend.max_conn reached`).
-This is an external fetch failure, not a failed policy assertion. The ARM64
-QEMU job in that run was still in progress at this update. gfx906 run
-[52101175803](https://github.com/HelaFaye/mi50-arm/actions/runs/52101175803)
-had both libdrm builds pass; the gfx906 HSACO/bitsandbytes compile remained
-in progress and the self-hosted MI50 job was skipped. The failed policy job
-cannot be retried until its parent workflow run finishes.
+The corresponding gfx906 compile workflow
+[52101916661](https://github.com/HelaFaye/mi50-arm/actions/runs/52101916661)
+had both x86_64 and ARM64 libdrm builds pass; the gfx906 HSACO and
+bitsandbytes HIP compile remained in progress at the latest inspection. The
+full self-hosted MI50 ROCm/PyTorch/bitsandbytes job was skipped. These checks
+do not prove physical GPU execution.
 
-`tests/test-mi50-headless-bringup-ci.py` checks the static source pins,
-stage gates, workflow, and non-publication contracts and is part of standard
-CI. The headless workflow itself has not yet been dispatched; component
-builds, audits, final image, peak disk consumption, and timings remain
-unmeasured. No physical Orange Pi 5 Plus or MI50 hardware qualification is
-implied.
+The earlier merge-commit standard CI attempt encountered repeated HTTP 503
+responses while retrieving the pinned Armbian \`mountpoints.sh\` for an
+existing policy check. \`tests/test-mi50-resolute-ci.py\` now retries only
+transient HTTP 500/502/503/504 responses with bounded backoff and has a
+regression test confirming HTTP 404 is rejected immediately. The corrected
+policy check passed on the latest \`main\` CI run.
+
+\`tests/test-mi50-headless-bringup-ci.py\` checks immutable source pins,
+stage gates, workflow sequencing, and non-publication contracts. The manual
+headless run remains the first real build attempt; component outputs and
+audits, final image, peak disk consumption, and stage timings remain
+unmeasured. No physical Orange Pi 5 Plus or MI50 qualification is implied.

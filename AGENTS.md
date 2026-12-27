@@ -110,7 +110,7 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   from `BOARDFAMILY=rockchip-rk3588` before the core family file changes
   `LINUXFAMILY` to `rockchip64`. Install current-branch overrides as
   `userpatches/config/sources/families/rockchip-rk3588.conf`, not
-  `rockchip64.conf`. Keep the Linux 6.18.67 commit pin explicit and verify
+  `rockchip64.conf`. Keep the Linux 6.18.70 commit pin explicit and verify
   that the Armbian build log records the userpatches family file and selected
   `KERNELBRANCH`.
 - New ROCm prefixes must use path-independent
