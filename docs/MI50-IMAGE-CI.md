@@ -731,3 +731,44 @@ are preserved. The kernel component must be re-audited and attested from those
 existing outputs before the boot-chain stage can start. No kernel rebuild,
 boot-chain build, firmware build, image assembly, or physical hardware
 qualification is implied by this audit correction.
+
+## 2026-12-27 — kernel audit evidence and artifact-path correction
+
+The first Linux 6.18.70 build completed and produced the expected kernel
+package archive, but the recovery audit exposed assumptions that did not
+match the pinned Armbian framework's actual output layout. These were audit
+failures, not evidence that kernel compilation had failed.
+
+The current Armbian archive is written to
+`output/packages-hashed/kernel-rockchip64-current_*.tar`; individual Debian
+packages are under `output/debs/`. The auditor now searches those output
+locations first and retains `cache/packages-hashed/` only as a compatibility
+fallback.
+
+Armbian's kernel worktree is linked to `cache/git-bare/kernel/.git` and
+does not retain an `origin` URL. Kernel source provenance is therefore
+checked using the exact kernel worktree HEAD, the immutable
+`KERNELBRANCH=commit:<sha>` in the RK3588 family override, the pinned
+framework's `common.conf` mainline-source fallback, and its
+`MAINLINE_KERNEL_SOURCE` stable-tree default. The audit no longer expects an
+exact fetch URL string in a console log that does not emit one.
+
+The GTT patch is independently verified by reverse-checking the exact
+repository patch against the built kernel worktree. The raw component
+`command.log` must also record patch application and compilation of
+`amdgpu_ttm.o`. The final image stage consumes these passing checks from the
+hash-bound kernel audit report instead of repeating brittle grep checks
+against the sanitized Armbian build log.
+
+Package inspection uses `dpkg-deb` to inspect and extract the kernel Debian
+package without installing it on the host. The local launcher and component
+stage now preflight this command before starting work. On Arch Linux it is
+provided by the official `dpkg` package (`sudo pacman -S dpkg`). This is a
+host-side audit utility only; it does not install the generated ARM64 kernel
+package into the builder host.
+
+The retained kernel output should be re-audited with the corrected source
+revision and the original raw `command.log`. Do not repeat the 72-minute
+kernel build unless a source, patch, package, configuration, or compile check
+fails on its merits. No boot-chain, firmware, final image, or physical
+RK3588/MI50 validation is implied until those later gates pass.
