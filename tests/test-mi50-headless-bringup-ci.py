@@ -161,7 +161,7 @@ checks = {
     ),
     "local launcher pulls a clean, exact source snapshot and reads committed pins": (
         'git ls-remote "$REPO_URL" "refs/heads/$SOURCE_REF"' in LOCAL
-        and 'git checkout --detach FETCH_HEAD' in LOCAL
+        and 'git checkout --detach "$SOURCE_SHA"' in LOCAL
         and 'source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"' in LOCAL
         and 'MI50_KERNEL_SOURCE_COMMIT' in LOCAL
     ),
@@ -179,7 +179,7 @@ checks = {
         )
     ),
     "gfx906 CI is explicitly not required for the ROCm-free headless image": (
-        "gfx906 compile checks" in LOCAL and "no ROCm userspace" in LOCAL
+        "gfx906 compile checks" in LOCAL and "excludes ROCm userspace" in LOCAL
     ),
     "free-CI evidence verifier regression is part of standard CI": (
         "tests/test-mi50-headless-ci-evidence.py" in CI_WORKFLOW
