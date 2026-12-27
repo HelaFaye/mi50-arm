@@ -72,12 +72,23 @@ pass "found $(lspci -s "$GPU" -nn | cut -d' ' -f2-)"
 
 LNK=$(lspci -s "$GPU" -vv 2>/dev/null | grep -E 'LnkSta:' | head -n1 | sed 's/^[[:space:]]*//')
 [ -n "$LNK" ] && echo "  $LNK"
-case "$LNK" in
-  *"8GT/s"*) pass "link is Gen3 (RK3588 maximum)";;
-  *"16GT/s"*) pass "link is Gen4";;
-  *"2.5GT/s"*|*"5GT/s"*) warn "link trained below Gen3; check cable length/quality, reseat, or try a redriver adapter";;
-  "") warn "could not read link status (run as root)";;
-esac
+LINK_SPEED=$(sed -n 's/.*Speed \([^,]*\).*/\1/p' <<<"$LNK")
+LINK_WIDTH=$(sed -n 's/.*Width x\([0-9][0-9]*\).*/\1/p' <<<"$LNK")
+if [ -z "$LNK" ]; then
+  warn "could not read link status (run as root)"
+elif [ "$LINK_SPEED" = "8GT/s" ] && [ "$LINK_WIDTH" = "4" ]; then
+  pass "link is Gen3 x4 (RK3588 target)"
+elif [ "$LINK_SPEED" = "8GT/s" ] && [[ "$LINK_WIDTH" =~ ^[1-3]$ ]]; then
+  warn "Gen3 link width is x$LINK_WIDTH; expected x4 (check adapter, cable, power, and root-port negotiation)"
+elif [ "$LINK_SPEED" = "8GT/s" ]; then
+  warn "Gen3 link width could not be verified as x4"
+elif [ "$LINK_SPEED" = "2.5GT/s" ] || [ "$LINK_SPEED" = "5GT/s" ]; then
+  warn "link trained below Gen3; check cable length/quality, reseat, or try a redriver adapter"
+elif [ "$LINK_SPEED" = "16GT/s" ]; then
+  warn "reported Gen4 link exceeds the RK3588 Gen3 target; verify upstream link reporting"
+else
+  warn "link status does not match the expected Gen3 x4 target"
+fi
 
 hdr "BAR assignment (most common blocker on RK3588)"
 BAD=0; i=0
