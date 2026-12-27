@@ -11,10 +11,13 @@ fi
 [ -n "$REPO_ROOT" ] || fail 'Could not locate the mi50-arm checkout'
 REPO_ROOT=$(git -C "$REPO_ROOT" rev-parse --show-toplevel)
 REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)
+source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"
 CLEAN=$(printenv MI50_CLEAN_BUILD 2>/dev/null || true)
 ARMBIAN_REF=$(printenv MI50_ARMBIAN_REF 2>/dev/null || true)
-[ -n "$ARMBIAN_REF" ] || ARMBIAN_REF=3342199060c4d79079e2bca39b31ef089697429a
-KERNEL_SOURCE_REF=commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07
+[ -n "$ARMBIAN_REF" ] || ARMBIAN_REF=$MI50_ARMBIAN_FRAMEWORK_COMMIT
+[ "$ARMBIAN_REF" = "$MI50_ARMBIAN_FRAMEWORK_COMMIT" ] || fail "Bring-up image Armbian pin is fixed at $MI50_ARMBIAN_FRAMEWORK_COMMIT; refusing $ARMBIAN_REF"
+KERNEL_SOURCE_REF=commit:$MI50_KERNEL_SOURCE_COMMIT
+
 
 [ -n "$CLEAN" ] || fail 'Set MI50_CLEAN_BUILD to the dedicated Armbian build checkout'
 [[ "$ARMBIAN_REF" =~ ^[0-9a-f]{40}$ ]] || fail "MI50_ARMBIAN_REF must be a full immutable commit SHA: $ARMBIAN_REF"
@@ -34,6 +37,8 @@ PROFILE="$USERPATCHES/config-mi50-bringup.conf"
 CUSTOMIZE="$USERPATCHES/customize-image.sh"
 
 for path in \
+  "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env" \
+  "$REPO_ROOT/armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch" \
   "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" \
   "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
   "$FAMILY_SOURCE" \
@@ -58,6 +63,9 @@ stage_file() {
   local source=$1 destination=$2 mode=$3
   if [ -e "$destination" ] || [ -L "$destination" ]; then
     [ -f "$destination" ] && [ ! -L "$destination" ] || fail "Refusing non-regular staged path: $destination"
+    cmp -s "$source" "$destination" || fail "Existing staged file differs from the pinned source: $destination"
+    chmod "$mode" "$destination"
+    return 0
   fi
   install -m "$mode" "$source" "$destination"
   cmp -s "$source" "$destination" || fail "Staged file differs from source: $destination"
@@ -138,6 +146,12 @@ chmod 0755 "$CUSTOMIZE"
 
 log 'Writing immutable source and staged-file provenance into the image.'
 MI50_REPO_SHA="$REPO_SHA" ARMBIAN_REF="$ARMBIAN_REF" KERNEL_SOURCE_REF="$KERNEL_SOURCE_REF" \
+  MI50_UBOOT_REF="$MI50_UBOOT_REF" MI50_UBOOT_COMMIT="$MI50_UBOOT_COMMIT" \
+  MI50_ATF_REF="$MI50_ATF_REF" MI50_ATF_COMMIT="$MI50_ATF_COMMIT" \
+  MI50_RKBIN_COMMIT="$MI50_RKBIN_COMMIT" \
+  MI50_ARMBIAN_FIRMWARE_COMMIT="$MI50_ARMBIAN_FIRMWARE_COMMIT" \
+  MI50_LINUX_FIRMWARE_REF="$MI50_LINUX_FIRMWARE_REF" \
+  MI50_LINUX_FIRMWARE_COMMIT="$MI50_LINUX_FIRMWARE_COMMIT" \
   python3 - "$OVERLAY/mi50-bringup-image.json" "$REPO_ROOT" "$OVERLAY" <<'PY'
 import hashlib
 import json
@@ -157,6 +171,8 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 inputs = [
+    "armbian/config/mi50-bringup-source-pins.env",
+    "armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch",
     "armbian/extensions/mi50-amdgpu.sh",
     "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch",
     "armbian/config/sources/families/rockchip-rk3588.conf",
@@ -175,6 +191,18 @@ manifest = {
     "kernel_source_ref": os.environ["KERNEL_SOURCE_REF"],
     "armbian_repository": "https://github.com/armbian/build.git",
     "armbian_commit": os.environ["ARMBIAN_REF"],
+    "boot_chain": {
+        "u_boot_ref": os.environ["MI50_UBOOT_REF"],
+        "u_boot_commit": os.environ["MI50_UBOOT_COMMIT"],
+        "trusted_firmware_a_ref": os.environ["MI50_ATF_REF"],
+        "trusted_firmware_a_commit": os.environ["MI50_ATF_COMMIT"],
+        "rkbin_commit": os.environ["MI50_RKBIN_COMMIT"],
+    },
+    "firmware": {
+        "armbian_firmware_commit": os.environ["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+        "linux_firmware_ref": os.environ["MI50_LINUX_FIRMWARE_REF"],
+        "linux_firmware_commit": os.environ["MI50_LINUX_FIRMWARE_COMMIT"],
+    },
     "mi50_arm_repository": "https://github.com/HelaFaye/mi50-arm.git",
     "mi50_arm_commit": os.environ["MI50_REPO_SHA"],
     "build_desktop": False,
@@ -194,7 +222,7 @@ manifest = {
 }
 destination.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 PY
-stage_file "$OVERLAY/mi50-bringup-image.json" "$OVERLAY/mi50-bringup-image.json" 0644
+chmod 0644 "$OVERLAY/mi50-bringup-image.json"
 bash -n "$CUSTOMIZE"
 bash -n "$OVERLAY/mi50-customize-image.sh"
 python3 -m py_compile "$OVERLAY/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-dashboard.py"
@@ -205,6 +233,7 @@ grep -Fqx 'ENABLE_EXTENSIONS="mi50-amdgpu"' "$PROFILE"
 grep -Fq 'mi50-arm headless bring-up image integration' "$CUSTOMIZE"
 test -s "$OVERLAY/mi50-bringup-image.json"
 test -s "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+git -C "$CLEAN" apply --check "$REPO_ROOT/armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch"
 
 log 'Headless MI50 Armbian profile and diagnostic overlay are staged.'
 printf 'Armbian checkout: %s\n' "$CLEAN"

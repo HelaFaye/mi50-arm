@@ -30,9 +30,12 @@ done
 log 'Installing the headless diagnostic userspace.'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
+# The Armbian firmware-full artifact is installed before this customizer.
+# Do not add Ubuntu's split firmware package here: it conflicts with the
+# Armbian-provided linux-firmware replacement and would break provenance.
 apt-get install -y --no-install-recommends \
   python3 pciutils kmod ethtool openssh-server \
-  linux-firmware-amd-graphics libvulkan1 mesa-vulkan-drivers vulkan-tools
+  libvulkan1 mesa-vulkan-drivers vulkan-tools
 python3 -c 'import curses, json, pathlib, subprocess' || fail 'Python curses/stdlib support is unavailable'
 command -v lspci >/dev/null 2>&1 || fail 'pciutils did not install lspci'
 command -v modinfo >/dev/null 2>&1 || fail 'kmod did not install modinfo'
@@ -45,6 +48,29 @@ for path in /usr/lib/firmware/amdgpu/vega20_* /lib/firmware/amdgpu/vega20_*; do
   fi
 done
 [ "$firmware_found" -eq 1 ] || fail 'Vega20 firmware blobs were not installed'
+
+# Capture the actual target userspace package set, not only the source pins.
+# This makes apt snapshot drift visible in the final image audit.
+install -d -m 0755 /usr/share/mi50-bringup
+dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort \
+  > /usr/share/mi50-bringup/installed-packages.tsv
+chmod 0644 /usr/share/mi50-bringup/installed-packages.tsv
+python3 - /etc/mi50-bringup-image.json /usr/share/mi50-bringup/installed-packages.tsv <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+manifest_path = Path(sys.argv[1])
+packages_path = Path(sys.argv[2])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+manifest["rootfs_packages"] = {
+    "manifest_path": "/usr/share/mi50-bringup/installed-packages.tsv",
+    "sha256": hashlib.sha256(packages_path.read_bytes()).hexdigest(),
+    "entries": sum(1 for _ in packages_path.open(encoding="utf-8")),
+}
+manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+PY
 
 install -d -m 0755 /usr/local/lib/mi50-bringup
 install -m 0755 "$OVERLAY/mi50-bringup-collect.py" /usr/local/lib/mi50-bringup/mi50-bringup-collect.py
