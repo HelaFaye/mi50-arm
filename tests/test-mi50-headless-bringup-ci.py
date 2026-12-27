@@ -123,8 +123,8 @@ checks = {
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
-        "kernel_fetch_marker" in AUDIT and "KERNEL_FETCH_MARKER" in IMAGE
-        and "KERNELBRANCH=" not in AUDIT
+        "kernel_fetch_marker" in AUDIT and "fetch_from_repo" in AUDIT
+        and "KERNEL_FETCH_MARKER" in IMAGE
     ),
     "final image uses the already-audited kernel-stage log": (
         "$RUN_DIR/kernel/armbian-build.log" in IMAGE
