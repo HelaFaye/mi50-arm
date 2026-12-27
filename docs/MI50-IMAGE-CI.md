@@ -97,7 +97,7 @@ kernel build, the workflow's validation, or the current standard CI. No
 component build or component audit has started, and no image has been
 assembled or published.
 
-Before dispatching another run, register one trusted repository-level
+To dispatch manually, select `main` as the workflow dispatch ref. Before dispatching another run, register one trusted repository-level
 x86-64 Linux runner and verify that the page lists it as **Idle** with the
 default `self-hosted`, `linux`, and `x64` labels plus the custom
 `mi50-image-builder` label. Prepare the dedicated persistent
