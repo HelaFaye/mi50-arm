@@ -373,3 +373,35 @@ the kernel attestation only after every source, configuration, and package
 check passes. Do not rerun the kernel build merely to work around an audit
 discovery error. This result is a software build only; physical Orange Pi 5
 Plus boot and MI50 qualification remain untested.
+
+### 2026-12-27 — kernel audit recovery: output paths and evidence sources
+
+The retained first kernel build produced the Linux 6.18.70 package archive at
+`output/packages-hashed/kernel-rockchip64-current_*.tar`, with individual
+Debian packages in `output/debs/`. The previous auditor incorrectly searched
+`cache/packages-hashed/`. The corrected auditor searches the output paths
+first and keeps the cache path only for older layouts.
+
+The kernel worktree is an Armbian linked worktree backed by
+`cache/git-bare/kernel/.git` and has no `origin` remote. The exact source
+commit is verified from its worktree HEAD. The pinned Armbian framework's
+source-selection code, the RK3588 family's immutable
+`KERNELBRANCH=commit:<sha>`, and the framework's stable-tree URL default
+bind that checkout to the declared source pin; the audit no longer requires
+a URL string that is absent from Armbian's console log.
+
+The exact GTT patch must reverse-check cleanly against the kernel worktree.
+The preserved raw `kernel/command.log` must record both application of the
+GTT patch and compilation of `amdgpu_ttm.o`. The final image gate reads these
+results from the stage-gated, hash-bound kernel audit report.
+
+The auditor inspects the ARM64 Debian package using `dpkg-deb`; it does not
+install that package on the host. The local launcher and component helper now
+check for `dpkg-deb` before a build begins. On Arch Linux install the utility
+with `sudo pacman -S dpkg`.
+
+Recovery must use the preserved kernel artifacts and logs, write a new audit
+report, and leave the original failed reports untouched. Only create a kernel
+stage attestation after all source, patch, package metadata, configuration,
+and AMDGPU module checks pass. The boot-chain stage remains blocked until
+that attestation is validated.
