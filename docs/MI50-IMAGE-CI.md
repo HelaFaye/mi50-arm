@@ -81,9 +81,10 @@ these CI jobs.
 merged the workflow to the default branch `main` at commit
 [`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
 GitHub reports the **MI50 headless bring-up image** workflow as active.
+To dispatch manually, select `main` as the workflow dispatch ref.
 Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
-was dispatched after selecting `main` as the workflow dispatch ref, at source
-commit `6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its validation job passed;
+was dispatched with `main` selected at source commit
+`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its validation job passed;
 the kernel artifact job remains queued. No component build has yet been
 confirmed as started. This does not require building or publishing the
 desktop KDE image.

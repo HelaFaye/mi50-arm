@@ -224,29 +224,35 @@ PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to `main` on
 2026-12-27 as
 [`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
 The workflow is active on the default branch (workflow ID `470198282`).
+To dispatch manually, select `main` as the workflow dispatch ref.
 Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
-was dispatched after selecting `main` as the workflow dispatch ref, at source
-commit `6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job
-passed; the kernel artifact job remains queued. No component build, component
-audit, final image build, or image publication has been confirmed. A queued
-job is not evidence that the self-hosted builder has started.
+was dispatched with `main` selected at source commit
+`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed;
+the kernel artifact job remains queued. No component build, component audit,
+final image build, or image publication has been confirmed. A queued job is
+not evidence that the self-hosted builder has started.
 
-Latest standard CI on main commit
-`e1854d01e1e36bd433f8d66849ca32157fdbc96d`:
-[run 52102569735](https://github.com/HelaFaye/mi50-arm/actions/runs/52102569735)
-failed only the headless pipeline documentation assertion in the `checks`
-job. The other steps in that job passed, as did ARM64 QEMU discovery/KFD,
-the ARM64 AMDGPU TTM object compile, and the native ARM64 Resolute customizer
-job. The assertion exposed escaped Markdown code-span delimiters and wording
-that did not match the documented `main` dispatch procedure; this update
-corrects both. The documentation-only correction will be checked by the
-resulting main-branch CI run.
+Standard CI first failed at commit
+`e1854d01e1e36bd433f8d66849ca32157fdbc96d` in run
+[52102569735](https://github.com/HelaFaye/mi50-arm/actions/runs/52102569735)
+because the documentation assertion no longer matched the escaped Markdown
+code spans. The first correction, commit
+`6414205e167f6f893a9e00135a11bd1ed400bbe0`, removed those escapes but run
+[52142123010](https://github.com/HelaFaye/mi50-arm/actions/runs/52142123010)
+still failed the same assertion because the wording used “selecting” rather
+than the exact documented instruction “select `main` as the workflow dispatch
+ref.” This update aligns the procedure with that assertion.
+In run 52142123010, the native ARM64 Resolute customizer job passed; the QEMU
+discovery/KFD and AMDGPU TTM jobs were still in progress at the latest
+inspection. The docs assertion is the only failing step reported in the
+`checks` job.
 
-The corresponding gfx906 compile workflow
-[run 52102569755](https://github.com/HelaFaye/mi50-arm/actions/runs/52102569755)
-passed both x86_64 and ARM64 libdrm builds, gfx906 HSACO generation, and the
-bitsandbytes HIP backend compile. The full self-hosted MI50 ROCm/PyTorch/
-bitsandbytes job was skipped. These checks do not prove physical GPU execution.
+The gfx906 workflow for commit `6414205`,
+[run 52142122985](https://github.com/HelaFaye/mi50-arm/actions/runs/52142122985),
+had both x86_64 and ARM64 libdrm builds pass; gfx906 HSACO and bitsandbytes
+HIP compilation was still in progress. The full self-hosted MI50
+ROCm/PyTorch/bitsandbytes job was skipped. These checks do not prove physical
+GPU execution.
 
 The earlier merge-commit standard CI attempt encountered repeated HTTP 503
 responses while retrieving the pinned Armbian `mountpoints.sh` for an
