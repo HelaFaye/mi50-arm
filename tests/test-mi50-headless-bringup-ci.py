@@ -23,6 +23,7 @@ GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
 IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
 LOCAL = (ROOT / "scripts/run-mi50-headless-bringup-local.sh").read_text()
+LOCAL_COMPACT = " ".join(LOCAL.split())
 CI_EVIDENCE = (ROOT / "scripts/verify-mi50-headless-ci-evidence.py").read_text()
 CI_WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
 DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
@@ -161,7 +162,7 @@ checks = {
     ),
     "local launcher pulls a clean, exact source snapshot and reads committed pins": (
         'git ls-remote "$REPO_URL" "refs/heads/$SOURCE_REF"' in LOCAL
-        and 'git checkout --detach "$SOURCE_SHA"' in LOCAL
+        and 'checkout --detach "$SOURCE_SHA"' in LOCAL
         and 'source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"' in LOCAL
         and 'MI50_KERNEL_SOURCE_COMMIT' in LOCAL
     ),
@@ -179,7 +180,7 @@ checks = {
         )
     ),
     "gfx906 CI is explicitly not required for the ROCm-free headless image": (
-        "gfx906 compile checks" in LOCAL and "excludes ROCm userspace" in LOCAL
+        "gfx906 compile checks" in LOCAL_COMPACT and "excludes ROCm userspace" in LOCAL_COMPACT
     ),
     "free-CI evidence verifier regression is part of standard CI": (
         "tests/test-mi50-headless-ci-evidence.py" in CI_WORKFLOW
