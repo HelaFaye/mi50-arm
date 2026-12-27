@@ -229,13 +229,34 @@ and the bitsandbytes HIP backend compile. The full self-hosted
 MI50 ROCm/PyTorch/bitsandbytes job was skipped; these CI results do not prove
 physical MI50 execution.
 
-The new workflow is not dispatch-ready yet: GitHub requires a
-`workflow_dispatch` file on the default branch, which is `main` here. The
-workflow currently exists only on `feat/headless-mi50-bringup`. No dispatch,
-component build or final image build has been started.
+PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to
+`main` on 2026-12-27 as
+[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
+The workflow file is now present on the default branch and GitHub reports
+**MI50 headless bring-up image** (workflow ID `470198282`) as active. It is
+manual-only; no dispatch, component build, or final image build has been
+started. When manually dispatching it, select `main` as the ref.
 
-tests/test-mi50-headless-bringup-ci.py checks the static pin, stage-gate,
-workflow, and non-publication contracts and is part of standard CI. The exact
-headless CI workflow has not yet been dispatched; its component builds,
-audits, final image, peak disk consumption, and timings remain unmeasured.
-No physical Orange Pi 5 Plus or MI50 hardware qualification is implied.
+Both push and pull-request CI on PR head
+`3e2f512106004e46c581cc0f551f930d25908df7` passed:
+- Standard CI: [52100062055](https://github.com/HelaFaye/mi50-arm/actions/runs/52100062055) and [52100095731](https://github.com/HelaFaye/mi50-arm/actions/runs/52100095731).
+- gfx906 compile checks: [52100061975](https://github.com/HelaFaye/mi50-arm/actions/runs/52100061975) and [52100095751](https://github.com/HelaFaye/mi50-arm/actions/runs/52100095751).
+
+Merge-commit push CI is still being verified. Standard CI run
+[52101175861](https://github.com/HelaFaye/mi50-arm/actions/runs/52101175861)
+had all checks through the Resolute SPDX SBOM pass, but the existing
+`tests/test-mi50-resolute-ci.py` policy check failed while fetching pinned
+Armbian source: GitHub returned HTTP 503 (`Backend.max_conn reached`).
+This is an external fetch failure, not a failed policy assertion. The ARM64
+QEMU job in that run was still in progress at this update. gfx906 run
+[52101175803](https://github.com/HelaFaye/mi50-arm/actions/runs/52101175803)
+had both libdrm builds pass; the gfx906 HSACO/bitsandbytes compile remained
+in progress and the self-hosted MI50 job was skipped. The failed policy job
+cannot be retried until its parent workflow run finishes.
+
+`tests/test-mi50-headless-bringup-ci.py` checks the static source pins,
+stage gates, workflow, and non-publication contracts and is part of standard
+CI. The headless workflow itself has not yet been dispatched; component
+builds, audits, final image, peak disk consumption, and timings remain
+unmeasured. No physical Orange Pi 5 Plus or MI50 hardware qualification is
+implied.

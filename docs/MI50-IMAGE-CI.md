@@ -77,13 +77,13 @@ on the persistent builder; compact stage reports and logs are also uploaded
 as workflow artifacts. No physical Orange Pi/MI50 test is performed by
 these CI jobs.
 
-**Dispatch prerequisite:** GitHub only enables `workflow_dispatch` when the
-workflow file is present on the repository's default branch. The default
-branch is `main`, and this new workflow currently exists only on
-`feat/headless-mi50-bringup`; it cannot yet be manually dispatched. After
-the workflow file is present on `main`, select
-`feat/headless-mi50-bringup` as the dispatch ref to run this implementation.
-This does not require building or publishing the desktop KDE image.
+**Dispatch status (2026-12-27):** PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30)
+merged the workflow to the default branch `main` at commit
+[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
+GitHub now reports the **MI50 headless bring-up image** workflow as active.
+It remains manual-only and has not yet been dispatched. To run this
+implementation, select `main` as the workflow dispatch ref. This does not
+require building or publishing the desktop KDE image.
 
 The first component stage requires at least 50 GiB free in the builder root;
 subsequent component stages require 20 GiB. The final image builder still
