@@ -57,7 +57,7 @@ API_BASE=https://api.github.com/repos/HelaFaye/mi50-arm
 BUILDER_ROOT=$(printenv MI50_BUILDER_ROOT 2>/dev/null || true)
 [ -n "$BUILDER_ROOT" ] || BUILDER_ROOT="$HOME/mi50-builder"
 
-for cmd in git curl python3 dpkg-deb sha256sum awk df docker sudo losetup mount umount \
+for cmd in git curl python3 sha256sum awk df docker sudo losetup mount umount \
   mountpoint mkfs.ext4 truncate findmnt find sed sort cut tee fdisk blkid \
   zstd stat realpath hostname date; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Missing host prerequisite: $cmd"
