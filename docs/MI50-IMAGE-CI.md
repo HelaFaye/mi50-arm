@@ -33,6 +33,30 @@ and [Docker build instructions](https://docs.armbian.com/build-framework/buildin
 
 ## Headless MI50 bring-up: staged CI pipeline
 
+### Local build (no runner)
+
+The four stages also run on a local machine with
+`scripts/run-mi50-bringup-image-local.sh`. It runs `kernel`, `bootchain`,
+`firmware` and `image` in order. Each stage keeps its own audit, and each
+stage gate binds to this machine's `/etc/machine-id`. The launcher needs:
+
+- a clean, committed checkout;
+- Docker usable by the current user;
+- sudo authorization refreshed with `sudo -v` (a keepalive renews it without
+  prompting);
+- 50 GiB free under `MI50_BUILDER_ROOT` (default `~/mi50-builder`).
+
+```bash
+sudo -v
+MI50_BUILDER_ROOT=/path/to/builder ./scripts/run-mi50-bringup-image-local.sh --check-only
+MI50_BUILDER_ROOT=/path/to/builder ./scripts/run-mi50-bringup-image-local.sh
+```
+
+Results land under
+`$MI50_BUILDER_ROOT/mi50-bringup-runs/local-<UTC time>-<pid>-1-<commit>/`, one
+directory per stage, with the image manifest and audits in `image/`. Nothing
+is flashed.
+
 The headless diagnostic image has a separate manual-only workflow named
 **MI50 headless bring-up image**. It is independent of the KDE desktop image
 and does not build or install the ROCm userspace payload. It uses the
