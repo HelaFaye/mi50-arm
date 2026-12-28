@@ -544,9 +544,9 @@ def bootchain_attestation_accepts_command_log_sha256() -> bool:
         stage_dir = Path(temp) / "bootchain"
         stage_dir.mkdir()
         build_log = stage_dir / "armbian-build.log"
-        build_log.write_text("retained bootchain build log\\n", encoding="utf-8")
+        build_log.write_text("retained bootchain build log\n", encoding="utf-8")
         command_log = stage_dir / "command.log"
-        command_log.write_bytes(b"pinned bootchain command evidence\\n")
+        command_log.write_bytes(b"pinned bootchain command evidence\n")
         artifact = stage_dir / "u-boot-package.deb"
         artifact.write_bytes(b"synthetic U-Boot package")
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -576,7 +576,7 @@ def bootchain_attestation_accepts_command_log_sha256() -> bool:
             }],
         }
         report_path = stage_dir / "audit-bootchain.json"
-        report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         command = [
             sys.executable, str(ROOT / "scripts/attest-mi50-bringup-component.py"),
             "--stage-dir", str(stage_dir), "--audit-report", report_path.name,
