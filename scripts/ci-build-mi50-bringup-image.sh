@@ -18,7 +18,14 @@ ARMBIAN_REF=$(printenv MI50_ARMBIAN_REF 2>/dev/null || true)
 BUILDER_ROOT=$(printenv MI50_BUILDER_ROOT 2>/dev/null || true)
 [ -n "$BUILDER_ROOT" ] || BUILDER_ROOT=/mnt/mi50-builder
 AREA="$BUILDER_ROOT/ArmbianOPi5P"
-CLEAN="$AREA/build-mi50-bringup-$REPO_SHA-$ARMBIAN_REF"
+CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT 2>/dev/null || true)
+CLEAN=${CLEAN_OVERRIDE:-"$AREA/build-mi50-bringup-$REPO_SHA-$ARMBIAN_REF"}
+if [ -n "$CLEAN_OVERRIDE" ]; then
+  [ ! -L "$CLEAN" ] || fail "Refusing symlink Armbian build root: $CLEAN"
+  [ -d "$CLEAN" ] || fail "Requested existing Armbian build root does not exist: $CLEAN"
+  CLEAN=$(cd "$CLEAN" && pwd -P)
+  case "$CLEAN" in "$AREA"/build-mi50-bringup-*) ;; *) fail "Armbian build root override must be a build-mi50-bringup-* directory inside $AREA" ;; esac
+fi
 TMP_PATH="$CLEAN/.tmp"
 TMP_DISK="$AREA/mi50-bringup-tmp-$REPO_SHA.ext4"
 KERNEL_SOURCE_REF=commit:$MI50_KERNEL_SOURCE_COMMIT
@@ -39,9 +46,16 @@ MIN_FREE_KB=$((50 * 1024 * 1024))
 MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 [[ "$MEM_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine available RAM'
 [ "$MEM_KB" -ge $((8 * 1024 * 1024)) ] || fail 'Armbian image build requires at least 8 GiB RAM (more is recommended for kernel builds)'
+BUILD_THREADS=$(printenv MI50_BUILD_THREADS 2>/dev/null || true)
+[ -n "$BUILD_THREADS" ] || BUILD_THREADS=6
+[[ "$BUILD_THREADS" =~ ^[0-9]+$ ]] || fail "MI50_BUILD_THREADS must be an integer of at least 6; found $BUILD_THREADS"
+[ "$BUILD_THREADS" -ge 6 ] || fail "MI50_BUILD_THREADS must be at least 6; found $BUILD_THREADS"
+AVAILABLE_THREADS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+[[ "$AVAILABLE_THREADS" =~ ^[0-9]+$ ]] || fail 'Could not determine the available logical CPU count'
+[ "$AVAILABLE_THREADS" -ge "$BUILD_THREADS" ] || fail "Requested $BUILD_THREADS build threads but only $AVAILABLE_THREADS logical CPUs are online"
 [ "$(uname -m)" = x86_64 ] || fail "This image-builder job expects x86_64; found $(uname -m)"
 
-for cmd in git python3 sha256sum fdisk blkid losetup mount umount mountpoint mkfs.ext4 truncate zstd docker sudo find awk sed sort cut stat realpath; do
+for cmd in git python3 sha256sum fdisk blkid losetup mount umount mountpoint mkfs.ext4 truncate zstd docker sudo find awk getconf sed sort cut stat realpath; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Missing image-builder prerequisite: $cmd"
 done
 docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
@@ -50,7 +64,7 @@ sudo -n mount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required f
 sudo -n umount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for .tmp cleanup'
 sudo -n losetup -f >/dev/null 2>&1 || fail 'Could not reserve/create a loop-device node for Armbian'
 
-log "Preflight passed: mode=$MODE RAM=$((MEM_KB / 1024 / 1024))GiB free=$((FREE_KB / 1024 / 1024))GiB"
+log "Preflight passed: mode=$MODE RAM=$((MEM_KB / 1024 / 1024))GiB free=$((FREE_KB / 1024 / 1024))GiB threads=$BUILD_THREADS/$AVAILABLE_THREADS"
 log "MI50 source=$REPO_SHA Armbian=$ARMBIAN_REF kernel=$KERNEL_SOURCE_REF"
 if [ "$MODE" = check ]; then
   exit 0
@@ -171,7 +185,7 @@ log "Mounted Armbian .tmp with dev+exec on sparse $TMP_SIZE scratch storage."
 log 'Building the Orange Pi 5 Plus headless Resolute image through Armbian Docker.'
 (
   cd "$CLEAN"
-  CPUTHREADS=4 ./compile.sh mi50-bringup \
+  CPUTHREADS="$BUILD_THREADS" ./compile.sh mi50-bringup \
     ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" PREFER_DOCKER=yes
 )
 
@@ -287,7 +301,7 @@ else
   mkdir -p "$REPORT_DIR"
 fi
 
-export IMAGE IMAGE_SHA COMPRESSED COMPRESSED_SHA BOOT_REGION_SHA REPO_SHA ARMBIAN_REF KERNEL_SOURCE_REF KERNEL_PKG_VERSION CLEAN
+export IMAGE IMAGE_SHA COMPRESSED COMPRESSED_SHA BOOT_REGION_SHA REPO_SHA ARMBIAN_REF KERNEL_SOURCE_REF KERNEL_PKG_VERSION CLEAN BUILD_THREADS
 python3 - "$REPORT_DIR/manifest.json" <<'PY'
 import hashlib
 import json
@@ -308,6 +322,7 @@ manifest = {
     "armbian_commit": os.environ["ARMBIAN_REF"],
     "kernel_source_ref": os.environ["KERNEL_SOURCE_REF"],
     "kernel_package_version": os.environ["KERNEL_PKG_VERSION"],
+    "build_threads": int(os.environ["BUILD_THREADS"]),
     "armbian_worktree_commit": git(os.environ["CLEAN"]),
     "image_file": Path(os.environ["IMAGE"]).name,
     "image_sha256": os.environ["IMAGE_SHA"],
