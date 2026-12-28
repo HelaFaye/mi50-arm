@@ -395,10 +395,10 @@ The preserved raw `kernel/command.log` must record both application of the
 GTT patch and compilation of `amdgpu_ttm.o`. The final image gate reads these
 results from the stage-gated, hash-bound kernel audit report.
 
-The auditor inspects the ARM64 Debian package using `dpkg-deb`; it does not
-install that package on the host. The local launcher and component helper now
-check for `dpkg-deb` before a build begins. On Arch Linux install the utility
-with `sudo pacman -S dpkg`.
+The auditor inspects ARM64 Debian packages by invoking `dpkg-deb` inside
+a Debian Trixie Docker container. It mounts the package input read-only and
+the temporary extraction directory read-write, running as the host UID/GID.
+The Arch host does not need `dpkg` or `dpkg-deb` installed.
 
 Recovery must use the preserved kernel artifacts and logs, write a new audit
 report, and leave the original failed reports untouched. Only create a kernel
