@@ -76,6 +76,9 @@ PCI_DETAIL=$(lspci -D -s "$GPU" -vvv 2>/dev/null || true)
 CONTROL_LINE=$(printf '%s\n' "$PCI_DETAIL" | awk '/^[[:space:]]*Control:/ { print; exit }')
 if [ -n "$CONTROL_LINE" ]; then
   echo "  PCI command: $CONTROL_LINE"
+  case "$CONTROL_LINE" in
+    *"Mem-"*) fail "PCI memory decoding is disabled; BAR MMIO reads cannot be trusted";;
+  esac
 else
   warn "PCI Command register could not be read through lspci"
 fi
@@ -87,6 +90,18 @@ for BAR_INDEX in 0 2 5; do
     echo "  BAR$BAR_INDEX Resizable BAR size mask: $(cat "$RESIZE_FILE")"
   fi
 done
+
+BAR5_RESOURCE=$(awk 'NR == 6 { print; exit }' "$DEV/resource" 2>/dev/null)
+read -r BAR5_START BAR5_END BAR5_FLAGS <<<"$BAR5_RESOURCE"
+if [ -n "$BAR5_START" ] && [ -n "$BAR5_END" ] && [ -n "$BAR5_FLAGS" ]; then
+  if [ "$((BAR5_START))" -eq 0 ] || [ "$((BAR5_END))" -eq 0 ] || [ "$((BAR5_FLAGS))" -eq 0 ]; then
+    fail "BAR5 AMDGPU register-MMIO window is not assigned (start=$BAR5_START end=$BAR5_END flags=$BAR5_FLAGS)"
+  else
+    pass "BAR5 AMDGPU register-MMIO window is assigned ($BAR5_START-$BAR5_END flags=$BAR5_FLAGS)"
+  fi
+else
+  warn "BAR5 resource details are unreadable; cannot verify the AMDGPU register-MMIO window"
+fi
 
 ENDPOINT_CAP=$(printf '%s\n' "$PCI_DETAIL" | awk '/LnkCap:/ { sub(/^[[:space:]]*/, ""); print; exit }')
 [ -n "$ENDPOINT_CAP" ] && echo "  Endpoint capability: $ENDPOINT_CAP"
@@ -286,7 +301,9 @@ if [ -n "$DMESG_OUTPUT" ]; then
   if printf '%s\n' "$DMESG_OUTPUT" | grep -Fq 'ACK should not assert'; then
     fail "AMDGPU SR-IOV mailbox acknowledgement remains asserted (xgpu_ai mailbox loop)"
   fi
-  if printf '%s\n' "$DMESG_OUTPUT" | grep -Eq 'SR-IOV diagnostic: .*VF=1'; then
+  if printf '%s\n' "$DMESG_OUTPUT" | grep -Eq 'SR-IOV diagnostic: .*all_ones=1'; then
+    fail "Vega20 mmRCC_IOV_FUNC_IDENTIFIER returned 0xffffffff; BAR5 MMIO may be nonresponsive and the VF bit may be a false positive"
+  elif printf '%s\n' "$DMESG_OUTPUT" | grep -Eq 'SR-IOV diagnostic: .*VF=1'; then
     fail "Vega20 reports VF=1 in mmRCC_IOV_FUNC_IDENTIFIER; physical MI50 is entering the SR-IOV VF path"
   elif printf '%s\n' "$DMESG_OUTPUT" | grep -Eq 'SR-IOV diagnostic: .*VF=0'; then
     pass "Vega20 SR-IOV diagnostic reports VF=0"
