@@ -59,8 +59,12 @@ mkroot() {
   echo 0x038000 > "$dev/class"
   echo 0x1002 > "$dev/vendor"
   echo 0x66a1 > "$dev/device"
-  if [[ $opts == *" bigbar "* ]]; then
-    printf '0x0000000000000000 0x00000007ffffffff 0x000000000014220c\n' > "$dev/resource"
+  if [[ $opts == *" bigbar "* || $opts == *" bigbar-noflags "* ]]; then
+    if [[ $opts == *" bigbar-noflags "* ]]; then
+      printf '0x0000000000000000 0x00000007ffffffff 0x0000000000000000\n' > "$dev/resource"
+    else
+      printf '0x0000000000000000 0x00000007ffffffff 0x000000000014220c\n' > "$dev/resource"
+    fi
     echo 0000000000003f00 > "$dev/resource0_resize"
   else
     printf '0x0000000900000000 0x000000090fffffff 0x000000000014220c\n' > "$dev/resource"
