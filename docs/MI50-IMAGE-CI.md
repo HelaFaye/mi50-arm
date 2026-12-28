@@ -859,3 +859,57 @@ revision and the original raw `command.log`. Do not repeat the 72-minute
 kernel build unless a source, patch, package, configuration, or compile check
 fails on its merits. No boot-chain, firmware, final image, or physical
 RK3588/MI50 validation is implied until those later gates pass.
+
+
+## 2026-12-27 — RK3588 U-Boot source-selection audit failure and correction
+
+The first local boot-chain command completed its Armbian/Docker U-Boot build
+and package step, but the component audit correctly rejected the result
+(8/14 checks passed). The package metadata identified upstream
+`https://github.com/u-boot/u-boot.git`, revision
+`127a42c7257a6ffbbd1575ed1cbaa8f5408a44b3`, tag `v2026.01`, while the
+immutable MI50 pin requires Radxa U-Boot
+`https://github.com/radxa/u-boot.git` at
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`. The package also lacked the
+`idbloader.img` and `u-boot.itb` artifacts required by the RK3588
+`spl-blobs` profile. The optional missing `tee-os` Binman blob was not the
+cause: U-Boot explicitly reported that those images remained functional.
+
+The pinned Armbian framework explains the mismatch. Its
+`orangepi5-plus_use_mainline_uboot` board hook runs after family
+configuration and changes current-branch builds to upstream U-Boot
+`v2026.01`, switches away from the `spl-blobs` scenario, and removes the
+core Rockchip SPL image-writer functions. The earlier MI50 family-file
+assignment therefore did not control the effective build.
+
+The correction adds a numerically late
+`post_family_config__900_mi50_restore_pinned_radxa_uboot()` hook. After the
+Orange Pi board hook, it re-sources the pinned Armbian core RK3588 family file
+to restore the Rockchip SPL post-processing functions, selects the exact
+Radxa repository/commit and the `spl-blobs` scenario, and regenerates the
+target map. The preparation script and component auditor now require the
+late hook, source URL, and restored scenario markers. The headless pipeline
+regression models the Orange Pi board hook first, then verifies that the MI50
+hook restores the Radxa source/ref, SPL packaging target pair, and core
+post-processing functions.
+
+Source corrections on `feat/local-headless-bringup`:
+- `90f97da6b5f27c4c011e47da635286b801aecc21` — restore pinned Radxa U-Boot
+  after the Orange Pi board hook;
+- `1341345d2f372c8418c2d281257a6b29e3c097f4` — audit the effective late
+  source-selection contract;
+- `8db75a3997bb977de99a603a40be086bf4da0509` — fail preparation when the
+  late override contract is missing;
+- `79a36fe389699a1797cbf1cd28bbaf3ab89f4971` — add a regression for hook
+  ordering and restoration.
+
+The failed boot-chain evidence remains preserved under
+`mi50-bringup-runs/local-20261227T195950Z-1619137-1-cc82aff216c9cce86785b89d571647857ef26104/bootchain`.
+Do not overwrite or delete it. The corrected source has not yet been run
+through local shell/test validation or another Armbian U-Boot build. The next
+attempt must use a fresh immutable MI50 source snapshot and a new run ID/run
+directory; re-audit and re-attest the retained kernel output under the new
+builder commit before starting bootchain. Do not start firmware or image
+assembly until the new boot-chain audit and attestation pass. No firmware
+package, final image, physical board boot, MI50 PCIe/KFD, or GPU runtime
+validation has been completed by this attempt.
