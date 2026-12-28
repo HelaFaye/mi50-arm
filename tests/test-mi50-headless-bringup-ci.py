@@ -835,6 +835,7 @@ checks = {
         and "CI evidence" in DOCS
         and "no reusable" in DOCS.lower()
         and "no release" in DOCS.lower()
+        and "rkbin-tools" in DOCS
     ),
 }
 failed = []
