@@ -907,8 +907,14 @@ Source corrections on `feat/local-headless-bringup`:
   `87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92`;
 - `d28f991c67c49c91e93ce61fa2514d74466da785` — preserve that prior file as
   a byte-exact migration fixture;
-- `93754c3642417d25543f86e611bd6ab9dfe51fce` — test the hash-pinned
-  migration contract as well as hook ordering.
+- `93754c3642417d25543f86e611bd6ab9dfe51fce` — add the migration
+  contract to the regression suite;
+- `63aed414de3f793df0a3e7cebdb6b6c38b870ecb` — execute the actual extracted
+  staging function in a fixture, proving the known prior file migrates and
+  unrecognized content remains unchanged and rejected;
+- `5cf52a01665c4fc8510e450ae80dccf189fcdb50` and
+  `c367179044593994afe697dd88be76e6c8d1f2ae` — correct and refine the
+  regression's shell-string handling.
 
 The staged-profile helper previously rejected every mismatch, which would
 have blocked recovery because the existing Armbian checkout still contains
