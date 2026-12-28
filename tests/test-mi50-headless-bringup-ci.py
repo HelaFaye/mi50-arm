@@ -770,6 +770,9 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
             (LEGACY_FAMILY_KERNEL_BUILDER_FIXTURE, LEGACY_FAMILY_KERNEL_BUILDER_SHA256),
         )
         for fixture, expected_sha256 in fixtures:
+            fixture_sha256 = hashlib.sha256(fixture.read_bytes()).hexdigest()
+            if fixture_sha256 != expected_sha256:
+                return False
             destination = root / (fixture.name + ".staged")
             destination.write_bytes(fixture.read_bytes())
             migrated = subprocess.run(
