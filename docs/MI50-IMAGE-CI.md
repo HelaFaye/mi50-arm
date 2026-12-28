@@ -110,7 +110,11 @@ that count but cannot lower it or exceed the host's online logical CPUs.
 `MI50_ARMBIAN_BUILD_ROOT` can point to an existing
 `ArmbianOPi5P/build-mi50-bringup-*` checkout inside the builder's
 `ArmbianOPi5P` directory to resume component work without duplicating the
-pinned Armbian checkout. Set `GH_TOKEN` or `GITHUB_TOKEN` only if the public
+pinned Armbian checkout. When resuming a run created by an older MI50 source
+revision, set `MI50_BUILD_SOURCE_COMMIT` to that run's original 40-character
+MI50 source SHA; the newer runner and auditor revisions are recorded separately
+as `builder_commit`. For a new run, leave this unset so it defaults to the
+current source snapshot. Set `GH_TOKEN` or `GITHUB_TOKEN` only if the public
 GitHub API rate limit requires authentication. No GitHub CLI is used and no
 token is written to the repository.
 
