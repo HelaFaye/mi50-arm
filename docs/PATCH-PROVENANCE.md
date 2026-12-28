@@ -89,8 +89,10 @@ debugfs ROM. If debugfs is unmounted it attempts a read-only mount and does
 not fall back to a writable mount; an existing mount is left untouched and
 its read-only state is recorded. It stats but never enables/reads the PCI ROM
 sysfs attribute, and its optional BAR5 probe is read-only and restricted to
-the single derived VF-detection dword. The collector syncs its baseline report
-before running this probe.
+the single derived VF-detection dword. The cached VBIOS reader uses a bounded
+content read (2 MiB + 1 byte) rather than trusting inode `st_size`, which may
+remain zero for the debugfs blob interface. The collector syncs its baseline
+report before running the BAR5 probe.
 
 ## ARM PCIe / external-GPU prior art and reuse assessment
 

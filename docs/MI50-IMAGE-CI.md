@@ -138,7 +138,10 @@ A timeout or child signal is recorded; it is not retried.
 The collection path is read-only: it does not enable/read the PCI ROM sysfs
 attribute, resize BARs, write PCI config, or flash a VBIOS. Debugfs ROM
 collection is limited to the driver's already-cached read-only
-`amdgpu_vbios` blob and a 2 MiB safety limit. A physical board boot is still
+`amdgpu_vbios` blob and a 2 MiB safety limit. Linux's `debugfs_create_blob()`
+path may leave the inode size at zero even though the blob can be read, so the
+helper determines its size from a bounded content read of at most 2 MiB + 1
+byte rather than trusting `stat().st_size`. A physical board boot is still
 required to establish whether this path completes safely and whether the
 kernel register read and userspace BAR5 read agree.
 

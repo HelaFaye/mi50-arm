@@ -95,8 +95,9 @@ now:
 
 The collection path does not enable or read the PCI ROM sysfs attribute,
 write PCI config, resize a BAR, or flash a VBIOS. Cached debugfs BIOS reads
-are read-only and limited to 2 MiB. No interactive command is required on
-the board to trigger the collection.
+are read-only and limited to 2 MiB + 1 byte for size detection; the helper
+does not trust inode `st_size`, which can be zero for `debugfs_create_blob()`.
+No interactive command is required on the board to trigger the collection.
 
 Validation history:
 - Earlier exact-head run `52258418224` completed successfully for standard
@@ -106,15 +107,20 @@ Validation history:
 - Standalone pinned-source ARM64 patch-application/object compile run
   `52258014477` passed for `amdgpu_ttm.o`, `amdgpu_virt.o` and
   `amdgpu_device.o`.
-- New synthetic tests in `tests/test-mi50-bringup-pci.py` cover ReBAR bit
-  decoding, PCI_COMMAND bits, BAR inventory, cached VBIOS parsing, read-only
-  ROM policy, and isolated BAR5 live/all-ones reads. They are wired into x86
-  checks and ARM64 QEMU. The first integrated run's PCI helper fixture passed;
-  one static string assertion failed and was corrected in a later commit.
-- Latest branch head at this update is `01c1ea7e5a4c3395bcfcbf5659f7d2e2d039075a`;
-  exact-head standard CI run [52265488341](https://github.com/HelaFaye/mi50-arm/actions/runs/52265488341)
-  and gfx906 compile run [52265488505](https://github.com/HelaFaye/mi50-arm/actions/runs/52265488505)
-  have been created and are queued. Earlier in-progress runs are left untouched.
+- Synthetic PCI fixtures now cover ReBAR bit decoding, PCI_COMMAND bits, BAR
+  inventory, cached VBIOS/PCIR parsing, debugfs zero-inode-size behavior and
+  the 2 MiB + 1 byte read cap, PCI ROM metadata-only policy, and isolated BAR5
+  live/all-ones reads. They run in x86 checks and ARM64 QEMU.
+- Exact-head run [52265721063](https://github.com/HelaFaye/mi50-arm/actions/runs/52265721063)
+  on code head `a5881701c8e06f8015512a181b29f8906ce86b43`: standard checks
+  passed, the Resolute ARM64 customizer passed, and the pinned Linux 6.18.70
+  ARM64 AMDGPU object compile passed. The ARM64 QEMU discovery/service-path
+  job was still in progress at the last status check.
+- The later cached-ROM content-length fix and its tests are in code head
+  `01808bf21c5a9c37b65160983064e8de9c762edc`. Exact-head CI run
+  [52266801412](https://github.com/HelaFaye/mi50-arm/actions/runs/52266801412)
+  and gfx906 compile workflow [52266801546](https://github.com/HelaFaye/mi50-arm/actions/runs/52266801546)
+  were queued at the last status check. Earlier runs are left untouched.
 
 Current state: no new Armbian kernel/image build has been started, no BAR
 resize or VBIOS operation has been performed, and no post-change image has
