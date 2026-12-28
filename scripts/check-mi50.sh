@@ -72,7 +72,23 @@ case "$SYS_DEVICE" in
 esac
 pass "found $(lspci -s "$GPU" -nn | cut -d' ' -f2-)"
 
-ENDPOINT_CAP=$(lspci -D -s "$GPU" -vv 2>/dev/null | grep -E 'LnkCap:' | head -n1 | sed 's/^[[:space:]]*//')
+PCI_DETAIL=$(lspci -D -s "$GPU" -vvv 2>/dev/null || true)
+CONTROL_LINE=$(printf '%s\\n' "$PCI_DETAIL" | awk '/^[[:space:]]*Control:/ { print; exit }')
+if [ -n "$CONTROL_LINE" ]; then
+  echo "  PCI command: $CONTROL_LINE"
+else
+  warn "PCI Command register could not be read through lspci"
+fi
+for BAR_INDEX in 0 2 5; do
+  RESOURCE_LINE=$(awk -v n=$((BAR_INDEX + 1)) 'NR == n { print; exit }' "$DEV/resource" 2>/dev/null)
+  echo "  BAR$BAR_INDEX raw resource: ${RESOURCE_LINE:-unavailable}"
+  RESIZE_FILE="$DEV/resource${BAR_INDEX}_resize"
+  if [ -r "$RESIZE_FILE" ]; then
+    echo "  BAR$BAR_INDEX Resizable BAR size mask: $(cat "$RESIZE_FILE")"
+  fi
+done
+
+ENDPOINT_CAP=$(printf '%s\\n' "$PCI_DETAIL" | awk '/LnkCap:/ { sub(/^[[:space:]]*/, ""); print; exit }')
 [ -n "$ENDPOINT_CAP" ] && echo "  Endpoint capability: $ENDPOINT_CAP"
 
 # An endpoint behind a PCIe switch reports its downstream link. The RK3588
@@ -139,7 +155,7 @@ lspci -D -s "$GPU" -vv 2>/dev/null | grep -iE 'Region [0-9]|Resizable BAR|BAR [0
 BAR_FAILURES=$(printf '%s\n' "$DMESG_OUTPUT" | grep -iE "pci[[:space:]]+$GPU: BAR [0-5].*(can't assign|failed to assign)" || true)
 if [ -n "$BAR_FAILURES" ]; then
   while IFS= read -r BAR_LINE; do
-    BAR_INDEX=$(sed -n 's/.*BAR \([0-5]\) .*/\1/p' <<<"$BAR_LINE")
+    BAR_INDEX=$(sed -n 's/.*BAR \\([0-5]\\)\\(:\\|[[:space:]]\\).*/\\1/p' <<<"$BAR_LINE")
     if [ -n "$BAR_INDEX" ] && [[ " $BAR_UNASSIGNED_LIST " != *" $BAR_INDEX "* ]]; then
       fail "BAR$BAR_INDEX allocation failure reported by the kernel: $BAR_LINE"
       BAR_UNASSIGNED_LIST="$BAR_UNASSIGNED_LIST $BAR_INDEX"
@@ -151,8 +167,10 @@ fi
 if [ "$BAD" -eq 1 ]; then
   cat <<MSG
 
-  The RK3588 PCIe 3.0 x4 controller has a 1 GiB 64-bit window; a 16/32 GiB VRAM
-  BAR cannot fit. amdgpu does not shrink a BAR the VBIOS made large. Fixes:
+  The pinned RK3588 PCIe 3.0 x4 device-tree entry reserves a 1 GiB 64-bit
+  prefetchable outbound window. A fixed 16/32 GiB VRAM BAR cannot fit that
+  window. Check raw BAR sizes, ReBAR masks and VBIOS before choosing a remedy;
+  BAR5 register MMIO is a separate resource from the VRAM BAR0.
    1. Resizable BAR (needs kernel >= 6.1, no driver bound):
         cat $DEV/resource0_resize           # bitmask; bit N = 2^N MiB supported
         echo $GPU > /sys/bus/pci/drivers/amdgpu/unbind   # only if bound
