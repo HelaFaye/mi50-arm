@@ -39,6 +39,10 @@ ATTEST = (ROOT / "scripts/attest-mi50-bringup-component.py").read_text()
 CI_EVIDENCE = (ROOT / "scripts/verify-mi50-headless-ci-evidence.py").read_text()
 CI_WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
 DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
+PCI_HELPER = (ROOT / "scripts/mi50-bringup-pci.py").read_text()
+COLLECTOR = (ROOT / "scripts/mi50-bringup-collect.py").read_text()
+CUSTOMIZER = (ROOT / "armbian/image/overlay/mi50-bringup-customize-image-resolute.sh").read_text()
+HARDWARE_DOCS = (ROOT / "docs/HARDWARE.md").read_text()
 
 def nested_worktree_is_found() -> bool:
     spec = importlib.util.spec_from_file_location(
@@ -1001,6 +1005,43 @@ checks = {
         and "gtt-patch-in-log" in AUDIT
         and "amdgpu-ttm-compile-in-log" in AUDIT
         and '--command-log "$STAGE_DIR/command.log"' in COMPONENT
+    ),
+    "kernel audit verifies the diagnostic-only Vega20 patch in the staged Armbian source and compile log": (
+        "vega20-sriov-diagnostic-patch-applied-to-kernel-source" in AUDIT
+        and "vega20-sriov-diagnostic-patch-in-log" in AUDIT
+        and "vega20-sriov-diagnostic-objects-in-log" in AUDIT
+        and "amdgpu_virt.o" in AUDIT
+        and "amdgpu_device.o" in AUDIT
+    ),
+    "headless preparation stages and hashes the diagnostic kernel patch and PCI helper": (
+        "patches/0002-amdgpu-log-vega20-sriov-detection.patch" in PREPARE
+        and "scripts/mi50-bringup-pci.py" in PREPARE
+        and "staged_kernel_patches_sha256" in PREPARE
+        and "mi50-bringup-pci.py" in PREPARE
+    ),
+    "target customizer installs the PCI/VBIOS diagnostic helper": (
+        '"$OVERLAY/mi50-bringup-pci.py"' in CUSTOMIZER
+        and "/usr/local/lib/mi50-bringup/mi50-bringup-pci.py" in CUSTOMIZER
+    ),
+    "PCI helper decodes the Linux ReBAR mask with bit 8 for 256MiB": (
+        'int(raw.removeprefix("0x").removeprefix("0X"), 16)' in PCI_HELPER
+        and "mask & (1 << 8)" in PCI_HELPER
+        and '"size_selector_for_256mib": 8' in PCI_HELPER
+    ),
+    "PCI helper reads only the cached AMDGPU VBIOS and never enables PCI ROM or resizes BARs": (
+        '"amdgpu_vbios"' in PCI_HELPER
+        and '"no_pci_rom_enable_write": True' in PCI_HELPER
+        and '"no_bar_resize_write": True' in PCI_HELPER
+        and 'os.open(resource_path, os.O_RDONLY' in PCI_HELPER
+    ),
+    "collector syncs the PCI/kernel baseline before check/runtime and BAR5 probes": (
+        "This is the critical baseline checkpoint" in COLLECTOR
+        and COLLECTOR.index("persist()", COLLECTOR.index("This is the critical baseline checkpoint")) < COLLECTOR.index('[str(check_script)]', COLLECTOR.index("This is the critical baseline checkpoint"))
+        and COLLECTOR.index('["probe-bar5"', COLLECTOR.index("This is the critical baseline checkpoint")) > COLLECTOR.index('["rocminfo"]', COLLECTOR.index("This is the critical baseline checkpoint"))
+        and "sync_report(run_dir, output_root)" in COLLECTOR
+    ),
+    "hardware documentation records correct ReBAR mask and selector semantics": (
+        "bit 8" in HARDWARE_DOCS and "selector" in HARDWARE_DOCS and "bit 3" not in HARDWARE_DOCS
     ),
     "kernel artifact discovery follows current Armbian output paths": (
         "output/packages-hashed" in AUDIT
