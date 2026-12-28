@@ -404,19 +404,59 @@ class Audit:
         )
 
         patch_name = "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts"
-        patch_path = self.repo_root / "armbian/patches" / f"{patch_name}.patch"
+        patch_filename = f"{patch_name}.patch"
+        # The canonical patch is tracked at the repository root. Armbian
+        # stages a byte-identical copy into its kernel archive before building.
+        source_patch_path = self.repo_root / "patches" / patch_filename
+        staged_patch_root = self.build_root / "userpatches/kernel/archive"
+        staged_patch_paths = sorted(
+            path for path in staged_patch_root.rglob(patch_filename) if path.is_file()
+        ) if staged_patch_root.is_dir() else []
+        staged_patch_path = staged_patch_paths[0] if len(staged_patch_paths) == 1 else None
+        source_patch_sha256 = (
+            self.sha256(source_patch_path) if source_patch_path.is_file() else None
+        )
+        staged_patch_sha256 = (
+            self.sha256(staged_patch_path) if staged_patch_path is not None else None
+        )
+        source_matches_staged = (
+            source_patch_sha256 is not None
+            and staged_patch_sha256 is not None
+            and source_patch_sha256 == staged_patch_sha256
+        )
         try:
-            self.git_at(kernel_source, ["apply", "--reverse", "--check", str(patch_path)])
-            patch_is_applied = patch_path.is_file()
+            if not source_patch_path.is_file():
+                raise FileNotFoundError(f"Canonical repository patch is missing: {source_patch_path}")
+            if len(staged_patch_paths) != 1:
+                raise FileNotFoundError(
+                    "Expected exactly one staged Armbian patch; found: "
+                    + ", ".join(str(path) for path in staged_patch_paths)
+                )
+            if not source_matches_staged:
+                raise ValueError(
+                    "Staged Armbian GTT patch does not match the committed repository patch"
+                )
+            self.git_at(
+                kernel_source,
+                ["apply", "--reverse", "--check", str(staged_patch_path)],
+            )
+            reverse_check_ok = True
             patch_error = None
-        except (OSError, subprocess.CalledProcessError) as exc:
-            patch_is_applied = False
+        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+            reverse_check_ok = False
             patch_error = str(exc)
+        patch_is_applied = source_matches_staged and reverse_check_ok
         self.check(
             "gtt-patch-applied-to-kernel-source",
             patch_is_applied,
-            "The exact MI50 non-coherent GTT patch reverses cleanly against the built kernel source",
-            patch=str(patch_path),
+            "The committed MI50 GTT patch matches Armbian's staged copy and reverses cleanly against the built kernel source",
+            source_patch=str(source_patch_path),
+            staged_patch=str(staged_patch_path) if staged_patch_path is not None else None,
+            staged_patch_candidates=[str(path) for path in staged_patch_paths],
+            source_patch_sha256=source_patch_sha256,
+            staged_patch_sha256=staged_patch_sha256,
+            source_matches_staged=source_matches_staged,
+            reverse_check_ok=reverse_check_ok,
             reverse_check_error=patch_error,
         )
         self.check(
