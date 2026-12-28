@@ -1085,3 +1085,26 @@ that offset in the packaged `idbloader.img`. This is artifact-level evidence
 of the selected DDR input, not an inference from the presence of the package
 or a log filename. No U-Boot rebuild is needed to re-run this audit against
 the preserved package.
+
+## Bootchain attestation digest validator correction
+
+The bootchain audit now passes all 38 checks against the preserved U-Boot
+package and raw Armbian command log. The first attestation attempt exposed a
+validator bug: the helper used the 40-hex Git commit-ID predicate for a
+64-hex SHA-256 command-log digest. The attestor now keeps those formats
+separate and validates the command-log digest with an exact 64-hex check.
+A synthetic bootchain-attestation regression verifies that the helper accepts
+the valid digest and records the same command-log path and hash.
+
+This is an attestation-helper correction only. The bootchain package, passing
+audit report, and raw logs remain unchanged; there is no reason to rebuild
+U-Boot or rerun the bootchain audit. Resume with the corrected attestor from
+the new source snapshot, but pass the original builder commit recorded in
+the audit report (ce0bbc45cf51c8503e145743a92b00462433efde) to
+--builder-commit. The validator-fix commit is
+c48ff70e4a749d6b2f7b5ac298c0f01c14b63c78; it is the source containing the
+corrected attestor and regression test, not a replacement for the build
+provenance already recorded in the audit. At the latest check, standard CI
+and optional gfx906 compile checks for the fix commit were queued. This fix
+does not constitute firmware, final-image, physical-board, or MI50 runtime
+qualification.
