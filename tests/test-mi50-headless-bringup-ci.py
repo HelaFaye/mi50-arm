@@ -371,7 +371,7 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
         return False
 
     function_start = PREPARE.find("stage_file() {")
-    function_end = PREPARE.find('\\n}\\n\\nlog "Staging', function_start)
+    function_end = PREPARE.find('\n}\n\nlog "Staging', function_start)
     if function_start < 0 or function_end < 0:
         return False
     stage_function = PREPARE[function_start:function_end + 2]
@@ -383,12 +383,12 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
         destination = root / "staged-family.conf"
         destination.write_bytes(LEGACY_FAMILY_FIXTURE.read_bytes())
         shell = (
-            'set -e\\n'
-            'fail() { printf "%s\\n" "$*" >&2; exit 1; }\\n'
-            'log() { :; }\\n'
+            'set -e\n'
+            'fail() { printf "%s\n" "$*" >&2; exit 1; }\n'
+            'log() { :; }\n'
             + stage_function
-            + '\\nstage_file "$1" "$2" 0644 "$3"\\n'
-            + 'cmp -s "$1" "$2"\\n'
+            + '\nstage_file "$1" "$2" 0644 "$3"\n'
+            + 'cmp -s "$1" "$2"\n'
         )
         migrated = subprocess.run(
             ["bash", "-c", shell, "mi50-family-migration-test",
@@ -399,7 +399,7 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
             return False
 
         unknown = root / "unknown-staged-family.conf"
-        unknown_bytes = b"unrecognized local staged content\\n"
+        unknown_bytes = b"unrecognized local staged content\n"
         unknown.write_bytes(unknown_bytes)
         rejected = subprocess.run(
             ["bash", "-c", shell, "mi50-family-migration-test",
