@@ -36,7 +36,14 @@ BUILDER_ROOT=$(printenv MI50_BUILDER_ROOT 2>/dev/null || true)
 RUN_ROOT=$(printenv MI50_BRINGUP_RUN_DIR 2>/dev/null || true)
 [ -n "$RUN_ROOT" ] || RUN_ROOT="$BUILDER_ROOT/mi50-bringup-runs/$RUN_ID-$RUN_ATTEMPT-$REPO_SHA"
 AREA="$BUILDER_ROOT/ArmbianOPi5P"
-CLEAN="$AREA/build-mi50-bringup-$REPO_SHA-$ARMBIAN_REF"
+CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT 2>/dev/null || true)
+CLEAN=${CLEAN_OVERRIDE:-"$AREA/build-mi50-bringup-$REPO_SHA-$ARMBIAN_REF"}
+if [ -n "$CLEAN_OVERRIDE" ]; then
+  [ ! -L "$CLEAN" ] || fail "Refusing symlink Armbian build root: $CLEAN"
+  [ -d "$CLEAN" ] || fail "Requested existing Armbian build root does not exist: $CLEAN"
+  CLEAN=$(cd "$CLEAN" && pwd -P)
+  case "$CLEAN" in "$AREA"/build-mi50-bringup-*) ;; *) fail "Armbian build root override must be a build-mi50-bringup-* directory inside $AREA" ;; esac
+fi
 TMP_PATH="$CLEAN/.tmp"
 TMP_DISK="$AREA/mi50-bringup-tmp-$RUN_ID-$RUN_ATTEMPT.ext4"
 STAGE_DIR="$RUN_ROOT/$STAGE"
@@ -79,10 +86,18 @@ MIN_FREE_KB=$((20 * 1024 * 1024))
 MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 [[ "$MEM_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine available RAM'
 [ "$MEM_KB" -ge $((8 * 1024 * 1024)) ] || fail 'Armbian component build requires at least 8 GiB RAM'
+BUILD_THREADS=$(printenv MI50_BUILD_THREADS 2>/dev/null || true)
+[ -n "$BUILD_THREADS" ] || BUILD_THREADS=6
+[[ "$BUILD_THREADS" =~ ^[0-9]+$ ]] || fail "MI50_BUILD_THREADS must be an integer of at least 6; found $BUILD_THREADS"
+[ "$BUILD_THREADS" -ge 6 ] || fail "MI50_BUILD_THREADS must be at least 6; found $BUILD_THREADS"
+AVAILABLE_THREADS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+[[ "$AVAILABLE_THREADS" =~ ^[0-9]+$ ]] || fail 'Could not determine the available logical CPU count'
+[ "$AVAILABLE_THREADS" -ge "$BUILD_THREADS" ] || fail "Requested $BUILD_THREADS build threads but only $AVAILABLE_THREADS logical CPUs are online"
 [ "$(uname -m)" = x86_64 ] || fail "Image-builder runner must be x86_64; found $(uname -m)"
-for cmd in git python3 sha256sum df awk docker sudo losetup mount umount mountpoint mkfs.ext4 truncate findmnt find sed sort cut tee; do
+for cmd in git python3 sha256sum df awk getconf docker sudo losetup mount umount mountpoint mkfs.ext4 truncate findmnt find sed sort cut tee; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Missing component-builder prerequisite: $cmd"
 done
+log "Armbian build parallelism: $BUILD_THREADS threads ($AVAILABLE_THREADS logical CPUs online)."
 docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
 sudo -n losetup -f >/dev/null 2>&1 || fail 'Passwordless sudo is required for Armbian scratch storage'
 sudo -n mount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required for Armbian scratch storage'
@@ -189,7 +204,7 @@ case "$STAGE" in
   kernel)
     (
       cd "$CLEAN"
-      CPUTHREADS=4 ./compile.sh kernel BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
+      CPUTHREADS="$BUILD_THREADS" ./compile.sh kernel BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
         ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
         BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no ENABLE_EXTENSIONS=mi50-amdgpu \
         PREFER_DOCKER=yes
@@ -198,7 +213,7 @@ case "$STAGE" in
   bootchain)
     (
       cd "$CLEAN"
-      CPUTHREADS=4 ./compile.sh uboot BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
+      CPUTHREADS="$BUILD_THREADS" ./compile.sh uboot BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
         ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
         BUILD_MINIMAL=yes BUILD_DESKTOP=no ENABLE_EXTENSIONS=mi50-amdgpu PREFER_DOCKER=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
@@ -206,7 +221,7 @@ case "$STAGE" in
   firmware)
     (
       cd "$CLEAN"
-      CPUTHREADS=4 ./compile.sh firmware-full \
+      CPUTHREADS="$BUILD_THREADS" ./compile.sh firmware-full \
         ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
         MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF" PREFER_DOCKER=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
@@ -244,14 +259,14 @@ log "Auditing the independently built $STAGE component."
 python3 "$REPO_ROOT/scripts/audit-mi50-bringup-component.py" \
   --stage "$STAGE" --repo-root "$REPO_ROOT" --build-root "$CLEAN" \
   --build-log "$STAGE_DIR/armbian-build.log" --command-log "$STAGE_DIR/command.log" \
-  --report "$STAGE_DIR/audit.json" \
+  --report "$STAGE_DIR/audit.json" --build-threads "$BUILD_THREADS" \
   --repo-commit "$REPO_SHA" --run-id "$RUN_ID"
 
 export MI50_STAGE="$STAGE" MI50_STAGE_DIR="$STAGE_DIR" MI50_RUN_ROOT="$RUN_ROOT"
 export MI50_RUN_ID="$RUN_ID" MI50_RUN_ATTEMPT="$RUN_ATTEMPT"
 export MI50_REPO_SHA="$REPO_SHA" MI50_ARMBIAN_REF="$ARMBIAN_REF"
 export MI50_RUNNER_NAME="$RUNNER_NAME" MI50_RUNNER_FINGERPRINT="$RUNNER_FINGERPRINT"
-export MI50_PINS_SHA256="$PINS_SHA256"
+export MI50_PINS_SHA256="$PINS_SHA256" MI50_BUILD_THREADS="$BUILD_THREADS"
 python3 - <<'PY'
 import hashlib
 import json
@@ -299,6 +314,7 @@ attestation = {
     "mi50_arm_commit": os.environ["MI50_REPO_SHA"],
     "armbian_commit": os.environ["MI50_ARMBIAN_REF"],
     "source_pins_sha256": os.environ["MI50_PINS_SHA256"],
+    "build_threads": int(os.environ["MI50_BUILD_THREADS"]),
     "audit_report": str(report_path.resolve()),
     "audit_report_sha256": digest(report_path),
     "build_log": str(build_log.resolve()),
@@ -306,7 +322,7 @@ attestation = {
     "artifacts": artifact_records,
 }
 (stage_dir / "attestation.json").write_text(json.dumps(attestation, indent=2) + "\n", encoding="utf-8")
-print(json.dumps({"stage": attestation["stage"], "status": "PASS", "artifacts": artifact_records}, indent=2))
+print(json.dumps({"stage": attestation["stage"], "status": "PASS", "build_threads": attestation["build_threads"], "artifacts": artifact_records}, indent=2))
 PY
 
 log "PASS: $STAGE build and component audit are attested at $STAGE_DIR"
