@@ -882,16 +882,28 @@ configuration and changes current-branch builds to upstream U-Boot
 core Rockchip SPL image-writer functions. The earlier MI50 family-file
 assignment therefore did not control the effective build.
 
-The correction adds a numerically late
-`post_family_config__900_mi50_restore_pinned_radxa_uboot()` hook. After the
-Orange Pi board hook, it re-sources the pinned Armbian core RK3588 family file
-to restore the Rockchip SPL post-processing functions, selects the exact
-Radxa repository/commit and the `spl-blobs` scenario, and regenerates the
-target map. The preparation script and component auditor now require the
-late hook, source URL, and restored scenario markers. The headless pipeline
-regression models the Orange Pi board hook first, then verifies that the MI50
-hook restores the Radxa source/ref, SPL packaging target pair, and core
-post-processing functions.
+The correction initially added a numerically late
+`post_family_config__900_mi50_restore_pinned_radxa_uboot()` hook. The first
+follow-on local attempt showed that re-sourcing the full core RK3588 family
+file from this late hook is invalid: that file calls
+`enable_extension "rkbin-tools"`, but Armbian has already finalized extension
+initialization. The build stopped during main configuration with
+`Extension problem: already initialized -- too late to add 'rkbin-tools'`;
+U-Boot compilation and package creation did not begin.
+
+The corrected design snapshots the three required core function definitions
+(`uboot_custom_postprocess`, `write_uboot_platform`, and
+`write_uboot_platform_mtd`) when the userpatch family file is first sourced,
+after the core include defines them but before the Orange Pi board hook
+unsets them. The late MI50 hook restores those saved definitions directly,
+without re-sourcing the core family file or re-entering extension
+initialization. It then selects the exact Radxa repository/commit and the
+`spl-blobs` scenario and regenerates the target map. The preparation script
+and component auditor require the snapshots and each restore operation. The
+regression models extension initialization, the Orange Pi board override,
+and the MI50 restore in their actual order; it verifies that the original
+core postprocessor and both writers are restored and that the extension
+manager is not invoked a second time.
 
 Source corrections on `feat/local-headless-bringup`:
 - `90f97da6b5f27c4c011e47da635286b801aecc21` — restore pinned Radxa U-Boot
@@ -947,3 +959,29 @@ verify the new run's kernel gate. Only then may the boot-chain stage start,
 using at least six threads. The previous failed boot-chain report/logs remain
 untouched. No new U-Boot package, firmware package, final image, physical
 board boot, MI50 PCIe/KFD, or GPU runtime validation has been completed.
+
+
+## 2026-12-28 — RK3588 U-Boot late-hook extension-order correction
+
+The first bootchain attempt under run
+`local-20261228T014417Z-1711599` preserved the new run's logs and failed
+during Armbian main configuration. The late MI50 hook selected the pinned
+Radxa source and commit, but re-sourcing the whole core RK3588 family file
+attempted to enable `rkbin-tools` after extension initialization had
+completed. Armbian rejected that second initialization and exited before
+U-Boot compilation; no U-Boot package or bootchain attestation was produced.
+The earlier failed bootchain evidence and the re-attested kernel gate remain
+preserved.
+
+The family override now snapshots the three core U-Boot function definitions
+while they are available before the Orange Pi board hook unsets them. The
+late hook restores those definitions directly, then recalculates the
+`spl-blobs` target map. This avoids sourcing the family file twice and
+keeps extension initialization single-shot. Static audit and staging checks
+verify every snapshot/restore marker, and the regression executes the
+initialization, board override, and MI50 restore sequence while asserting
+that no second extension initialization occurs. The corrected source
+snapshot must pass all local tests and the kernel/bootchain stage gates again
+before the U-Boot build is retried. Preserve the failed attempt; do not
+overwrite its logs or reports. The bootchain build must still use at least
+six threads. No physical Orange Pi or MI50 qualification is implied.

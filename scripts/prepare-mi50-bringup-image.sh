@@ -110,8 +110,20 @@ grep -Fq 'function post_family_config__900_mi50_restore_pinned_radxa_uboot()' "$
   || fail 'RK3588 family config is missing the late MI50 U-Boot override hook'
 grep -Fq 'declare -g BOOT_SCENARIO="spl-blobs"' "$FAMILY_TARGET" \
   || fail 'RK3588 family config does not restore the spl-blobs boot scenario'
-grep -Fq 'source "${SRC}/config/sources/families/rockchip-rk3588.conf"' "$FAMILY_TARGET" \
-  || fail 'RK3588 family config does not restore core SPL boot post-processing'
+grep -Fq 'MI50_RK3588_CORE_UBOOT_CUSTOM_POSTPROCESS="$(declare -f uboot_custom_postprocess)"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not snapshot the core U-Boot postprocessor'
+grep -Fq 'MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM="$(declare -f write_uboot_platform)"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not snapshot the core U-Boot platform writer'
+grep -Fq 'MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM_MTD="$(declare -f write_uboot_platform_mtd)"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not snapshot the core U-Boot MTD writer'
+grep -Fq 'function mi50_restore_rk3588_core_uboot_hooks()' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config is missing its safe core-hook restore helper'
+grep -Fq 'eval "$MI50_RK3588_CORE_UBOOT_CUSTOM_POSTPROCESS"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the core U-Boot postprocessor'
+grep -Fq 'eval "$MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the core U-Boot platform writer'
+grep -Fq 'eval "$MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM_MTD"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the core U-Boot MTD writer'
 grep -Fqx "    declare -g RKBIN_GIT_REF=\"$RKBIN_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin rkbin $RKBIN_SOURCE_REF"
 grep -Fqx "    declare -g MAINLINE_FIRMWARE_BRANCH=\"$MI50_LINUX_FIRMWARE_REF\"" "$FAMILY_TARGET" \

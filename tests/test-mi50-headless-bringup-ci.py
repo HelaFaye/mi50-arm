@@ -292,7 +292,7 @@ def late_radxa_override_runs_after_orangepi_board_hook() -> bool:
         core_family = root / "src/config/sources/families/rockchip-rk3588.conf"
         core_family.parent.mkdir(parents=True)
         core_family.write_text(
-            """BOOTPATCHDIR="radxa-family-default"
+            """enable_extension "rkbin-tools"
 function prepare_boot_configuration() {
     if [[ "$BOOT_SCENARIO" == "spl-blobs" ]]; then
         declare -g UBOOT_TARGET_MAP="BL31=/rkbin/bl31.elf spl/u-boot-spl.bin u-boot.dtb u-boot.itb;;idbloader.img u-boot.itb"
@@ -300,9 +300,9 @@ function prepare_boot_configuration() {
         declare -g UBOOT_TARGET_MAP="BL31=bl31.elf;;u-boot-rockchip.bin"
     fi
 }
-function uboot_custom_postprocess() { :; }
-function write_uboot_platform() { :; }
-function write_uboot_platform_mtd() { :; }
+function uboot_custom_postprocess() { CORE_POSTPROCESS_RESTORED=yes; }
+function write_uboot_platform() { CORE_WRITER_RESTORED=yes; }
+function write_uboot_platform_mtd() { CORE_MTD_WRITER_RESTORED=yes; }
 """,
             encoding="utf-8",
         )
@@ -312,17 +312,31 @@ SRC=$1
 BOARD=orangepi5-plus
 BRANCH=current
 BOOTCONFIG=orangepi-5-plus-rk3588_defconfig
+BOOT_SCENARIO=spl-blobs
+EXTENSION_INIT_COUNT=0
+EXTENSIONS_FINALIZED=no
+enable_extension() {
+    [[ "$EXTENSIONS_FINALIZED" != yes ]] || {
+        echo "extension manager was re-entered" >&2
+        return 1
+    }
+    ((EXTENSION_INIT_COUNT += 1))
+}
 display_alert() { :; }
+source "$1/config/sources/families/rockchip-rk3588.conf"
 source "$2"
+EXTENSIONS_FINALIZED=yes
 
-# Model the pinned Armbian board-level hook: it switches to upstream U-Boot
-# and removes the core SPL writer hooks after the family files were sourced.
+# Model the pinned Orange Pi board hook: it switches to upstream U-Boot,
+# removes the core hooks, and installs its own binman platform writers.
 post_family_config__orangepi5plus_use_mainline_uboot() {
     declare -g BOOT_SCENARIO="tpl-blob-atf-mainline"
     declare -g BOOTSOURCE="https://github.com/u-boot/u-boot.git"
     declare -g BOOTBRANCH="tag:v2026.01"
     declare -g UBOOT_TARGET_MAP="BL31=bl31.elf;;u-boot-rockchip.bin u-boot-rockchip-spi.bin"
-    unset uboot_custom_postprocess write_uboot_platform write_uboot_platform_mtd
+    unset -f uboot_custom_postprocess write_uboot_platform write_uboot_platform_mtd
+    function write_uboot_platform() { BOARD_WRITER_RESTORED=yes; }
+    function write_uboot_platform_mtd() { BOARD_MTD_WRITER_RESTORED=yes; }
 }
 post_family_config__orangepi5plus_use_mainline_uboot
 
@@ -341,6 +355,16 @@ post_family_config__900_mi50_restore_pinned_radxa_uboot
 [[ $(type -t uboot_custom_postprocess) == function ]]
 [[ $(type -t write_uboot_platform) == function ]]
 [[ $(type -t write_uboot_platform_mtd) == function ]]
+[[ "$EXTENSION_INIT_COUNT" == 1 ]]
+
+uboot_custom_postprocess
+write_uboot_platform /build /image
+write_uboot_platform_mtd /build /dev/mtd0
+[[ "${CORE_POSTPROCESS_RESTORED:-}" == yes ]]
+[[ "${CORE_WRITER_RESTORED:-}" == yes ]]
+[[ "${CORE_MTD_WRITER_RESTORED:-}" == yes ]]
+[[ -z "${BOARD_WRITER_RESTORED:-}" ]]
+[[ -z "${BOARD_MTD_WRITER_RESTORED:-}" ]]
 """
         env = os.environ.copy()
         env["EXPECTED_UBOOT_SOURCE"] = PINS["MI50_UBOOT_SOURCE_URL"]
