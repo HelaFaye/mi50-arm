@@ -260,6 +260,64 @@ def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
 ARMBIAN_RKBIN_SOURCE_FOUND = armbian_rkbin_checkout_is_bound_from_command_log()
 
 
+def bootchain_command_log_markers_are_bound() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    fixture = (
+        "\x1b[0m[🌱\x1b[0m] \x1b[0mboots with spl-blobs scenario\x1b[0m\n"
+        "\x1b[0m[🌱\x1b[0m] \x1b[0mCompiling u-boot [\x1b[1;32m "
+        "/armbian/cache/sources/u-boot-worktree/u-boot-orangepi5-plus/"
+        "39cd993e5d6296635438e84f4576b3a9bf76f86e "
+        "BL31=/armbian/cache/sources/rkbin-tools/"
+        "rk35/rk3588_bl31_v1.48.elf \x1b[0m]\x1b[0m\n"
+    )
+    evidence = module.bootchain_command_log_evidence(fixture, PINS)
+    return (
+        evidence["spl_blobs_scenario"]
+        and evidence["rk3588_bl31_blob"]
+        and evidence["uboot_compile"]
+        and not evidence["atf_compile"]
+    )
+
+
+BOOTCHAIN_COMMAND_LOG_MARKERS_FOUND = bootchain_command_log_markers_are_bound()
+
+
+def rk3588_ddr_idbloader_payload_is_bound() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    ddr_blob = b"rk3588-ddr-fixture\x00" + bytes(range(256)) * 9
+    offset = module.RK3588_IDBLOADER_INIT_DATA_OFFSET
+    image = bytearray(offset + len(ddr_blob) + 4096)
+    image[offset:offset + len(ddr_blob)] = ddr_blob
+    wrong_offset_image = bytearray(offset + 512 + len(ddr_blob) + 4096)
+    wrong_offset_image[offset + 512:offset + 512 + len(ddr_blob)] = ddr_blob
+    corrupted_image = bytearray(image)
+    corrupted_image[offset + 17] ^= 0xFF
+
+    return (
+        offset == 2048
+        and module.rk3588_idbloader_contains_ddr_blob(bytes(image), ddr_blob)
+        and not module.rk3588_idbloader_contains_ddr_blob(bytes(wrong_offset_image), ddr_blob)
+        and not module.rk3588_idbloader_contains_ddr_blob(bytes(corrupted_image), ddr_blob)
+        and not module.rk3588_idbloader_contains_ddr_blob(bytes(image), b"")
+    )
+
+
+RK3588_DDR_IDBLOADER_PAYLOAD_FOUND = rk3588_ddr_idbloader_payload_is_bound()
+
+
 def bootchain_selected_worktree_is_bound_from_command_log() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
