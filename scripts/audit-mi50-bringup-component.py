@@ -410,6 +410,26 @@ class Audit:
                 f"rkbin-tools Git common directory is not its canonical .git directory: {common_dir}"
             )
 
+        commit_marker = checkout / ".commit_id"
+        if commit_marker.is_symlink() or not commit_marker.is_file():
+            raise FileNotFoundError(
+                f"Armbian rkbin-tools commit marker is missing or symlinked: {commit_marker}"
+            )
+        installed_commit = commit_marker.read_text(encoding="utf-8").strip()
+        marker_ok = installed_commit == expected_commit
+        self.check(
+            "rkbin-tool-installed-commit",
+            marker_ok,
+            "Rockchip host tooling was installed from the pinned rkbin commit",
+            expected=expected_commit,
+            actual=installed_commit,
+            marker=str(commit_marker),
+        )
+        if not marker_ok:
+            raise ValueError(
+                f"Armbian rkbin-tools .commit_id mismatch: expected {expected_commit}, found {installed_commit}"
+            )
+
         patch_path = self.repo_root / "armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch"
         patch_text = patch_path.read_text(encoding="utf-8") if patch_path.is_file() else ""
         default_url = expected_repository.removesuffix(".git").rstrip("/")
@@ -822,10 +842,6 @@ class Audit:
         )
         self.sources["u_boot"]["checkout"] = str(u_boot_root)
         self.sources["rkbin"]["checkout"] = str(rkbin_root)
-        commit_id = (rkbin_root / ".commit_id").read_text(encoding="utf-8").strip() if (rkbin_root / ".commit_id").is_file() else "missing"
-        self.check("rkbin-tool-installed-commit", commit_id == pins["MI50_RKBIN_COMMIT"],
-                   "Rockchip host tooling was installed from the pinned rkbin commit",
-                   expected=pins["MI50_RKBIN_COMMIT"], actual=commit_id)
         binary_hashes = {}
         for blob_key in (RK3588_DDR_BLOB_KEY, RK3588_BL31_BLOB_KEY):
             relative = Path(pins[blob_key])
