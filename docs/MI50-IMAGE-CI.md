@@ -760,12 +760,12 @@ repository patch against the built kernel worktree. The raw component
 hash-bound kernel audit report instead of repeating brittle grep checks
 against the sanitized Armbian build log.
 
-Package inspection uses `dpkg-deb` to inspect and extract the kernel Debian
-package without installing it on the host. The local launcher and component
-stage now preflight this command before starting work. On Arch Linux it is
-provided by the official `dpkg` package (`sudo pacman -S dpkg`). This is a
-host-side audit utility only; it does not install the generated ARM64 kernel
-package into the builder host.
+Package inspection uses `dpkg-deb` inside a small Debian Trixie
+Docker container. The package file is mounted read-only and the temporary
+extraction directory is mounted read-write; the container runs as the host
+UID/GID. No `dpkg` or `dpkg-deb` package is required on the Arch host. The
+audit container is tooling only and does not install the generated ARM64
+kernel package into either the host or the build environment.
 
 The retained kernel output should be re-audited with the corrected source
 revision and the original raw `command.log`. Do not repeat the 72-minute
