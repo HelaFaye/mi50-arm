@@ -106,6 +106,13 @@ and
 The latter unconditionally enables MCBP for a detected VF, overriding
 `amdgpu.mcbp=0`; do not use that parameter as a workaround.
 
+For the pinned Vega20 headers, `NBIO_BASE__INST0_SEG2` is `0x0D20` and
+`mmRCC_IOV_FUNC_IDENTIFIER` is offset `0x00C5` with `BASE_IDX 2`. The
+`RREG32_SOC15(NBIO, 0, ...)` access therefore resolves to dword register
+index `0x0DE5`, which is byte offset `0x3794` within BAR5. The kernel patch
+logs the value from the real driver `RREG32()` call; the userspace helper
+reads only this single dword as a final, optional read-only probe.
+
 Before another kernel build, capture these read-only facts on the board:
 
 ```bash
@@ -137,8 +144,11 @@ Interpret the fields separately:
   responding, so the raw `0xDE5` dword read is the decisive observation.
 - If `resource0_resize` is absent and the VBIOS has no Resizable BAR
   capability, a fixed 16/32 GiB BAR0 cannot fit the current 1 GiB window.
-  If the resize mask includes bit 3, 256 MiB is one supported size; the mask
-  must be checked rather than assumed.
+  Linux encodes the capability mask with bit 0 = 1 MiB, bit 1 = 2 MiB, and
+  so on: **bit 8 = 256 MiB**. The sysfs write value `8` is the separate size
+  selector for 256 MiB; do not confuse that selector with capability bit 8.
+  Read and decode the mask before any resize, and do not resize during the
+  diagnostic bring-up phase.
 - If `mmRCC_IOV_FUNC_IDENTIFIER=0xffffffff`, treat the VF classification as
   suspect until BAR5/device readiness is established. If the value is live
   and bit 0 is genuinely set, investigate the VBIOS/virtualization state next.
@@ -147,9 +157,13 @@ The diagnostic-only patch
 [`0002-amdgpu-log-vega20-sriov-detection.patch`](../patches/0002-amdgpu-log-vega20-sriov-detection.patch)
 adds the raw register value, all-ones indicator, PCI Command bits, and BAR0,
 BAR2 and BAR5 start/end/flags to the same probe-stage log. It does not alter
-VF detection or MCBP behavior. Do not spend another full Armbian kernel/image
-build until the existing boot report identifies the VBIOS, resource sizes,
-resize capability, and PCI Command state.
+VF detection or MCBP behavior. The diagnostic headless image preparation path
+now stages this patch beside the non-coherent GTT patch and the kernel-stage
+audit checks its exact hash, reverse-application and instrumented object build.
+The image also installs `scripts/mi50-bringup-pci.py`; its collector saves the
+PCI/VBIOS/kernel baseline before running GPU userspace checks and before the
+optional isolated BAR5 probe. It never enables the PCI ROM sysfs file, writes
+a BAR resize selector, or flashes a VBIOS.
 
 ## VBIOS
 
