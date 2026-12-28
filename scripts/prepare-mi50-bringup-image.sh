@@ -50,6 +50,7 @@ for path in \
   "$FAMILY_SOURCE" \
   "$REPO_ROOT/armbian/image/overlay/mi50-bringup-customize-image-resolute.sh" \
   "$REPO_ROOT/scripts/mi50-bringup-collect.py" \
+  "$REPO_ROOT/scripts/mi50-bringup-pci.py" \
   "$REPO_ROOT/scripts/mi50-bringup-dashboard.py" \
   "$REPO_ROOT/scripts/check-mi50.sh" \
   "$REPO_ROOT/armbian/image/overlay/mi50-bringup-collect.service" \
@@ -180,6 +181,7 @@ fi
 
 log 'Staging read-only diagnostics and headless customizer.'
 stage_file "$REPO_ROOT/scripts/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-collect.py" 0755
+stage_file "$REPO_ROOT/scripts/mi50-bringup-pci.py" "$OVERLAY/mi50-bringup-pci.py" 0755
 stage_file "$REPO_ROOT/scripts/mi50-bringup-dashboard.py" "$OVERLAY/mi50-bringup-dashboard.py" 0755
 stage_file "$REPO_ROOT/scripts/check-mi50.sh" "$OVERLAY/check-mi50.sh" 0755
 stage_file "$REPO_ROOT/armbian/image/overlay/mi50-bringup-collect.service" "$OVERLAY/mi50-bringup-collect.service" 0644
@@ -249,6 +251,7 @@ inputs = [
     "armbian/config/sources/families/rockchip-rk3588.conf",
     "scripts/check-mi50.sh",
     "scripts/mi50-bringup-collect.py",
+    "scripts/mi50-bringup-pci.py",
     "scripts/mi50-bringup-dashboard.py",
     "armbian/image/overlay/mi50-bringup-customize-image-resolute.sh",
     "armbian/image/overlay/mi50-bringup-collect.service",
@@ -295,6 +298,7 @@ manifest = {
     "staged_sha256": {
         name: sha256(overlay / name) for name in (
             "mi50-bringup-collect.py",
+            "mi50-bringup-pci.py",
             "mi50-bringup-dashboard.py",
             "check-mi50.sh",
             "mi50-customize-image.sh",
@@ -308,7 +312,7 @@ PY
 chmod 0644 "$OVERLAY/mi50-bringup-image.json"
 bash -n "$CUSTOMIZE"
 bash -n "$OVERLAY/mi50-customize-image.sh"
-python3 -m py_compile "$OVERLAY/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-dashboard.py"
+python3 -m py_compile "$OVERLAY/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-pci.py" "$OVERLAY/mi50-bringup-dashboard.py"
 
 grep -Fqx 'BUILD_MINIMAL="yes"' "$PROFILE"
 grep -Fqx 'BUILD_DESKTOP="no"' "$PROFILE"

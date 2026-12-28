@@ -19,6 +19,7 @@ log() { printf '[mi50-bringup-customizer] %s\n' "$*"; }
 
 for file in \
   "$OVERLAY/mi50-bringup-collect.py" \
+  "$OVERLAY/mi50-bringup-pci.py" \
   "$OVERLAY/mi50-bringup-dashboard.py" \
   "$OVERLAY/check-mi50.sh" \
   "$OVERLAY/mi50-bringup-image.json" \
@@ -53,6 +54,7 @@ done
 
 install -d -m 0755 /usr/local/lib/mi50-bringup
 install -m 0755 "$OVERLAY/mi50-bringup-collect.py" /usr/local/lib/mi50-bringup/mi50-bringup-collect.py
+install -m 0755 "$OVERLAY/mi50-bringup-pci.py" /usr/local/lib/mi50-bringup/mi50-bringup-pci.py
 install -m 0755 "$OVERLAY/mi50-bringup-dashboard.py" /usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py
 install -m 0755 "$OVERLAY/check-mi50.sh" /usr/local/lib/mi50-bringup/check-mi50.sh
 install -m 0644 "$OVERLAY/mi50-bringup-image.json" /etc/mi50-bringup-image.json

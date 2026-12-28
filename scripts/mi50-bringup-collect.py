@@ -172,7 +172,7 @@ def sync_report(run_dir: Path, output_root: Path) -> None:
     """Flush the report payload and directory entries before the optional MMIO probe."""
     for path in run_dir.iterdir():
         if path.is_file() and not path.is_symlink():
-            fd = os.open(path, os.O_RDONLY)
+            fd = os.open(path, os.O_WRONLY)
             try:
                 os.fsync(fd)
             finally:

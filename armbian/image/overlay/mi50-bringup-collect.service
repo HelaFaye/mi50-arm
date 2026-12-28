@@ -11,7 +11,7 @@ UMask=0077
 ExecStart=/usr/local/sbin/mi50-bringup-collect --wait-for-gpu 12 --quiet
 # A diagnostic FAIL is evidence, not a failed systemd service. The collector
 # returns nonzero only when it cannot produce a report.
-TimeoutStartSec=240
+TimeoutStartSec=420
 
 [Install]
 WantedBy=multi-user.target

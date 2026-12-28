@@ -145,6 +145,7 @@ def parse_pci_rom(data: bytes) -> dict[str, Any]:
 
 
 def collect_snapshot(bdf: str, root: Path, output_dir: Path) -> dict[str, Any]:
+    output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     device = root / "sys/bus/pci/devices" / bdf
     if not device.is_dir():
         return {"bdf": bdf, "status": "device sysfs path missing", "device_path": str(device)}
