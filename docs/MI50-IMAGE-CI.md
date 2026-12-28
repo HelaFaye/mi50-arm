@@ -104,6 +104,70 @@ MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
   bash ./run-mi50-headless-bringup-local.sh
 ```
 
+### Resume a preserved kernel build
+
+Use `--resume` when a kernel stage already exists and has passed its recovered
+audit. This mode still requires successful exact-head standard CI before it
+starts any new Armbian build. It verifies the old run ID, source identity,
+machine fingerprint, kernel audit, build log and artifact hashes; it refuses
+to overwrite an existing boot-chain, firmware or image stage.
+
+For the December 27, 2026 retained kernel run, its original platform/build
+identity is `cc82aff216c9cce86785b89d571647857ef26104`, run ID
+`local-20261227T195950Z-1619137`, attempt `1`, and pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a`. The kernel used four threads.
+After pulling the current branch snapshot, generate a fresh report and recovered
+attestation without rebuilding it:
+
+```bash
+PLATFORM_COMMIT=cc82aff216c9cce86785b89d571647857ef26104
+ARMBIAN_COMMIT=3342199060c4d79079e2bca39b31ef089697429a
+RUN_ID=local-20261227T195950Z-1619137
+RUN_DIR="$MI50_BUILDER_ROOT/mi50-bringup-runs/$RUN_ID-1-$PLATFORM_COMMIT"
+ARMBIAN_BUILD="$MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-bringup-$PLATFORM_COMMIT-$ARMBIAN_COMMIT"
+RUNNER_SHA=$(git ls-remote https://github.com/HelaFaye/mi50-arm.git refs/heads/feat/local-headless-bringup | awk '{print $1}')
+SOURCE_REPO="$MI50_BUILDER_ROOT/source/mi50-arm-$RUNNER_SHA"
+
+python3 "$SOURCE_REPO/scripts/audit-mi50-bringup-component.py" \
+  --stage kernel --repo-root "$SOURCE_REPO" --build-root "$ARMBIAN_BUILD" \
+  --build-log "$RUN_DIR/kernel/armbian-build.log" \
+  --command-log "$RUN_DIR/kernel/command.log" \
+  --report "$RUN_DIR/kernel/audit-recovered-v4.json" \
+  --repo-commit "$PLATFORM_COMMIT" --builder-commit "$PLATFORM_COMMIT" \
+  --run-id "$RUN_ID" --build-threads 4
+
+python3 "$SOURCE_REPO/scripts/attest-mi50-bringup-component.py" \
+  --stage-dir "$RUN_DIR/kernel" --audit-report audit-recovered-v4.json \
+  --build-log armbian-build.log --repo-commit "$PLATFORM_COMMIT" \
+  --builder-commit "$PLATFORM_COMMIT" --armbian-commit "$ARMBIAN_COMMIT" \
+  --run-id "$RUN_ID" --run-attempt 1 \
+  --runner-name "local-$(hostname -s)" --build-threads 4
+
+python3 "$SOURCE_REPO/scripts/verify-mi50-bringup-stage-gates.py" \
+  --run-dir "$RUN_DIR" --stages kernel --repo-commit "$PLATFORM_COMMIT" \
+  --armbian-commit "$ARMBIAN_COMMIT" --run-id "$RUN_ID" \
+  --run-attempt 1 --runner-name "local-$(hostname -s)"
+```
+
+Once the current branch's four required CI jobs pass, resume with:
+
+```bash
+export MI50_SOURCE_REF=feat/local-headless-bringup
+export MI50_BUILD_SOURCE_COMMIT="$PLATFORM_COMMIT"
+export MI50_RESUME_RUN_DIR="$RUN_DIR"
+export MI50_RESUME_RUN_ID="$RUN_ID"
+export MI50_RESUME_RUN_ATTEMPT=1
+export MI50_ARMBIAN_BUILD_ROOT="$ARMBIAN_BUILD"
+export MI50_BUILD_THREADS=6
+
+bash ./run-mi50-headless-bringup-local.sh --resume --check-only
+bash ./run-mi50-headless-bringup-local.sh --resume
+```
+
+The first command is a preflight only. The second reuses the attested kernel and
+runs the U-Boot/rkbin, firmware and image stages with six or more threads. Keep
+the existing run directory and Armbian checkout intact.
+
 Set `MI50_SOURCE_REF` to another pushed branch when needed; it defaults to
 `main`. Build helpers default to six threads; `MI50_BUILD_THREADS` may raise
 that count but cannot lower it or exceed the host's online logical CPUs.
