@@ -88,6 +88,55 @@ the headless image includes no ROCm userspace payload. Its HSACO and
 bitsandbytes compile results apply to the separate ROCm development path, not
 to this diagnostic image.
 
+### First-boot PCIe, BAR and VBIOS evidence bundle
+
+The diagnostic branch makes first-boot evidence collection part of the image
+rather than requiring interactive commands on the Orange Pi 5 Plus.
+
+During the kernel component stage, `prepare-mi50-bringup-image.sh` stages both
+`0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` and
+`0002-amdgpu-log-vega20-sriov-detection.patch` into
+`userpatches/kernel/archive/rockchip64-6.18`. The component audit checks the
+canonical/staged SHA-256, verifies the diagnostic patch reverse-applies
+against the built Linux source, and requires the Armbian command log to show
+the patch and compilation of `amdgpu_virt.o` and `amdgpu_device.o`. A missing
+diagnostic patch therefore fails the kernel-stage audit rather than silently
+producing another image without the raw VF register log.
+
+The target rootfs installs `mi50-bringup-pci.py` beside the collector. On
+first boot, `mi50-bringup-collect.service` writes a protected report directory
+under `/var/log/mi50-bringup/<run-id>/` and updates the `latest` symlink. Its
+baseline contains:
+
+- `04-pci-inventory.txt`, `05-pcie-tree.txt`, `06-dmesg.txt` and the kernel
+  journal, captured before GPU userspace probes;
+- `16-pci-vbios.json`, including PCI_COMMAND, BAR0/BAR2/BAR5 start/end/flags,
+  `resource0_resize`/`resource2_resize`, `vbios_version`, PCI ROM sysfs
+  presence metadata, and the exact Vega20 register derivation;
+- any available cached `/sys/kernel/debug/dri/*/amdgpu_vbios` ROM, saved as a
+  read-only report artifact with size, SHA-256 and PCIR/board-part metadata;
+- the raw kernel `SR-IOV diagnostic` and `MCBP diagnostic` lines parsed from
+  this boot's dmesg, plus the full original log.
+
+Linux encodes the ReBAR capability mask with bit 0 = 1 MiB, so bit 8 denotes
+256 MiB. The `resource0_resize` write selector for 256 MiB is the numeric
+value `8`; that selector is not the capability-mask bit. The helper decodes
+this distinction and does not write it.
+
+The collector publishes and fsyncs the PCI/kernel/VBIOS baseline before
+running `check-mi50.sh`, `vulkaninfo`, `rocminfo`, or the optional userspace
+BAR5 probe. The final probe is an isolated child process that reads only
+BAR5 byte offset `0x3794`, derived from
+`NBIO_BASE__INST0_SEG2 0x0D20 + mmRCC_IOV_FUNC_IDENTIFIER 0x00C5 = 0x0DE5`.
+A timeout or child signal is recorded; it is not retried.
+
+The collection path is read-only: it does not enable/read the PCI ROM sysfs
+attribute, resize BARs, write PCI config, or flash a VBIOS. Debugfs ROM
+collection is limited to the driver's already-cached read-only
+`amdgpu_vbios` blob and a 2 MiB safety limit. A physical board boot is still
+required to establish whether this path completes safely and whether the
+kernel register read and userspace BAR5 read agree.
+
 ### Firmware artifact provenance: source build vs remote OCI cache
 
 Armbian's `firmware-full` target may obtain its Debian package from the pinned
