@@ -17,7 +17,8 @@ cat > "$WORK/bin/lspci" <<'M'
 printf '%s\n' "$*" >> "$MOCK/lspci-calls"
 [ -f "$MOCK/nogpu" ] && { [[ " $* " == *" -D "* ]] && echo "0000:00:00.0 PCI bridge [0604]: Rockchip RK3588 [1d87:3588]"; exit 0; }
 case " $* " in
-  *" -vv "*) cat "$MOCK/lspci-vv";;
+  *" -s $GPU -vv "*)       cat "$MOCK/lspci-endpoint-vv";;
+  *" -s $UPSTREAM -vv "*)  cat "$MOCK/lspci-root-vv";;
   *" -D "*)  echo "$GPU Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Vega 20 [Radeon Pro VII/Radeon Instinct MI50] [1002:66a1] (rev 01)";;
   *" -s "*)  echo "$GPU Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Vega 20 [Radeon Pro VII/Radeon Instinct MI50] [1002:66a1] (rev 01)";;
 esac
