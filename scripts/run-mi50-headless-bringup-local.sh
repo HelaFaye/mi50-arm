@@ -272,7 +272,9 @@ if [ "$RESUME" -eq 1 ]; then
   [ -d "$RUN_ROOT/kernel" ] || fail 'Resume run has no retained kernel stage'
   [ -s "$RUN_ROOT/kernel/attestation.json" ] || fail 'Resume run has no kernel attestation'
   for stage in bootchain firmware image; do
-    [ ! -e "$RUN_ROOT/$stage" ] && [ ! -L "$RUN_ROOT/$stage" ] || fail "Resume refuses existing $stage stage data; preserve and inspect it first"
+    if [ -e "$RUN_ROOT/$stage" ] || [ -L "$RUN_ROOT/$stage" ]; then
+      fail "Resume refuses existing $stage stage data; preserve and inspect it first"
+    fi
   done
   CI_EVIDENCE_PATH="$CI_EVIDENCE_DIR/$RUN_ID-$SOURCE_SHA.json"
 else
@@ -306,7 +308,9 @@ LOCK_HELD=1
 printf '%s' "$BASHPID" > "$LOCK_DIR/pid"
 
 if [ "$RESUME" -eq 1 ]; then
-  [ -d "$RUN_ROOT" ] && [ ! -L "$RUN_ROOT" ] || fail "Resume run directory is missing or symlinked: $RUN_ROOT"
+  if [ ! -d "$RUN_ROOT" ] || [ -L "$RUN_ROOT" ]; then
+    fail "Resume run directory is missing or symlinked: $RUN_ROOT"
+  fi
 else
   if [ -e "$RUN_ROOT" ] || [ -L "$RUN_ROOT" ]; then
     fail "Run directory already exists; refusing to overwrite: $RUN_ROOT"

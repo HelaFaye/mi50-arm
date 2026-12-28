@@ -30,9 +30,6 @@ RUNNER_NAME=$(printenv MI50_RUNNER_NAME 2>/dev/null || printenv RUNNER_NAME 2>/d
 [ -n "$RUNNER_NAME" ] || fail 'MI50_RUNNER_NAME must identify the local builder or CI runner'
 MACHINE_ID=$(cat /etc/machine-id 2>/dev/null || true)
 [ -n "$MACHINE_ID" ] || fail 'Persistent /etc/machine-id is required to bind stages to one runner'
-RUNNER_FINGERPRINT=$(printf '%s' "$MACHINE_ID" | sha256sum | awk '{print $1}')
-PINS_FILE="$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"
-PINS_SHA256=$(sha256sum "$PINS_FILE" | awk '{print $1}')
 
 BUILDER_ROOT=$(printenv MI50_BUILDER_ROOT 2>/dev/null || true)
 [ -n "$BUILDER_ROOT" ] || BUILDER_ROOT=/mnt/mi50-builder
