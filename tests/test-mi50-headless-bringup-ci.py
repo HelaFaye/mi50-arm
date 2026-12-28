@@ -1029,8 +1029,8 @@ checks = {
     "firmware remote-cache provenance validates source commits, framework hash, artifact tag and OCI digest": (
         FIRMWARE_CACHE_EVIDENCE_PASSES
         and "firmware_cache_command_log_evidence" in AUDIT
-        and "firmware-cache-manifest-source-revisions" in AUDIT
-        and "firmware-cache-oci-manifest-digest" in AUDIT
+        and '"manifest_source_revisions"' in AUDIT
+        and '"oci_manifest_digest"' in AUDIT
     ),
     "firmware command.log is bound by audit, attestation and stage gate": (
         'self.details["command_log_path"]' in AUDIT

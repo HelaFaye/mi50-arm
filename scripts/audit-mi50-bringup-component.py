@@ -103,7 +103,7 @@ def firmware_cache_command_log_evidence(
         flags=re.IGNORECASE,
     ))
     obtained = bool(re.search(
-        r"artifact\s+obtained\s+from remote cache:\s*armbian-firmware-full\s+"
+        r"artifact\s*\[?\s*obtained\s+from remote cache:\s*armbian-firmware-full\s+"
         + re.escape(original_hash) + r"\b",
         text,
         flags=re.IGNORECASE,
