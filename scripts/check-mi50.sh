@@ -55,6 +55,8 @@ if [ ! -d "$DEV" ]; then
   fail "PCI sysfs device path missing: $DEV"
   exit 1
 fi
+# Capture once so the BAR, probe and mailbox gates use the same boot evidence.
+DMESG_OUTPUT=$(dmesg 2>/dev/null || true)
 SYS_VENDOR=$(cat "$DEV/vendor" 2>/dev/null || true)
 SYS_DEVICE=$(cat "$DEV/device" 2>/dev/null || true)
 if [ "$SYS_VENDOR" != 0x1002 ]; then
@@ -70,41 +72,82 @@ case "$SYS_DEVICE" in
 esac
 pass "found $(lspci -s "$GPU" -nn | cut -d' ' -f2-)"
 
-LNK=$(lspci -s "$GPU" -vv 2>/dev/null | grep -E 'LnkSta:' | head -n1 | sed 's/^[[:space:]]*//')
-[ -n "$LNK" ] && echo "  $LNK"
-LINK_SPEED=$(sed -n 's/.*Speed \([^,]*\).*/\1/p' <<<"$LNK")
-LINK_WIDTH=$(sed -n 's/.*Width x\([0-9][0-9]*\).*/\1/p' <<<"$LNK")
-if [ -z "$LNK" ]; then
-  warn "could not read link status (run as root)"
-elif [ "$LINK_SPEED" = "8GT/s" ] && [ "$LINK_WIDTH" = "4" ]; then
-  pass "link is Gen3 x4 (RK3588 target)"
-elif [ "$LINK_SPEED" = "8GT/s" ] && [[ "$LINK_WIDTH" =~ ^[1-3]$ ]]; then
-  warn "Gen3 link width is x$LINK_WIDTH; expected x4 (check adapter, cable, power, and root-port negotiation)"
-elif [ "$LINK_SPEED" = "8GT/s" ]; then
-  warn "Gen3 link width could not be verified as x4"
-elif [ "$LINK_SPEED" = "2.5GT/s" ] || [ "$LINK_SPEED" = "5GT/s" ]; then
-  warn "link trained below Gen3; check cable length/quality, reseat, or try a redriver adapter"
-elif [ "$LINK_SPEED" = "16GT/s" ]; then
-  warn "reported Gen4 link exceeds the RK3588 Gen3 target; verify upstream link reporting"
+ENDPOINT_CAP=$(lspci -D -s "$GPU" -vv 2>/dev/null | grep -E 'LnkCap:' | head -n1 | sed 's/^[[:space:]]*//')
+[ -n "$ENDPOINT_CAP" ] && echo "  Endpoint capability: $ENDPOINT_CAP"
+
+# An endpoint behind a PCIe switch reports its downstream link. The RK3588
+# limit must be evaluated at the highest upstream PCI bridge in the sysfs
+# ancestry, not from the GPU endpoint's LnkCap/LnkSta fields.
+UPSTREAM_PORT=""
+SCAN_PATH=$(readlink -f "$DEV" 2>/dev/null || true)
+while [ -n "$SCAN_PATH" ] && [ "$SCAN_PATH" != "/" ]; do
+  COMPONENT=${SCAN_PATH##*/}
+  if [[ "$COMPONENT" =~ ^[[:xdigit:]]{4}:[[:xdigit:]]{2}:[[:xdigit:]]{2}\.[0-7]$ ]]; then
+    PARENT_CLASS=$(cat "$R/sys/bus/pci/devices/$COMPONENT/class" 2>/dev/null || true)
+    if [ "$PARENT_CLASS" = "0x060400" ]; then
+      UPSTREAM_PORT=$COMPONENT
+    fi
+  fi
+  NEXT_PATH=${SCAN_PATH%/*}
+  [ "$NEXT_PATH" != "$SCAN_PATH" ] || break
+  SCAN_PATH=$NEXT_PATH
+done
+
+if [ -n "$UPSTREAM_PORT" ]; then
+  LNK=$(lspci -D -s "$UPSTREAM_PORT" -vv 2>/dev/null | grep -E 'LnkSta:' | head -n1 | sed 's/^[[:space:]]*//')
+  [ -n "$LNK" ] && echo "  Upstream root port $UPSTREAM_PORT: $LNK"
+  LINK_SPEED=$(sed -n 's/.*Speed \([^,]*\).*/\1/p' <<<"$LNK")
+  LINK_WIDTH=$(sed -n 's/.*Width x\([0-9][0-9]*\).*/\1/p' <<<"$LNK")
+  if [ -z "$LNK" ]; then
+    warn "could not read upstream root-port link status (run as root)"
+  elif [ "$LINK_SPEED" = "8GT/s" ] && [ "$LINK_WIDTH" = "4" ]; then
+    pass "upstream link is Gen3 x4 (RK3588 target)"
+  elif [ "$LINK_SPEED" = "8GT/s" ] && [[ "$LINK_WIDTH" =~ ^[1-3]$ ]]; then
+    warn "upstream Gen3 link width is x$LINK_WIDTH; expected x4 (check adapter, cable, power, and root-port negotiation)"
+  elif [ "$LINK_SPEED" = "8GT/s" ]; then
+    warn "upstream Gen3 link width could not be verified as x4"
+  elif [ "$LINK_SPEED" = "2.5GT/s" ] || [ "$LINK_SPEED" = "5GT/s" ]; then
+    warn "upstream link trained below Gen3; check cable length/quality, reseat, or try a redriver adapter"
+  elif [ "$LINK_SPEED" = "16GT/s" ]; then
+    warn "upstream root-port link reports Gen4, above the RK3588 Gen3 target"
+  else
+    warn "upstream root-port link status does not match the expected Gen3 x4 target"
+  fi
 else
-  warn "link status does not match the expected Gen3 x4 target"
+  warn "could not identify the upstream PCIe root port; endpoint link capability is not used to grade the RK3588 host link"
 fi
 
 hdr "BAR assignment (most common blocker on RK3588)"
-BAD=0; i=0
+BAD=0; BAR_UNASSIGNED_LIST=""; i=0
 while read -r start end flags && [ $i -lt 6 ]; do
-  if [ $((flags)) -ne 0 ]; then
+  if [ "$((flags))" -ne 0 ]; then
     size=$(( end - start + 1 ))
-    if [ $((start)) -eq 0 ]; then
-      fail "BAR$i ($(human $size)) is NOT assigned"
+    if [ "$((start))" -eq 0 ] || [ "$((end))" -eq 0 ]; then
+      fail "BAR$i ($(human "$size")) is NOT assigned"
+      BAR_UNASSIGNED_LIST="$BAR_UNASSIGNED_LIST $i"
       BAD=1
     else
-      echo "  BAR$i: $start  $(human $size)"
+      echo "  BAR$i: $start  $(human "$size")"
     fi
   fi
   i=$((i+1))
 done < "$DEV/resource"
-lspci -s "$GPU" -vv 2>/dev/null | grep -iE 'Region [0-9]|Resizable BAR|BAR [0-9]: current|supported:' | sed 's/^/  /'
+lspci -D -s "$GPU" -vv 2>/dev/null | grep -iE 'Region [0-9]|Resizable BAR|BAR [0-9]: current|supported:' | sed 's/^/  /'
+# Some host bridges expose an unassigned BAR as an all-zero sysfs resource,
+# including a zero flags field. In that case the kernel's explicit assignment
+# failure is the authoritative fallback.
+BAR_FAILURES=$(printf '%s\n' "$DMESG_OUTPUT" | grep -iE "pci[[:space:]]+$GPU: BAR [0-5].*(can't assign|failed to assign)" || true)
+if [ -n "$BAR_FAILURES" ]; then
+  while IFS= read -r BAR_LINE; do
+    BAR_INDEX=$(sed -n 's/.*BAR \([0-5]\) .*/\1/p' <<<"$BAR_LINE")
+    if [ -n "$BAR_INDEX" ] && [[ " $BAR_UNASSIGNED_LIST " != *" $BAR_INDEX "* ]]; then
+      fail "BAR$BAR_INDEX allocation failure reported by the kernel: $BAR_LINE"
+      BAR_UNASSIGNED_LIST="$BAR_UNASSIGNED_LIST $BAR_INDEX"
+      BAD=1
+    fi
+  done <<<"$BAR_FAILURES"
+fi
+
 if [ "$BAD" -eq 1 ]; then
   cat <<MSG
 
@@ -188,6 +231,13 @@ case "$DRV" in
   "")       fail "no driver bound (see dmesg section below)";;
   *)        warn "bound to $DRV";;
 esac
+if [ "$DRV" = amdgpu ]; then
+  if printf '%s\n' "$DMESG_OUTPUT" | grep -Eq "\[drm\] Initialized amdgpu .* for $GPU([[:space:]]|$)"; then
+    pass "AMDGPU initialization completion marker found for $GPU"
+  else
+    fail "amdgpu is bound but its [drm] Initialized amdgpu completion marker is absent"
+  fi
+fi
 CFG=""
 if [ -r "$R/boot/config-$KREL" ]; then CFG=$(cat "$R/boot/config-$KREL")
 elif [ -r "$R/proc/config.gz" ]; then CFG=$(zcat "$R/proc/config.gz")
@@ -209,12 +259,21 @@ else
 fi
 
 hdr "dmesg (amdgpu / kfd / pcie errors)"
-if dmesg >/dev/null 2>&1; then
-  dmesg | grep -iE 'amdgpu|kfd|AER|BAR [0-9]|no space for|failed to assign|SError|Unhandled fault|alignment|arm-smmu' \
+if [ -n "$DMESG_OUTPUT" ]; then
+  printf '%s\n' "$DMESG_OUTPUT" | grep -iE 'amdgpu|kfd|AER|BAR [0-9]|no space for|failed to assign|SError|Unhandled fault|alignment|arm-smmu' \
     | tail -n 40 | sed 's/^/  /'
-  if dmesg | grep -qiE 'ring .* test failed|IB test failed|ring .* timeout'; then
+  if printf '%s\n' "$DMESG_OUTPUT" | grep -qiE 'ring .* test failed|IB test failed|ring .* timeout'; then
     fail "ring/IB test failures: classic non-coherency symptom (docs/KERNEL.md)"
   fi
+  if printf '%s\n' "$DMESG_OUTPUT" | grep -Fq 'ACK should not assert'; then
+    fail "AMDGPU SR-IOV mailbox acknowledgement remains asserted (xgpu_ai mailbox loop)"
+  fi
+  if printf '%s\n' "$DMESG_OUTPUT" | grep -Eq 'SR-IOV diagnostic: .*VF=1'; then
+    fail "Vega20 reports VF=1 in mmRCC_IOV_FUNC_IDENTIFIER; physical MI50 is entering the SR-IOV VF path"
+  elif printf '%s\n' "$DMESG_OUTPUT" | grep -Eq 'SR-IOV diagnostic: .*VF=0'; then
+    pass "Vega20 SR-IOV diagnostic reports VF=0"
+  fi
+  printf '%s\n' "$DMESG_OUTPUT" | grep -E 'SR-IOV diagnostic:|MCBP diagnostic:' | tail -n 4 | sed 's/^/  /'
 else
   warn "cannot read dmesg (run as root)"
 fi
@@ -226,11 +285,20 @@ if compgen -G "$R/dev/dri/renderD*" >/dev/null; then
 else
   fail "no /dev/dri/renderD*"
 fi
+KFD_GFX906_NODE=""
 for n in "$R"/sys/class/kfd/kfd/topology/nodes/*; do
   [ -r "$n/properties" ] || continue
   v=$(awk '/^gfx_target_version/{print $2}' "$n/properties")
-  [ -n "$v" ] && [ "$v" != 0 ] && echo "  KFD node $(basename "$n"): gfx_target_version=$v (90006 = gfx906)"
+  if [ "$v" = 90006 ]; then
+    KFD_GFX906_NODE=$(basename "$n")
+    pass "KFD topology exposes gfx906 GPU node $KFD_GFX906_NODE"
+  elif [ -n "$v" ] && [ "$v" != 0 ]; then
+    echo "  KFD node $(basename "$n"): gfx_target_version=$v"
+  fi
 done
+if [ -e "$R/dev/kfd" ] && [ -z "$KFD_GFX906_NODE" ]; then
+  fail "/dev/kfd exists but KFD topology has no registered gfx906 GPU node"
+fi
 
 rocminfo_has_gfx906_gpu() {
   printf '%s\n' "$1" | awk '
