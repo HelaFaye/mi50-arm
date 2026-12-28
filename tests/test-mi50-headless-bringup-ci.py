@@ -25,6 +25,9 @@ LEGACY_FAMILY_SHA256 = "87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0d
 LEGACY_FAMILY_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-before-late-uboot-hook-at-6f41cf8.conf"
 LEGACY_FAMILY_RESTORE_SHA256 = "10dd912d007ddce7e21e471829f378276093df4c5cca23a86a4d1ff13dfda40d"
 LEGACY_FAMILY_RESTORE_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-before-core-hook-snapshot.conf"
+LEGACY_FAMILY_KERNEL_BUILDER_SHA256 = "8ace0a06c74627596fc8cfffc5826770ea2412e3eee7f7da75297f7989a1f4c7"
+LEGACY_FAMILY_KERNEL_BUILDER_COMMIT = "8081d83bccc947a0bece035b031ba8da0fc3ae9c"
+LEGACY_FAMILY_KERNEL_BUILDER_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-at-builder-8081d83.conf"
 AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
 COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
@@ -724,13 +727,17 @@ LATE_RADXA_UBOOT_OVERRIDE_PASSES = late_radxa_override_runs_after_orangepi_board
 def prior_family_override_migration_is_hash_pinned() -> bool:
     actual_sha256 = hashlib.sha256(LEGACY_FAMILY_FIXTURE.read_bytes()).hexdigest()
     restore_sha256 = hashlib.sha256(LEGACY_FAMILY_RESTORE_FIXTURE.read_bytes()).hexdigest()
+    kernel_builder_sha256 = hashlib.sha256(LEGACY_FAMILY_KERNEL_BUILDER_FIXTURE.read_bytes()).hexdigest()
     migration_call = (
         'stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 '
         + LEGACY_FAMILY_SHA256 + " " + LEGACY_FAMILY_RESTORE_SHA256
+        + " " + LEGACY_FAMILY_KERNEL_BUILDER_SHA256
     )
     if (
         actual_sha256 != LEGACY_FAMILY_SHA256
         or restore_sha256 != LEGACY_FAMILY_RESTORE_SHA256
+        or kernel_builder_sha256 != LEGACY_FAMILY_KERNEL_BUILDER_SHA256
+        or LEGACY_FAMILY_KERNEL_BUILDER_COMMIT not in PREPARE
         or migration_call not in PREPARE
         or 'existing_sha256=$(sha256sum "$destination"' not in PREPARE
         or "recognized prior MI50 revision" not in PREPARE
@@ -754,15 +761,21 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
             'fail() { printf "%s\\n" "$*" >&2; exit 1; }\n'
             'log() { :; }\n'
             + stage_function
-            + '\nstage_file "$1" "$2" 0644 "$3" "$4"\n'
+            + '\nstage_file "$1" "$2" 0644 "$3" "$4" "$5"\n'
             + 'cmp -s "$1" "$2"\n'
         )
-        for fixture in (LEGACY_FAMILY_FIXTURE, LEGACY_FAMILY_RESTORE_FIXTURE):
+        fixtures = (
+            (LEGACY_FAMILY_FIXTURE, LEGACY_FAMILY_SHA256),
+            (LEGACY_FAMILY_RESTORE_FIXTURE, LEGACY_FAMILY_RESTORE_SHA256),
+            (LEGACY_FAMILY_KERNEL_BUILDER_FIXTURE, LEGACY_FAMILY_KERNEL_BUILDER_SHA256),
+        )
+        for fixture, expected_sha256 in fixtures:
             destination = root / (fixture.name + ".staged")
             destination.write_bytes(fixture.read_bytes())
             migrated = subprocess.run(
                 ["bash", "-c", shell, "mi50-family-migration-test",
-                 str(source), str(destination), LEGACY_FAMILY_SHA256, LEGACY_FAMILY_RESTORE_SHA256],
+                 str(source), str(destination), LEGACY_FAMILY_SHA256,
+                 LEGACY_FAMILY_RESTORE_SHA256, LEGACY_FAMILY_KERNEL_BUILDER_SHA256],
                 check=False, capture_output=True, text=True,
             )
             if migrated.returncode != 0 or destination.read_bytes() != source.read_bytes():
@@ -773,7 +786,8 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
         unknown.write_bytes(unknown_bytes)
         rejected = subprocess.run(
             ["bash", "-c", shell, "mi50-family-migration-test",
-             str(source), str(unknown), LEGACY_FAMILY_SHA256, LEGACY_FAMILY_RESTORE_SHA256],
+             str(source), str(unknown), LEGACY_FAMILY_SHA256,
+             LEGACY_FAMILY_RESTORE_SHA256, LEGACY_FAMILY_KERNEL_BUILDER_SHA256],
             check=False, capture_output=True, text=True,
         )
         return rejected.returncode != 0 and unknown.read_bytes() == unknown_bytes

@@ -106,9 +106,10 @@ log "Staging MI50 kernel config, firmware integration, and pinned coherency patc
 stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" "$USERPATCHES/extensions/mi50-amdgpu.sh" 0644
 stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
   "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" 0644
-# Upgrade only the known family file staged by builder commit 6f41cf8.
-# All other differing pre-existing staged paths still fail closed.
-stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92 10dd912d007ddce7e21e471829f378276093df4c5cca23a86a4d1ff13dfda40d
+# Migrate only exact family overrides emitted by known MI50 builder revisions.
+# The 8081d83 revision is the exact family config recorded by the retained
+# four-thread kernel-stage attestation; arbitrary differences still fail closed.
+stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92 10dd912d007ddce7e21e471829f378276093df4c5cca23a86a4d1ff13dfda40d 8ace0a06c74627596fc8cfffc5826770ea2412e3eee7f7da75297f7989a1f4c7
 grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin $KERNEL_SOURCE_REF"
 grep -Fqx "    declare -g BOOTBRANCH=\"$UBOOT_SOURCE_REF\"" "$FAMILY_TARGET" \

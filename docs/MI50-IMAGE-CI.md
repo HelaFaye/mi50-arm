@@ -112,6 +112,14 @@ starts any new Armbian build. It verifies the old run ID, source identity,
 machine fingerprint, kernel audit, build log and artifact hashes; it refuses
 to overwrite an existing boot-chain, firmware or image stage.
 
+The preparation helper migrates only exact, hash-pinned prior MI50 family
+configuration revisions. This includes the file recorded by the original
+four-thread kernel builder commit `8081d83bccc947a0bece035b031ba8da0fc3ae9c`
+(SHA-256 `8ace0a06c74627596fc8cfffc5826770ea2412e3eee7f7da75297f7989a1f4c7`).
+It atomically replaces that exact known revision with the current committed
+family configuration. Unrecognized local modifications remain rejected; do
+not manually overwrite the staged file to bypass this check.
+
 For the December 27, 2026 retained kernel run, its original platform/build
 identity is `cc82aff216c9cce86785b89d571647857ef26104`, run ID
 `local-20261227T195950Z-1619137`, attempt `1`, and pinned Armbian framework
