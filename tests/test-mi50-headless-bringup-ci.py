@@ -1034,6 +1034,12 @@ checks = {
         and '"no_bar_resize_write": True' in PCI_HELPER
         and 'os.open(resource_path, os.O_RDONLY' in PCI_HELPER
     ),
+    "PCI helper mounts debugfs read-only only and has no writable fallback": (
+        "ensure_debugfs_readonly" in PCI_HELPER
+        and '["mount", "-t", "debugfs", "-o", "ro", "debugfs"' in PCI_HELPER
+        and "No read/write mount fallback is attempted" in PCI_HELPER
+        and "fixture-root; mount not attempted" in PCI_HELPER
+    ),
     "collector syncs the PCI/kernel baseline before check/runtime and BAR5 probes": (
         "This is the critical baseline checkpoint" in COLLECTOR
         and COLLECTOR.index("persist()", COLLECTOR.index("This is the critical baseline checkpoint")) < COLLECTOR.index('[str(check_script)]', COLLECTOR.index("This is the critical baseline checkpoint"))
