@@ -8,6 +8,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 CHECK=$HERE/../scripts/check-mi50.sh
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 GPU=0004:41:00.0
+UPSTREAM=0004:40:00.0
 T_PASS=0; T_FAIL=0
 
 # --- mocks -------------------------------------------------------------------
@@ -39,7 +40,8 @@ mkroot() {
   local r=$1; shift; local opts=" $* "
   local dt=$r/sys/firmware/devicetree/base
   local plat=$r/sys/devices/platform/a40000000.pcie
-  local dev=$plat/pci0004:40/0004:40:00.0/$GPU
+  local bridge=$plat/pci0004:40/0004:40:00.0
+  local dev=$bridge/$GPU
   mkdir -p "$dt/pcie@fe150000" "$dev" "$r/sys/bus/pci/devices" "$r/proc/device-tree" \
            "$r/boot" "$r/lib/firmware/amdgpu" "$r/dev/dri" "$r/sys/class/kfd/kfd/topology/nodes/1" \
            "$r/sys/bus/pci/drivers/amdgpu" "$r/sys/bus/pci/drivers/vfio-pci" "$r/mock"
@@ -52,6 +54,9 @@ mkroot() {
   else
     ln -s "$dev" "$r/sys/bus/pci/devices/$GPU"
   fi
+  ln -s "$bridge" "$r/sys/bus/pci/devices/$UPSTREAM"
+  echo 0x060400 > "$bridge/class"
+  echo 0x038000 > "$dev/class"
   echo 0x1002 > "$dev/vendor"
   echo 0x66a1 > "$dev/device"
   if [[ $opts == *" bigbar "* ]]; then
@@ -136,7 +141,7 @@ run() {
   else echo "FAIL - $name"; echo "$OUT" | sed 's/^/      | /'; T_FAIL=$((T_FAIL+1)); fi
 }
 check() { # check <root> -> sets OUT, RC
-  OUT=$(env -u HSA_USERPTR_FOR_PAGED_MEM PATH="$WORK/bin:/usr/bin:/bin" MOCK="$1/mock" HSA_OVERRIDE_GFX_VERSION=10.3.0 GPU=$GPU \
+  OUT=$(env -u HSA_USERPTR_FOR_PAGED_MEM PATH="$WORK/bin:/usr/bin:/bin" MOCK="$1/mock" HSA_OVERRIDE_GFX_VERSION=10.3.0 GPU=$GPU UPSTREAM=$UPSTREAM \
         CHECK_ROOT="$1" CHECK_ARCH=aarch64 CHECK_KREL=6.12.0-test bash "$CHECK" 2>&1); RC=$?
 }
 
