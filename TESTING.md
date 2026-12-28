@@ -471,3 +471,46 @@ build has started. Once its required four jobs pass, use the documented
 `--resume --check-only` preflight followed by `--resume`; the kernel stage will
 be verified and reused, while only boot-chain, firmware and image are built.
 Physical Orange Pi 5 Plus and MI50 qualification remain untested.
+
+### 2026-12-27 — first boot-chain build: effective U-Boot source mismatch
+
+The local boot-chain Armbian/Docker command successfully compiled and packaged
+U-Boot, but its audit failed 6 of 14 checks. The packaged metadata reported
+upstream `u-boot/u-boot` revision
+`127a42c7257a6ffbbd1575ed1cbaa8f5408a44b3` at `tag:v2026.01`, not the
+required Radxa U-Boot commit
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`. The package also lacked
+`idbloader.img` and `u-boot.itb`. The missing optional `tee-os` Binman
+blob was a warning only and was not the audit cause.
+
+Inspection of pinned Armbian commit
+`3342199060c4d79079e2bca39b31ef089697429a` established that the
+Orange Pi 5 Plus board's `post_family_config` hook changes current builds
+to upstream U-Boot `v2026.01` after the MI50 family override is first read.
+It also replaces the expected boot scenario and unsets the family SPL
+post-processors. A late MI50 hook now runs after that board hook, restores
+the core RK3588 family configuration and SPL post-processing functions, and
+reselects the pinned Radxa source/ref plus `spl-blobs` scenario.
+
+The corrections are committed on `feat/local-headless-bringup`:
+`90f97da6b5f27c4c011e47da635286b801aecc21`,
+`1341345d2f372c8418c2d281257a6b29e3c097f4`,
+`8db75a3997bb977de99a603a40be086bf4da0509`, and regression commit
+`79a36fe389699a1797cbf1cd28bbaf3ab89f4971`. The new regression models
+the board hook before the late MI50 hook and checks that Radxa source pins,
+the SPL artifact target pair, and the restored writer functions are effective.
+These new source changes and regression have not yet been executed locally
+or by CI.
+
+Failed run evidence is retained at
+`mi50-bringup-runs/local-20261227T195950Z-1619137-1-cc82aff216c9cce86785b89d571647857ef26104/bootchain`.
+Preserve it unchanged. Start the corrected attempt under a new immutable
+source snapshot and new run ID/run directory. Re-audit and re-attest the
+already-built kernel output against the new builder commit; do not spend
+another kernel build unless the audit establishes a real kernel issue. Only
+after the new boot-chain audit and attestation pass may firmware and image
+stages proceed. User authorized bypassing the failed exact-head CI gate for
+this local build; that authorization does not waive component audits,
+attestations, provenance checks, or physical-hardware qualification. No
+firmware package, final image, physical RK3588 boot, or MI50 GPU runtime
+qualification has yet passed.
