@@ -20,6 +20,9 @@ Options:
 Environment:
   MI50_SOURCE_REF       Git branch to pull (default: main).
   MI50_BUILDER_ROOT     Persistent build storage (default: $HOME/mi50-builder).
+  MI50_BUILD_THREADS    Armbian build threads (default/minimum: 6).
+  MI50_ARMBIAN_BUILD_ROOT
+                        Optional existing pinned checkout below ArmbianOPi5.
   GH_TOKEN or GITHUB_TOKEN  Optional GitHub token for Actions API rate limits.
   MI50_CONTAINERD_ROOT  Optional external Docker containerd image/snapshot root.
 
