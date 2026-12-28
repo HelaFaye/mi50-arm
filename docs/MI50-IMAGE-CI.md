@@ -47,9 +47,14 @@ temporary workspace:
    extension and audits the kernel package, config, module, source checkout,
    and non-coherent GTT patch evidence.
 2. **Boot chain:** runs Armbian's uboot artifact command and audits the
-   Radxa U-Boot package/metadata, the pinned Armbian rkbin checkout, the
-   RK3588 DDR and BL31 blobs, and the spl-blobs boot scenario. Armbian uses
-   the pinned rkbin BL31 blob here; a separate TF-A build is not implied.
+   mainline U-Boot package/metadata, the mainline TF-A checkout, the pinned
+   Armbian rkbin checkout and RK3588 DDR blob, and the tpl-blob-atf-mainline
+   boot scenario. Armbian's Orange Pi 5 Plus board hook selects mainline
+   U-Boot and TF-A by tag; the family override's per-branch hook pins both
+   tags to exact commits and stops if Armbian changes that selection.
+   `ARMBIAN_FIRMWARE_BRANCH` is read-only once Armbian's main configuration
+   runs, so the bring-up profile (`config-mi50-bringup.conf`) and the
+   firmware stage's command line set it instead of the family override.
 3. **Firmware:** runs firmware-full and audits the selected Armbian
    firmware commit object (Armbian archives it by SHA without checking it
    out), the exact Linux firmware checkout, both selected refs and resolved

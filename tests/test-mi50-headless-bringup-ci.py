@@ -98,19 +98,32 @@ checks = {
             "MI50_ARMBIAN_FRAMEWORK_COMMIT",
             "MI50_KERNEL_SOURCE_COMMIT",
             "MI50_UBOOT_COMMIT",
+            "MI50_ATF_COMMIT",
             "MI50_RKBIN_COMMIT",
             "MI50_ARMBIAN_FIRMWARE_COMMIT",
             "MI50_LINUX_FIRMWARE_COMMIT",
         )
     ),
-    "U-Boot source resolves to Radxa's configured branch": (
-        PINS["MI50_UBOOT_SOURCE_URL"] == "https://github.com/radxa/u-boot.git"
+    "U-Boot and TF-A resolve to the board hook's mainline sources": (
+        PINS["MI50_UBOOT_SOURCE_URL"] == "https://github.com/u-boot/u-boot.git"
         and PINS["MI50_UBOOT_REF"] == "commit:" + PINS["MI50_UBOOT_COMMIT"]
+        and PINS["MI50_ATF_SOURCE_URL"] == "https://github.com/ARM-software/arm-trusted-firmware"
+        and PINS["MI50_ATF_REF"] == "commit:" + PINS["MI50_ATF_COMMIT"]
+        and PINS["MI50_RK3588_BOOT_SCENARIO"] == "tpl-blob-atf-mainline"
+        and "MI50_RK3588_BL31_BLOB" not in PINS
     ),
-    "Armbian firmware ref is actually selected by the board profile": (
-        'declare -g ARMBIAN_FIRMWARE_BRANCH="' + PINS["MI50_ARMBIAN_FIRMWARE_REF"] + '"' in FAMILY
-        and "ARMBIAN_FIRMWARE_BRANCH" in PREPARE
-        and "rk3588-armbian-firmware-source-pin" in AUDIT
+    "boot-chain pins are applied after the board hook, guarded by the expected tags": (
+        "function post_family_config_branch_current__mi50_pin_rk3588_bootchain()" in FAMILY
+        and '"${BOOTBRANCH}" == "tag:' + PINS["MI50_UBOOT_RELEASE_TAG"] + '"' in FAMILY
+        and '"${ATFBRANCH}" == "tag:' + PINS["MI50_ATF_RELEASE_TAG"] + '"' in FAMILY
+        and '        declare -g BOOTBRANCH="' + PINS["MI50_UBOOT_REF"] + '"\n' in FAMILY
+        and '        declare -g ATFBRANCH="' + PINS["MI50_ATF_REF"] + '"\n' in FAMILY
+        and PINS["MI50_RK3588_DDR_BLOB"] in FAMILY
+        and "rk3588-atf-source-pin" in AUDIT
+    ),
+    "Armbian firmware ref is set where Armbian still accepts it": (
+        "ARMBIAN_FIRMWARE_BRANCH" not in FAMILY
+        and "printf 'ARMBIAN_FIRMWARE_BRANCH=\"%s\"\\n' \"$MI50_ARMBIAN_FIRMWARE_REF\"" in PREPARE
     ),
     "Linux firmware tag and commit are both audited": (
         PINS["MI50_LINUX_FIRMWARE_REF"] in FAMILY

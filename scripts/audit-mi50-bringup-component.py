@@ -21,7 +21,6 @@ KERNEL_PACKAGE = "linux-image-current-rockchip64"
 UBOOT_PACKAGE = "linux-u-boot-orangepi5-plus-current"
 FIRMWARE_PACKAGE = "armbian-firmware-full"
 RK3588_DDR_BLOB_KEY = "MI50_RK3588_DDR_BLOB"
-RK3588_BL31_BLOB_KEY = "MI50_RK3588_BL31_BLOB"
 
 
 class Audit:
@@ -164,7 +163,8 @@ class Audit:
             "rk3588-u-boot-source-pin": f'declare -g BOOTBRANCH="{pins["MI50_UBOOT_REF"]}"',
             "rk3588-rkbin-source-pin": f'declare -g RKBIN_GIT_REF="{pins["MI50_RKBIN_REF"]}"',
             "rk3588-linux-firmware-source-pin": f'declare -g MAINLINE_FIRMWARE_BRANCH="{pins["MI50_LINUX_FIRMWARE_REF"]}"',
-            "rk3588-armbian-firmware-source-pin": f'declare -g ARMBIAN_FIRMWARE_BRANCH="{pins["MI50_ARMBIAN_FIRMWARE_REF"]}"',
+            "rk3588-atf-source-pin": f'declare -g ATFBRANCH="{pins["MI50_ATF_REF"]}"',
+            "rk3588-boot-scenario-guard": f'"${{BOOT_SCENARIO}}" == "{pins["MI50_RK3588_BOOT_SCENARIO"]}"',
         }
         for check_id, marker in expected_family_pins.items():
             self.check(check_id, marker in family_text,
@@ -186,7 +186,11 @@ class Audit:
             "ref": pins["MI50_RKBIN_REF"],
             "commit": pins["MI50_RKBIN_COMMIT"],
             "ddr_blob": pins[RK3588_DDR_BLOB_KEY],
-            "bl31_blob": pins[RK3588_BL31_BLOB_KEY],
+        }
+        self.sources["atf"] = {
+            "repository": pins["MI50_ATF_SOURCE_URL"],
+            "ref": pins["MI50_ATF_REF"],
+            "commit": pins["MI50_ATF_COMMIT"],
         }
         self.sources["armbian_firmware"] = {
             "repository": pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
@@ -289,7 +293,7 @@ class Audit:
                                f"U-Boot metadata pins {variable}",
                                expected=expected, actual=actual)
             binaries = {}
-            for filename in ("idbloader.img", "u-boot.itb"):
+            for filename in ("u-boot-rockchip.bin", "u-boot-rockchip-spi.bin"):
                 matches = sorted(root.rglob(filename))
                 self.check(f"u-boot-binary-{filename.replace('.', '-')}",
                            bool(matches),
@@ -302,15 +306,17 @@ class Audit:
             self.details["u_boot_binary_files"] = binaries
 
         u_boot_root = self.find_git_source(pins["MI50_UBOOT_SOURCE_URL"], pins["MI50_UBOOT_COMMIT"])
+        atf_root = self.find_git_source(pins["MI50_ATF_SOURCE_URL"], pins["MI50_ATF_COMMIT"])
         rkbin_root = self.find_git_source(pins["MI50_RKBIN_SOURCE_URL"], pins["MI50_RKBIN_COMMIT"])
         self.sources["u_boot"]["checkout"] = str(u_boot_root)
+        self.sources["atf"]["checkout"] = str(atf_root)
         self.sources["rkbin"]["checkout"] = str(rkbin_root)
         commit_id = (rkbin_root / ".commit_id").read_text(encoding="utf-8").strip() if (rkbin_root / ".commit_id").is_file() else "missing"
         self.check("rkbin-tool-installed-commit", commit_id == pins["MI50_RKBIN_COMMIT"],
                    "Rockchip host tooling was installed from the pinned rkbin commit",
                    expected=pins["MI50_RKBIN_COMMIT"], actual=commit_id)
         binary_hashes = {}
-        for blob_key in (RK3588_DDR_BLOB_KEY, RK3588_BL31_BLOB_KEY):
+        for blob_key in (RK3588_DDR_BLOB_KEY,):
             relative = Path(pins[blob_key])
             path = rkbin_root / relative
             exists = path.is_file() and path.stat().st_size > 0
@@ -325,21 +331,20 @@ class Audit:
         log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("bootchain-build-log", bool(log_text),
                    "Armbian boot-chain build log was retained", log=str(build_log))
-        self.check("bootchain-log-spl-blobs", pins["MI50_RK3588_BOOT_SCENARIO"] in log_text,
-                   "Armbian selected the pinned RK3588 SPL-plus-firmware-blob boot scenario",
+        self.check("bootchain-log-boot-scenario", pins["MI50_RK3588_BOOT_SCENARIO"] in log_text,
+                   "Armbian selected the pinned RK3588 DDR-blob plus mainline TF-A boot scenario",
                    scenario=pins["MI50_RK3588_BOOT_SCENARIO"])
         self.check("bootchain-log-rk3588-ddr-blob", Path(pins[RK3588_DDR_BLOB_KEY]).name in log_text,
                    "Boot-chain log records the pinned Rockchip DDR blob")
-        self.check("bootchain-log-rk3588-bl31-blob", Path(pins[RK3588_BL31_BLOB_KEY]).name in log_text,
-                   "Boot-chain log records the pinned Rockchip BL31 blob")
         self.check("bootchain-log-uboot", "compile_uboot" in log_text,
                    "Boot-chain log records the U-Boot build stage")
-        self.check("bootchain-atf-not-compiled", "compile_atf" not in log_text,
-                   "Separate Trusted Firmware-A compilation was not selected for the spl-blobs profile")
+        self.check("bootchain-atf-compiled", "compile_atf" in log_text,
+                   "Boot-chain log records the mainline Trusted Firmware-A build stage")
         self.details["trusted_firmware_a"] = {
-            "compiled": False,
-            "reason": "Armbian RK3588 spl-blobs uses the pinned rkbin BL31 binary",
-            "bl31_blob": pins[RK3588_BL31_BLOB_KEY],
+            "compiled": True,
+            "reason": "Armbian's Orange Pi 5 Plus current boot chain builds BL31 from mainline TF-A",
+            "repository": pins["MI50_ATF_SOURCE_URL"],
+            "commit": pins["MI50_ATF_COMMIT"],
         }
 
     def audit_firmware(self, pins: dict[str, str], repo_commit: str,

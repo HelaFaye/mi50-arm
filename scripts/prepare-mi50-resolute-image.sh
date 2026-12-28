@@ -188,7 +188,8 @@ if [ -e "$FAMILY_CONFIG" ] || [ -L "$FAMILY_CONFIG" ]; then
         # Exact family overrides this script installed for the previous pins
         # (Linux 6.18.67 and 6.18.68). Only these generated files may be replaced.
         if [ "$EXISTING_FAMILY_CONFIG_SHA" = '648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9' ] \
-            || [ "$EXISTING_FAMILY_CONFIG_SHA" = '2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a' ]; then
+            || [ "$EXISTING_FAMILY_CONFIG_SHA" = '2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a' ] \
+            || [ "$EXISTING_FAMILY_CONFIG_SHA" = '038c2ed2b7a058366ed782bf59d06607ab0ebfe7d409743cd1b9c726b366a147' ]; then
             log 'Migrating a recognized previous Linux 6.18 family override to the pinned Linux 6.18.70 override.'
             mv -f -- "$FAMILY_CONFIG_TMP" "$FAMILY_CONFIG"
         else
