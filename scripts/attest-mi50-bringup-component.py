@@ -32,7 +32,13 @@ def contained(path: Path, directory: Path) -> bool:
 
 
 def full_sha(value: str) -> bool:
+    """Validate a full 40-character Git object ID."""
     return bool(re.fullmatch(r"[0-9a-f]{40}", value))
+
+
+def full_sha256(value: str) -> bool:
+    """Validate a full 64-character SHA-256 hex digest."""
+    return bool(re.fullmatch(r"[0-9a-f]{64}", value))
 
 
 def main() -> int:
@@ -115,7 +121,7 @@ def main() -> int:
     if stage == "bootchain":
         command_log_value = details.get("command_log_path")
         command_log_digest = details.get("command_log_sha256")
-        if not isinstance(command_log_value, str) or not isinstance(command_log_digest, str) or not full_sha(command_log_digest):
+        if not isinstance(command_log_value, str) or not isinstance(command_log_digest, str) or not full_sha256(command_log_digest):
             raise SystemExit("bootchain audit report does not contain a valid command-log path and SHA-256")
         command_log_path = Path(command_log_value)
         if command_log_path.is_symlink() or not command_log_path.is_file() or not contained(command_log_path, stage_dir):
