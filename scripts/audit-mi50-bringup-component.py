@@ -33,7 +33,9 @@ class Audit:
         self.checks: list[dict[str, Any]] = []
         self.artifacts: list[dict[str, Any]] = []
         self.sources: dict[str, Any] = {}
-        self.details: dict[str, Any] = {}
+        self.details: dict[str, Any] = {}        # Package inspection runs in a small Debian container. The host only
+        # orchestrates Docker; it does not need dpkg/dpkg-deb installed.
+        self.docker_image = os.environ.get("MI50_AUDIT_DOCKER_IMAGE", "debian:trixie")
 
     def check(self, check_id: str, passed: bool, message: str, **details: Any) -> None:
         self.checks.append({
@@ -118,8 +120,41 @@ class Audit:
         matches.sort(key=lambda path: (path.stat().st_mtime_ns, str(path)))
         return matches[-1]
 
-    def unpack_deb(self, package: Path, target: Path) -> None:
-        self.command(["dpkg-deb", "-x", str(package), str(target)])
+    def dpkg_deb(
+        self, mount_root: Path, args: list[str | Path]
+    ) -> subprocess.CompletedProcess[str]:
+        root = mount_root.resolve()
+        translated: list[str] = []
+        for arg in args:
+            if isinstance(arg, Path):
+                resolved = arg.resolve()
+                try:
+                    relative = resolved.relative_to(root)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Package inspection path is outside its Docker bind mount: {resolved}"
+                    ) from exc
+                translated.append(
+                    "/audit" if str(relative) == "." else f"/audit/{relative.as_posix()}"
+                )
+            else:
+                translated.append(arg)
+        self.details.setdefault("package_inspection", {
+            "runtime": "docker",
+            "image": self.docker_image,
+            "tool": "dpkg-deb",
+            "host_package_tools_required": False,
+        })
+        return self.command([
+            "docker", "run", "--rm", "--network", "none",
+            "--user", f"{os.getuid()}:{os.getgid()}",
+            "--mount", f"type=bind,src={root},dst=/audit",
+            "--workdir", "/audit",
+            self.docker_image, "dpkg-deb", *translated,
+        ])
+
+    def unpack_deb(self, package: Path, target: Path, mount_root: Path) -> None:
+        self.dpkg_deb(mount_root, ["-x", package, target])
 
     def find_git_source(
         self,
@@ -395,12 +430,12 @@ class Audit:
             if not image_debs:
                 return
             pkg = image_debs[0]
-            control = self.command([
-                "dpkg-deb", "-f", str(pkg), "Package", "Version", "Architecture"
-            ]).stdout
+            control = self.dpkg_deb(
+                extracted, ["-f", pkg, "Package", "Version", "Architecture"]
+            ).stdout
             self.details["kernel_package_control"] = control.strip()
             package_root = extracted / "kernel-image"
-            self.unpack_deb(pkg, package_root)
+            self.unpack_deb(pkg, package_root, extracted)
             configs = sorted(package_root.glob("boot/config-*"))
             self.check(
                 "kernel-config-installed",
@@ -441,7 +476,7 @@ class Audit:
         self.record_artifact(package, "u-boot-deb")
         with tempfile.TemporaryDirectory(prefix="mi50-bootchain-audit-") as tmp:
             root = Path(tmp)
-            self.unpack_deb(package, root)
+            self.unpack_deb(package, root, root)
             metadata_files = sorted(root.rglob("u-boot-metadata.sh"))
             self.check("u-boot-metadata", bool(metadata_files),
                        "U-Boot package contains Armbian source metadata",
@@ -565,7 +600,7 @@ class Audit:
 
         with tempfile.TemporaryDirectory(prefix="mi50-firmware-audit-") as tmp:
             root = Path(tmp)
-            self.unpack_deb(package, root)
+            self.unpack_deb(package, root, root)
             firmware_root = root / "lib/firmware/amdgpu"
             if not firmware_root.exists():
                 firmware_root = root / "usr/lib/firmware/amdgpu"
