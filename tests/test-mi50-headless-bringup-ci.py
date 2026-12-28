@@ -145,20 +145,20 @@ def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
         subprocess.run(["git", "init", "-q", str(checkout)], check=True)
         subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
         subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
-        (checkout / "README").write_text("pinned Armbian rkbin fixture\\n", encoding="utf-8")
+        (checkout / "README").write_text("pinned Armbian rkbin fixture\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
         subprocess.run(["git", "-C", str(checkout), "commit", "-m", "pinned rkbin fixture"], check=True, capture_output=True)
         commit = subprocess.run(
             ["git", "-C", str(checkout), "rev-parse", "HEAD"],
             check=True, capture_output=True, text=True,
         ).stdout.strip()
-        (checkout / ".commit_id").write_text(commit + "\\n", encoding="utf-8")
+        (checkout / ".commit_id").write_text(commit + "\n", encoding="utf-8")
         command_log = build_root / "bootchain/command.log"
         command_log.parent.mkdir()
         command_log.write_text(
-            f"Getting sources from Git [ rkbin-tools {commit} ]\\n"
-            f"Git commit/sha1 already checked out [ rkbin-tools commit:{commit} ]\\n"
-            "Installing [ rkbin-tools ]\\n",
+            f"Getting sources from Git [ rkbin-tools {commit} ]\n"
+            f"Git commit/sha1 already checked out [ rkbin-tools commit:{commit} ]\n"
+            "Installing [ rkbin-tools ]\n",
             encoding="utf-8",
         )
 
@@ -179,9 +179,9 @@ def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
         ).stdout
         bad_log = build_root / "bootchain/command-wrong-commit.log"
         bad_log.write_text(
-            f"Getting sources from Git [ rkbin-tools {'a' * 40} ]\\n"
-            f"Git commit/sha1 already checked out [ rkbin-tools commit:{'a' * 40} ]\\n"
-            "Installing [ rkbin-tools ]\\n",
+            f"Getting sources from Git [ rkbin-tools {'a' * 40} ]\n"
+            f"Git commit/sha1 already checked out [ rkbin-tools commit:{'a' * 40} ]\n"
+            "Installing [ rkbin-tools ]\n",
             encoding="utf-8",
         )
         try:
