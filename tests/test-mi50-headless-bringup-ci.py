@@ -24,6 +24,7 @@ IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
 WORKFLOW = (ROOT / ".github/workflows/mi50-headless-bringup.yml").read_text()
 DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
+LOCAL = (ROOT / "scripts/run-mi50-bringup-image-local.sh").read_text()
 
 def nested_worktree_is_found() -> bool:
     spec = importlib.util.spec_from_file_location(
@@ -189,6 +190,17 @@ checks = {
         and "needs: build_bootchain" in WORKFLOW
         and "contents: read" in WORKFLOW
         and "gh release create" not in WORKFLOW
+    ),
+    "local launcher runs the workflow's stages in order with the same gates": (
+        "for stage in kernel bootchain firmware; do" in LOCAL
+        and 'bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" "$stage"' in LOCAL
+        and 'MI50_BRINGUP_REPORT_DIR="$MI50_BRINGUP_RUN_DIR/image"' in LOCAL
+        and 'bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-image.sh" image' in LOCAL
+        and 'export MI50_BRINGUP_RUN_DIR="$BUILDER_ROOT/mi50-bringup-runs/$RUN_ID-1-$GIT_SHA"' in LOCAL
+        and 'export GITHUB_SHA="$GIT_SHA"' in LOCAL
+        and "sudo -n true" in LOCAL and "sudo_keepalive" in LOCAL
+        and "--check-only" in LOCAL
+        and "run-mi50-bringup-image-local.sh" in DOCS
     ),
 }
 failed = []
