@@ -1029,7 +1029,7 @@ checks = {
         and '"size_selector_for_256mib": 8' in PCI_HELPER
     ),
     "PCI helper reads only the cached AMDGPU VBIOS and never enables PCI ROM or resizes BARs": (
-        '"amdgpu_vbios"' in PCI_HELPER
+        "amdgpu_vbios" in PCI_HELPER
         and '"no_pci_rom_enable_write": True' in PCI_HELPER
         and '"no_bar_resize_write": True' in PCI_HELPER
         and 'os.open(resource_path, os.O_RDONLY' in PCI_HELPER
