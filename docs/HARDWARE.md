@@ -133,8 +133,23 @@ Limits of that comparison:
   that testing. Use one version across cards.
 
 If amdgpu can't bind because the BAR doesn't fit, `vbios_version` isn't
-available. Then check for the Resizable BAR capability with `lspci -vv`, or
-read the VBIOS on an x86 machine with `amdvbflash -i`.
+available. The bring-up image's `sudo mi50-vbios-identify`
+(`scripts/mi50-vbios-identify.py`) works without amdgpu: it reads the card's
+own expansion ROM through sysfs, reports the part number, version and SHA-256,
+reads the card's Resizable BAR capability and its `resource0_resize` sizes
+(including whether 256 MiB is offered), and matches the part number against
+the table above. It writes nothing to the card. It saves a backup of the ROM
+in `/var/lib/mi50-bringup/vbios` (root only), outside the report directory,
+because the ROM is AMD's proprietary firmware and must not travel with shared
+reports. The boot collector runs it and records the result in
+`16-vbios.json`. On x86, `amdvbflash -i` does the same identification.
+
+These checks judge the VBIOS actually on the card. Whether a ROM *file*
+offers Resizable BAR, and which sizes, can't be read reliably from the file:
+the setting sits in undocumented, signed AMD data. The community comparison
+also notes that the MI50 checks an RSA signature at start-up, so a modified
+VBIOS won't run. Only flashing a complete AMD image and then running the tool
+on the card shows its real capability.
 
 ## Other aarch64 hosts
 

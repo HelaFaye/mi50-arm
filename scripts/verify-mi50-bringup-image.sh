@@ -172,6 +172,8 @@ for rel in \
   usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py \
   usr/local/lib/mi50-bringup/check-mi50.sh \
   usr/local/sbin/mi50-amdgpu-bar-guard \
+  usr/local/lib/mi50-bringup/mi50-vbios-identify.py \
+  usr/local/sbin/mi50-vbios-identify \
   etc/modprobe.d/mi50-amdgpu-bar-guard.conf \
   usr/local/sbin/mi50-bringup \
   usr/local/sbin/mi50-bringup-collect \
