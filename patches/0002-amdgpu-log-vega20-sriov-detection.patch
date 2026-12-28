@@ -1,0 +1,54 @@
+From: Alisha Faye <1487129+HelaFaye@users.noreply.github.com>
+Subject: [PATCH] drm/amdgpu: log Vega20 SR-IOV detection state for bring-up
+
+Diagnostic-only instrumentation for the RK3588 + MI50 first-boot investigation.
+Record the raw Vega20 IOV function-identification register and the MCBP
+decision inputs so a physical card that enters the SR-IOV mailbox path can be
+distinguished from an explicit module-parameter override.
+
+This patch does not change VF classification, MCBP policy, mailbox behavior,
+BAR allocation, or device initialization. It is intended for a diagnostic
+image and should be removed once the hardware issue is resolved.
+
+Target source: Linux 6.18.70
+Commit: faea3d7bf80f735e5d82e7aff9702cf9001fdb07
+
+---
+ drivers/gpu/drm/amd/amdgpu/amdgpu_device.c | 5 +++++
+ drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c   | 5 +++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
+index 000000000000..000000000000 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
+@@ -365,6 +365,11 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
+ 		break;
+ 	}
+ 
++	if (adev->asic_type == CHIP_VEGA20)
++		dev_info(adev->dev,
++			 "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER=0x%08x VF=%u IOV=%u
+",
++			 reg, !!(reg & 1), !!(reg & 0x80000000));
++
+ 	if (reg & 1)
+ 		adev->virt.caps |= AMDGPU_SRIOV_CAPS_IS_VF;
+ 
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+index 000000000000..000000000000 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
+@@ -120,6 +120,11 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
+ 	if (amdgpu_sriov_vf(adev))
+ 		adev->gfx.mcbp = true;
+ 
++	if (adev->asic_type == CHIP_VEGA20)
++		dev_info(adev->dev,
++			 "MCBP diagnostic: parameter=%d detected_vf=%u enabled=%u
+",
++			 amdgpu_mcbp, !!amdgpu_sriov_vf(adev), adev->gfx.mcbp);
++
+ 	if (adev->gfx.mcbp)
+ 		dev_info(adev->dev, "MCBP is enabled\n");
+ }
