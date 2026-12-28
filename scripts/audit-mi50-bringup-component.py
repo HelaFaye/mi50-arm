@@ -438,17 +438,17 @@ class Audit:
             raise FileNotFoundError(f"Raw Armbian command log is missing or symlinked: {command_log}")
         log_text = command_log.read_text(encoding="utf-8", errors="replace")
         selected_commits = re.findall(
-            r"Getting sources from Git\\s*\\[\\s*rkbin-tools\\s+([0-9a-f]{40})\\s*\\]",
+            r"Getting sources from Git\s*\[\s*rkbin-tools\s+([0-9a-f]{40})\s*\]",
             log_text,
             flags=re.IGNORECASE,
         )
         checked_out_commits = re.findall(
-            r"Git commit/sha1 already checked out\\s*\\[\\s*rkbin-tools\\s+commit:([0-9a-f]{40})\\s*\\]",
+            r"Git commit/sha1 already checked out\s*\[\s*rkbin-tools\s+commit:([0-9a-f]{40})\s*\]",
             log_text,
             flags=re.IGNORECASE,
         )
         install_logged = bool(re.search(
-            r"Installing\\s*\\[\\s*rkbin-tools\\s*\\]",
+            r"Installing\s*\[\s*rkbin-tools\s*\]",
             log_text,
             flags=re.IGNORECASE,
         ))
