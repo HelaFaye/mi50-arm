@@ -6,7 +6,7 @@ log() { printf '[mi50-headless-local] %s\n' "$*"; }
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/run-mi50-headless-bringup-local.sh [--check-only]
+Usage: scripts/run-mi50-headless-bringup-local.sh [--check-only] [--resume]
 
 Pulls an exact, clean snapshot of the selected mi50-arm branch, verifies that
 the required free-CI jobs passed for that exact commit, then builds and audits
@@ -15,13 +15,18 @@ the headless Orange Pi 5 Plus image locally. It never publishes the image.
 Options:
   --check-only  Pull source and verify pins, CI evidence and host prerequisites;
                 do not start any Armbian component or image build.
+  --resume      Reuse a previously audited kernel stage; requires the resume
+                environment variables listed below and a valid kernel attestation.
   -h, --help    Show this help.
 
 Environment:
   MI50_SOURCE_REF       Git branch to pull (default: main).
   MI50_BUILDER_ROOT     Persistent build storage (default: $HOME/mi50-builder).
   MI50_BUILD_THREADS    Armbian build threads (default/minimum: 6).
-  MI50_BUILD_SOURCE_COMMIT  Optional platform source identity for resuming a prior run.
+  MI50_BUILD_SOURCE_COMMIT  Original platform source SHA for a resumed run.
+  MI50_RESUME_RUN_DIR   Existing run directory containing the retained kernel stage.
+  MI50_RESUME_RUN_ID    Original local run ID (e.g. local-20261227T195950Z-1619137).
+  MI50_RESUME_RUN_ATTEMPT Original run attempt (default: 1).
   MI50_ARMBIAN_BUILD_ROOT
                         Optional existing pinned checkout below ArmbianOPi5.
   GH_TOKEN or GITHUB_TOKEN  Optional GitHub token for Actions API rate limits.
@@ -46,13 +51,26 @@ USAGE
 }
 
 CHECK_ONLY=0
+RESUME=0
 for arg in "$@"; do
   case "$arg" in
     --check-only) CHECK_ONLY=1 ;;
+    --resume) RESUME=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage; fail "Unknown argument: $arg" ;;
   esac
 done
+if [ "$RESUME" -eq 1 ]; then
+  [ "$CHECK_ONLY" -eq 0 ] || log 'Resume preflight only; no build stages will start.'
+  RESUME_RUN_DIR=$(printenv MI50_RESUME_RUN_DIR 2>/dev/null || true)
+  RESUME_RUN_ID=$(printenv MI50_RESUME_RUN_ID 2>/dev/null || true)
+  RESUME_RUN_ATTEMPT=$(printenv MI50_RESUME_RUN_ATTEMPT 2>/dev/null || true)
+  [ -n "$RESUME_RUN_DIR" ] || fail '--resume requires MI50_RESUME_RUN_DIR'
+  [ -n "$RESUME_RUN_ID" ] || fail '--resume requires MI50_RESUME_RUN_ID'
+  [ -n "$RESUME_RUN_ATTEMPT" ] || RESUME_RUN_ATTEMPT=1
+  [[ "$RESUME_RUN_ID" =~ ^[A-Za-z0-9._-]+$ ]] || fail 'MI50_RESUME_RUN_ID contains unsupported characters'
+  [[ "$RESUME_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || fail 'MI50_RESUME_RUN_ATTEMPT must be an integer'
+fi
 
 SOURCE_REF=$(printenv MI50_SOURCE_REF 2>/dev/null || true)
 [ -n "$SOURCE_REF" ] || SOURCE_REF=main
@@ -101,7 +119,13 @@ sudo -n mount --version >/dev/null 2>&1 || fail 'sudo mount is unavailable.'
 sudo -n umount --version >/dev/null 2>&1 || fail 'sudo umount is unavailable.'
 
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-RUN_ID="local-$RUN_STAMP-$$"
+if [ "$RESUME" -eq 1 ]; then
+  RUN_ID=$RESUME_RUN_ID
+  RUN_ATTEMPT=$RESUME_RUN_ATTEMPT
+else
+  RUN_ID="local-$RUN_STAMP-$"
+  RUN_ATTEMPT=1
+fi
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mi50-headless-local.XXXXXX")
 SUDO_KEEPALIVE_PID=
 LOCK_DIR="$BUILDER_ROOT/.mi50-headless-build.lock"
@@ -234,17 +258,37 @@ source "$REPO_ROOT/scripts/mi50-docker-storage.sh"
 mi50_check_docker_storage "$BUILDER_ROOT" headless
 [ -s /etc/machine-id ] || fail 'Persistent /etc/machine-id is required for cross-stage builder identity.'
 BUILDER_NAME="local-$(hostname -s 2>/dev/null || hostname)"
-RUN_ATTEMPT=1
-RUN_ROOT="$BUILDER_ROOT/mi50-bringup-runs/$RUN_ID-$RUN_ATTEMPT-$SOURCE_SHA"
 CI_EVIDENCE_DIR="$BUILDER_ROOT/mi50-bringup-ci-evidence"
-CI_EVIDENCE_PATH="$CI_EVIDENCE_DIR/$RUN_ID.json"
+if [ "$RESUME" -eq 1 ]; then
+  RUN_ROOT=$(realpath "$RESUME_RUN_DIR") || fail "Could not resolve resume run directory: $RESUME_RUN_DIR"
+  EXPECTED_RUN_NAME="$RUN_ID-$RUN_ATTEMPT-$BUILD_SOURCE_SHA"
+  [ "$(basename "$RUN_ROOT")" = "$EXPECTED_RUN_NAME" ] || fail "Resume run directory name must be $EXPECTED_RUN_NAME"
+  case "$RUN_ROOT" in "$BUILDER_ROOT"/mi50-bringup-runs/"$EXPECTED_RUN_NAME") ;; *) fail 'Resume run directory must be inside this builder root'; esac
+  [ -d "$RUN_ROOT/kernel" ] || fail 'Resume run has no retained kernel stage'
+  [ -s "$RUN_ROOT/kernel/attestation.json" ] || fail 'Resume run has no kernel attestation'
+  for stage in bootchain firmware image; do
+    [ ! -e "$RUN_ROOT/$stage" ] && [ ! -L "$RUN_ROOT/$stage" ] || fail "Resume refuses existing $stage stage data; preserve and inspect it first"
+  done
+  CI_EVIDENCE_PATH="$CI_EVIDENCE_DIR/$RUN_ID-$SOURCE_SHA.json"
+else
+  RUN_ROOT="$BUILDER_ROOT/mi50-bringup-runs/$RUN_ID-$RUN_ATTEMPT-$SOURCE_SHA"
+  CI_EVIDENCE_PATH="$CI_EVIDENCE_DIR/$RUN_ID.json"
+fi
 REPORT_DIR="$RUN_ROOT/image"
 
+if [ "$RESUME" -eq 1 ]; then
+  python3 "$REPO_ROOT/scripts/verify-mi50-bringup-stage-gates.py" \
+    --run-dir "$RUN_ROOT" --stages kernel \
+    --repo-commit "$BUILD_SOURCE_SHA" --armbian-commit "$MI50_ARMBIAN_FRAMEWORK_COMMIT" \
+    --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --runner-name "$BUILDER_NAME"
+  log "Validated retained kernel attestation for resume run $RUN_ID/$RUN_ATTEMPT."
+fi
+
 if [ "$CHECK_ONLY" -eq 1 ]; then
-  log 'Preflight passed. No Armbian source trees, component artifacts or image outputs were built.'
-  log "Exact source: $SOURCE_SHA"
+  log 'Preflight passed. No Armbian component or image build was started.'
+  log "Exact runner source: $SOURCE_SHA"
   log "Platform source identity: $BUILD_SOURCE_SHA"
-  log "Standard CI evidence: $CI_RUN_ID (all required jobs passed)"
+  log "Standard CI evidence: $CI_RUN_ID (all required jobs passed)" 
   log "Builder storage: $((FREE_KB / 1024 / 1024)) GiB free"
   log "Docker storage: $DOCKER_ROOT"
   exit 0
@@ -256,8 +300,12 @@ fi
 LOCK_HELD=1
 printf '%s' "$BASHPID" > "$LOCK_DIR/pid"
 
-if [ -e "$RUN_ROOT" ] || [ -L "$RUN_ROOT" ]; then
-  fail "Run directory already exists; refusing to overwrite: $RUN_ROOT"
+if [ "$RESUME" -eq 1 ]; then
+  [ -d "$RUN_ROOT" ] && [ ! -L "$RUN_ROOT" ] || fail "Resume run directory is missing or symlinked: $RUN_ROOT"
+else
+  if [ -e "$RUN_ROOT" ] || [ -L "$RUN_ROOT" ]; then
+    fail "Run directory already exists; refusing to overwrite: $RUN_ROOT"
+  fi
 fi
 if [ -e "$CI_EVIDENCE_PATH" ] || [ -L "$CI_EVIDENCE_PATH" ]; then
   fail "CI evidence path already exists: $CI_EVIDENCE_PATH"
@@ -287,8 +335,16 @@ export MI50_BUILD_SOURCE_COMMIT="$BUILD_SOURCE_SHA"
 log "Starting one-shot local build $RUN_ID."
 log "Builder identity: $BUILDER_NAME (machine ID is recorded only as a SHA-256 fingerprint)."
 log "Free-CI evidence: $CI_EVIDENCE_PATH"
-log 'Stage 1/4: build and audit the Linux kernel artifact.'
-bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" kernel
+if [ "$RESUME" -eq 1 ]; then
+  log 'Stage 1/4: reusing the previously built and attested Linux kernel artifact.'
+  python3 "$REPO_ROOT/scripts/verify-mi50-bringup-stage-gates.py" \
+    --run-dir "$RUN_ROOT" --stages kernel \
+    --repo-commit "$BUILD_SOURCE_SHA" --armbian-commit "$MI50_ARMBIAN_FRAMEWORK_COMMIT" \
+    --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --runner-name "$BUILDER_NAME"
+else
+  log 'Stage 1/4: build and audit the Linux kernel artifact.'
+  bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" kernel
+fi
 log 'Stage 2/4: build and audit the RK3588 U-Boot/rkbin boot chain.'
 bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" bootchain
 log 'Stage 3/4: build and audit Armbian and Linux firmware.'
