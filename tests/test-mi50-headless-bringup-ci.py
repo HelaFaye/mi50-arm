@@ -282,6 +282,76 @@ READONLY_ARMBIAN_FIRMWARE_PIN_PRESERVED = (
     family_override_preserves_early_readonly_armbian_firmware_pin()
 )
 
+
+def late_radxa_override_runs_after_orangepi_board_hook() -> bool:
+    family = ROOT / "armbian/config/sources/families/rockchip-rk3588.conf"
+    with tempfile.TemporaryDirectory(prefix="mi50-rk3588-uboot-hook-test-") as temp:
+        root = Path(temp)
+        core_family = root / "src/config/sources/families/rockchip-rk3588.conf"
+        core_family.parent.mkdir(parents=True)
+        core_family.write_text(
+            """BOOTPATCHDIR="radxa-family-default"
+function prepare_boot_configuration() {
+    if [[ "$BOOT_SCENARIO" == "spl-blobs" ]]; then
+        declare -g UBOOT_TARGET_MAP="BL31=/rkbin/bl31.elf spl/u-boot-spl.bin u-boot.dtb u-boot.itb;;idbloader.img u-boot.itb"
+    else
+        declare -g UBOOT_TARGET_MAP="BL31=bl31.elf;;u-boot-rockchip.bin"
+    fi
+}
+function uboot_custom_postprocess() { :; }
+function write_uboot_platform() { :; }
+function write_uboot_platform_mtd() { :; }
+""",
+            encoding="utf-8",
+        )
+        script = r"""
+set -e
+SRC=$1
+BOARD=orangepi5-plus
+BRANCH=current
+BOOTCONFIG=orangepi-5-plus-rk3588_defconfig
+display_alert() { :; }
+source "$2"
+
+# Model the pinned Armbian board-level hook: it switches to upstream U-Boot
+# and removes the core SPL writer hooks after the family files were sourced.
+post_family_config__orangepi5plus_use_mainline_uboot() {
+    declare -g BOOT_SCENARIO="tpl-blob-atf-mainline"
+    declare -g BOOTSOURCE="https://github.com/u-boot/u-boot.git"
+    declare -g BOOTBRANCH="tag:v2026.01"
+    declare -g UBOOT_TARGET_MAP="BL31=bl31.elf;;u-boot-rockchip.bin u-boot-rockchip-spi.bin"
+    unset uboot_custom_postprocess write_uboot_platform write_uboot_platform_mtd
+}
+post_family_config__orangepi5plus_use_mainline_uboot
+
+[[ "$BOOTSOURCE" == "https://github.com/u-boot/u-boot.git" ]]
+[[ "$BOOTBRANCH" == "tag:v2026.01" ]]
+! declare -F uboot_custom_postprocess >/dev/null
+
+post_family_config__900_mi50_restore_pinned_radxa_uboot
+
+[[ "$BOOTSOURCE" == "$EXPECTED_UBOOT_SOURCE" ]]
+[[ "$BOOTBRANCH" == "$EXPECTED_UBOOT_REF" ]]
+[[ "$BOOT_SCENARIO" == "spl-blobs" ]]
+[[ "$BOOTDIR" == "u-boot-orangepi5-plus" ]]
+[[ "$UBOOT_TARGET_MAP" == *idbloader.img* ]]
+[[ "$UBOOT_TARGET_MAP" == *u-boot.itb* ]]
+[[ $(type -t uboot_custom_postprocess) == function ]]
+[[ $(type -t write_uboot_platform) == function ]]
+[[ $(type -t write_uboot_platform_mtd) == function ]]
+"""
+        env = os.environ.copy()
+        env["EXPECTED_UBOOT_SOURCE"] = PINS["MI50_UBOOT_SOURCE_URL"]
+        env["EXPECTED_UBOOT_REF"] = PINS["MI50_UBOOT_REF"]
+        result = subprocess.run(
+            ["bash", "-c", script, "mi50-rk3588-hook-test", str(root / "src"), str(family)],
+            env=env, check=False, capture_output=True, text=True,
+        )
+        return result.returncode == 0
+
+
+LATE_RADXA_UBOOT_OVERRIDE_PASSES = late_radxa_override_runs_after_orangepi_board_hook()
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -297,6 +367,12 @@ checks = {
     "U-Boot source resolves to Radxa's configured branch": (
         PINS["MI50_UBOOT_SOURCE_URL"] == "https://github.com/radxa/u-boot.git"
         and PINS["MI50_UBOOT_REF"] == "commit:" + PINS["MI50_UBOOT_COMMIT"]
+    ),
+    "late MI50 hook overrides Orange Pi mainline U-Boot and restores SPL packaging": (
+        LATE_RADXA_UBOOT_OVERRIDE_PASSES
+        and "post_family_config__900_mi50_restore_pinned_radxa_uboot" in FAMILY
+        and "rk3588-u-boot-post-family-hook" in AUDIT
+        and "rk3588-u-boot-spl-blobs-scenario" in AUDIT
     ),
     "Armbian readonly firmware ref is passed through the early CLI and not redeclared by the family override": (
         READONLY_ARMBIAN_FIRMWARE_PIN_PRESERVED
