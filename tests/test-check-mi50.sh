@@ -62,7 +62,7 @@ mkroot() {
   echo 0x66a1 > "$dev/device"
   if [[ $opts == *" bigbar "* || $opts == *" bigbar-noflags "* ]]; then
     if [[ $opts == *" bigbar-noflags "* ]]; then
-      printf '0x0000000000000000 0x00000007ffffffff 0x0000000000000000\n' > "$dev/resource"
+      printf '0x0000000000000000 0x00000003ffffffff 0x0000000000000000\n' > "$dev/resource"
     else
       printf '0x0000000000000000 0x00000007ffffffff 0x000000000014220c\n' > "$dev/resource"
     fi
@@ -71,7 +71,11 @@ mkroot() {
     printf '0x0000000900000000 0x000000090fffffff 0x000000000014220c\n' > "$dev/resource"
   fi
   printf '0x0000000000000000 0x0000000000000000 0x0000000000000000\n' >> "$dev/resource"
-  printf '0x0000000910000000 0x00000009101fffff 0x000000000014220c\n' >> "$dev/resource"
+  if [[ $opts == *" bigbar-noflags "* ]]; then
+    printf '0x0000000000000000 0x0000000000000000 0x0000000000000000\n' >> "$dev/resource"
+  else
+    printf '0x0000000910000000 0x00000009101fffff 0x000000000014220c\n' >> "$dev/resource"
+  fi
   printf '0x0000000000000000 0x0000000000000000 0x0000000000000000\n' >> "$dev/resource"
   printf '0x0000000000000000 0x0000000000000000 0x0000000000000000\n' >> "$dev/resource"
   printf '0x00000000f0200000 0x00000000f027ffff 0x0000000000040200\n' >> "$dev/resource"
@@ -95,17 +99,49 @@ mkroot() {
 LnkCap: Port #0, Speed 16GT/s, Width x16
 LnkSta: Speed 16GT/s, Width x16
 P
-  cat > "$r/mock/lspci-device-vvv" <<'P'
+  if [[ $opts == *" bigbar "* || $opts == *" bigbar-noflags "* ]]; then
+    if [[ $opts == *" bigbar-noflags "* ]]; then
+      BAR0_SIZE=16G
+    else
+      BAR0_SIZE=32G
+    fi
+    cat > "$r/mock/lspci-device-vvv" <<P
 Control: I/O- Mem+ BusMaster-
-Region 0: Memory at <unassigned> (64-bit, prefetchable) [size=16G]
+Region 0: Memory at <unassigned> (64-bit, prefetchable) [size=$BAR0_SIZE]
 Region 2: Memory at <unassigned> (64-bit, prefetchable) [size=2M]
 Region 5: Memory at f0200000 (32-bit, non-prefetchable) [size=512K]
+LnkCap: Port #0, Speed 16GT/s, Width x16
+LnkSta: Speed 16GT/s, Width x16
 P
+  elif [[ $opts == *" mem-disabled "* ]]; then
+    cat > "$r/mock/lspci-device-vvv" <<'P'
+Control: I/O- Mem- BusMaster-
+Region 0: Memory at 0x0000000900000000 (64-bit, prefetchable) [size=256M]
+Region 2: Memory at 0x0000000910000000 (64-bit, prefetchable) [size=2M]
+Region 5: Memory at f0200000 (32-bit, non-prefetchable) [size=512K]
+LnkCap: Port #0, Speed 16GT/s, Width x16
+LnkSta: Speed 16GT/s, Width x16
+P
+  else
+    cat > "$r/mock/lspci-device-vvv" <<'P'
+Control: I/O- Mem+ BusMaster+
+Region 0: Memory at 0x0000000900000000 (64-bit, prefetchable) [size=256M]
+Region 2: Memory at 0x0000000910000000 (64-bit, prefetchable) [size=2M]
+Region 5: Memory at f0200000 (32-bit, non-prefetchable) [size=512K]
+LnkCap: Port #0, Speed 16GT/s, Width x16
+LnkSta: Speed 16GT/s, Width x16
+P
+  fi
   if [[ $opts == *" ringfail "* ]]; then
     echo "[    5.1] amdgpu 0004:41:00.0: [drm:amdgpu_ring_test_helper [amdgpu]] *ERROR* ring gfx test failed (-110)" > "$r/mock/dmesg"
+  elif [[ $opts == *" mailbox-all-ones "* ]]; then
+    cat > "$r/mock/dmesg" <<'D'
+[    5.1] amdgpu 0004:41:00.0: SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]=0xffffffff all_ones=1 VF=1 IOV=1 PCI_COMMAND_status=0 PCI_COMMAND=0x0002 Mem=1 BusMaster=0 BAR0={start=0x0,end=0x3ffffffff,flags=0x0} BAR2={start=0x0,end=0x0,flags=0x0} BAR5={start=0xf0200000,end=0xf027ffff,flags=0x40200}
+[    5.2] amdgpu 0004:41:00.0: MCBP diagnostic: parameter=-1 detected_vf=1 enabled=1
+D
   elif [[ $opts == *" mailbox "* ]]; then
     cat > "$r/mock/dmesg" <<'D'
-[    5.1] amdgpu 0004:41:00.0: SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER=0x00000001 VF=1 IOV=0
+[    5.1] amdgpu 0004:41:00.0: SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]=0x00000001 all_ones=0 VF=1 IOV=0 PCI_COMMAND_status=0 PCI_COMMAND=0x0002 Mem=1 BusMaster=0 BAR0={start=0x900000000,end=0x90fffffff,flags=0x14220c} BAR2={start=0x910000000,end=0x9101fffff,flags=0x14220c} BAR5={start=0xf0200000,end=0xf027ffff,flags=0x40200}
 [    5.2] amdgpu 0004:41:00.0: MCBP diagnostic: parameter=-1 detected_vf=1 enabled=1
 [    5.3] amdgpu 0004:41:00.0: trn=2 ACK should not assert! wait again !
 D
@@ -113,11 +149,13 @@ D
     {
       echo "[    5.1] [drm] Initialized amdgpu 3.59.0 for 0004:41:00.0"
       if [[ $opts == *" bigbar-noflags "* ]]; then
-        echo "[    5.2] pci 0004:41:00.0: BAR 0 [mem size 0x400000000 64bit pref]: failed to assign"
-        echo "[    5.3] pci 0004:41:00.0: BAR 2 [mem size 0x00200000 64bit pref]: failed to assign"
+        echo "[    5.2] pci 0004:41:00.0: BAR 0: no space for [mem size 0x400000000 64bit pref]"
+        echo "[    5.3] pci 0004:41:00.0: BAR 0: failed to assign [mem size 0x400000000 64bit pref]"
+        echo "[    5.4] pci 0004:41:00.0: BAR 2: failed to assign [mem size 0x00200000 64bit pref]"
       fi
     } > "$r/mock/dmesg"
   fi
+
   cat > "$r/mock/rocminfo-output" <<'R'
 *******
 Agent 1
@@ -174,7 +212,7 @@ check() { # check <root> -> sets OUT, RC
 
 mkroot "$WORK/healthy"; check "$WORK/healthy"
 run "healthy non-coherent RK3588" 0 '\\[PASS\\] found .*1002:66a1' 'PASS\\] upstream link is Gen3 x4' \\
-    'PCI command: Control: I/O- Mem\\+ BusMaster-' \\
+    'PCI command: Control: I/O- Mem\\+ BusMaster+' \\
     'BAR0 raw resource:' 'BAR2 raw resource:' 'BAR5 raw resource:' \\
     'Endpoint capability: LnkCap: Port #0, Speed 16GT/s, Width x16' \\
     'BAR0: 0x0000000900000000  256 MiB' 'BAR5: .*512 KiB' 'NOT DMA-coherent' 'PASS\\] amdgpu is bound' \\
@@ -242,6 +280,15 @@ run "Vega20 VF classification and stuck mailbox are hard failures" 1 \\
 mkroot "$WORK/kfd-no-gpu"; rm -f "$WORK/kfd-no-gpu/sys/class/kfd/kfd/topology/nodes/1/properties"; check "$WORK/kfd-no-gpu"
 run "/dev/kfd without gfx906 topology is rejected" 1 \\
     '/dev/kfd exists but KFD topology has no registered gfx906 GPU node'
+
+mkroot "$WORK/mailbox-all-ones" mailbox-all-ones; check "$WORK/mailbox-all-ones"
+run "all-ones VF register read is diagnosed as a possible BAR5 MMIO failure" 1 \
+    'mmRCC_IOV_FUNC_IDENTIFIER returned 0xffffffff' \
+    'VF bit may be a false positive'
+
+mkroot "$WORK/mem-disabled" mem-disabled; check "$WORK/mem-disabled"
+run "PCI memory decoding disabled is a hard failure" 1 \
+    'PCI memory decoding is disabled'
 
 mkroot "$WORK/bigbar100" bigbar vbios=113-D1631711-100; check "$WORK/bigbar100"
 run "fixed-BAR VBIOS cannot fit" 1 'FAIL\] VBIOS 113-D1631711-100 has no Resizable BAR' '113-D1631700-111'
