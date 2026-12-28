@@ -929,11 +929,21 @@ was added.
 
 The failed boot-chain evidence remains preserved under
 `mi50-bringup-runs/local-20261227T195950Z-1619137-1-cc82aff216c9cce86785b89d571647857ef26104/bootchain`.
-Do not overwrite or delete it. The corrected source has not yet been run
-through local shell/test validation or another Armbian U-Boot build. The next
-attempt must use a fresh immutable MI50 source snapshot and a new run ID/run
-directory; re-audit and re-attest the retained kernel output under the new
-builder commit before starting bootchain. Do not start firmware or image
-assembly until the new boot-chain audit and attestation pass. No firmware
-package, final image, physical board boot, MI50 PCIe/KFD, or GPU runtime
-validation has been completed by this attempt.
+Do not overwrite or delete it. The next source snapshot was pulled and validated locally on the x86-64
+Arch builder. Snapshot `bc5e45020af0a11f574bc3cdbe093b2fc2399625` was clean;
+`bash -n scripts/prepare-mi50-bringup-image.sh`,
+`tests/test-mi50-headless-bringup-ci.py`, and
+`tests/test-mi50-headless-ci-evidence.py` all passed. The staged family
+override's SHA-256 matched the exact legacy fixture and was migrated
+successfully. The preparation helper then completed profile and provenance
+staging in the retained pinned Armbian checkout. No new Armbian component build
+has yet started.
+
+The next action is to create a new run directory, copy the preserved kernel
+build logs into its kernel evidence directory, re-run the kernel audit with
+the new builder/auditor commit but original platform source commit and
+four-thread build provenance, issue a new hash-bound kernel attestation, and
+verify the new run's kernel gate. Only then may the boot-chain stage start,
+using at least six threads. The previous failed boot-chain report/logs remain
+untouched. No new U-Boot package, firmware package, final image, physical
+board boot, MI50 PCIe/KFD, or GPU runtime validation has been completed.
