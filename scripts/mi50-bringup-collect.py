@@ -167,6 +167,84 @@ def make_summary(document: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+
+def sync_report(run_dir: Path, output_root: Path) -> None:
+    """Flush the report payload and directory entries before the optional MMIO probe."""
+    for path in run_dir.iterdir():
+        if path.is_file() and not path.is_symlink():
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    for directory in (run_dir, output_root):
+        fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    os.sync()
+
+
+def run_pci_helper(arguments: list[str], timeout: int = 20) -> dict[str, Any]:
+    helper = Path(__file__).with_name("mi50-bringup-pci.py")
+    try:
+        result = subprocess.run(
+            [sys.executable, str(helper), *arguments],
+            text=True, errors="replace", capture_output=True,
+            timeout=timeout, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "helper-timeout", "reason": f"helper exceeded {timeout}s"}
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return {
+            "status": "helper-error",
+            "returncode": result.returncode,
+            "stdout": result.stdout[-2000:],
+            "stderr": result.stderr[-2000:],
+        }
+    if result.returncode != 0:
+        payload["helper_returncode"] = result.returncode
+        payload["helper_stderr"] = result.stderr[-2000:]
+    return payload
+
+
+def parse_kernel_vega20_diagnostics(dmesg_text: str) -> dict[str, Any]:
+    lines = dmesg_text.splitlines()
+    vf_lines = [line.strip() for line in lines if "SR-IOV diagnostic:" in line]
+    mcbp_lines = [line.strip() for line in lines if "MCBP diagnostic:" in line]
+    pattern = re.compile(
+        r"mmRCC_IOV_FUNC_IDENTIFIER\[0x([0-9a-f]+)\]=0x([0-9a-f]+).*?"
+        r"all_ones=(\d+)\s+VF=(\d+)\s+IOV=(\d+).*?"
+        r"PCI_COMMAND_status=(-?\d+)\s+PCI_COMMAND=0x([0-9a-f]+)\s+"
+        r"Mem=(\d+)\s+BusMaster=(\d+)", re.IGNORECASE,
+    )
+    parsed = []
+    for line in vf_lines:
+        match = pattern.search(line)
+        if match:
+            parsed.append({
+                "register_index": "0x" + match.group(1).lower(),
+                "value": "0x" + match.group(2).lower(),
+                "all_ones": match.group(3) == "1",
+                "vf_bit": match.group(4) == "1",
+                "iov_bit": match.group(5) == "1",
+                "pci_command_status": int(match.group(6)),
+                "pci_command": "0x" + match.group(7).lower(),
+                "memory_enabled": match.group(8) == "1",
+                "bus_master_enabled": match.group(9) == "1",
+                "raw_line": line,
+            })
+    return {
+        "raw_register_lines": vf_lines,
+        "parsed_register_reads": parsed,
+        "mcbp_lines": mcbp_lines,
+        "status": "captured" if vf_lines else "diagnostic kernel patch not present or no Vega20 probe line",
+    }
+
+
 def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[str, Any]:
     pci = wait_for_gpu(wait_seconds)
     model = read_text(Path("/proc/device-tree/model"))
@@ -257,6 +335,9 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
         },
         "gpu": gpu,
         "pci_devices": pci,
+        "pci_diagnostics": {},
+        "kernel_vega20_diagnostics": {"status": "pending"},
+        "bar5_userspace_probe": {"status": "baseline-pending"},
         "kernel_config": config_values,
         "firmware_files": firmware,
         "source_manifest": {},
@@ -280,6 +361,19 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
     for name, result in captures.items():
         save_command(run_dir, name, result)
     (run_dir / "10-kernel-config.txt").write_text(config, encoding="utf-8")
+    if gpu:
+        document["pci_diagnostics"] = run_pci_helper([
+            "snapshot", "--bdf", gpu["bdf"], "--output-dir", str(run_dir)
+        ])
+    else:
+        document["pci_diagnostics"] = {"status": "GPU not enumerated; PCI/VBIOS metadata unavailable"}
+    document["kernel_vega20_diagnostics"] = parse_kernel_vega20_diagnostics(
+        captures["06-dmesg.txt"].get("stdout", "")
+    )
+    (run_dir / "18-bar5-probe.json").write_text(
+        json.dumps({"status": "not run; baseline report is being synced"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
     (run_dir / "13-check-mi50.txt").write_text(check_output, encoding="utf-8", errors="replace")
     (run_dir / "14-device-tree.txt").write_text(
         f"model: {model}\ncompatible: {compatible}\n", encoding="utf-8"
@@ -300,6 +394,32 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
     finally:
         if temporary.is_symlink():
             temporary.unlink()
+
+    # All PCI/sysfs/dmesg/VBIOS metadata and kernel VF/MCBP diagnostics are
+    # durable before the optional BAR5 read is attempted.
+    sync_report(run_dir, output_root)
+    if gpu:
+        probe = run_pci_helper(["probe-bar5", "--bdf", gpu["bdf"], "--timeout", "8"], timeout=12)
+    else:
+        probe = {"status": "skipped", "reason": "GPU was not enumerated"}
+    document["bar5_userspace_probe"] = probe
+    (run_dir / "18-bar5-probe.json").write_text(json.dumps(probe, indent=2) + "\n", encoding="utf-8")
+    if probe.get("status") == "read":
+        if probe.get("all_ones"):
+            checks.append({"status": "FAIL", "message": "Userspace BAR5 VF-register read returned 0xffffffff; VF bit may be a false positive"})
+        elif probe.get("vf_bit"):
+            checks.append({"status": "WARN", "message": "Userspace BAR5 VF-register read is live but VF bit 0 is set"})
+        else:
+            checks.append({"status": "PASS", "message": "Userspace BAR5 VF-register read is live and VF bit 0 is clear"})
+    elif probe.get("status") != "skipped":
+        checks.append({"status": "WARN", "message": "Userspace BAR5 probe did not yield a register value; see 18-bar5-probe.json"})
+    document["counts"] = count_status(checks)
+    (run_dir / "results.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    (run_dir / "summary.txt").write_text(make_summary(document), encoding="utf-8")
+    for path in run_dir.iterdir():
+        if path.is_file() and not path.is_symlink():
+            path.chmod(0o600)
+    sync_report(run_dir, output_root)
     return document
 
 
