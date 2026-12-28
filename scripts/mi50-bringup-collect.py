@@ -152,6 +152,7 @@ def make_summary(document: dict[str, Any]) -> str:
     bars = pci.get("bars", {}) if isinstance(pci, dict) else {}
     resize = pci.get("resizable_bar", {}).get("resource0_resize", {}) if isinstance(pci, dict) else {}
     kernel_diag = document.get("kernel_vega20_diagnostics", {})
+    debugfs_mount = pci.get("amdgpu_vbios_debugfs", {}).get("mount", {}) if isinstance(pci, dict) else {}
     userspace_probe = document.get("bar5_userspace_probe", {})
     cached_roms = pci.get("amdgpu_vbios_debugfs", {}).get("cached_roms", []) if isinstance(pci, dict) else []
 
