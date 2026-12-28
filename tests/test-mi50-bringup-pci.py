@@ -140,6 +140,10 @@ def test_snapshot_and_cached_vbios(tmp: Path) -> tuple[Path, Path]:
     cached = result["amdgpu_vbios_debugfs"]["cached_roms"]
     require(len(cached) == 1 and cached[0]["status"] == "saved read-only cached VBIOS",
             "cached amdgpu_vbios blob was not saved")
+    require(cached[0]["reported_inode_size_bytes"] == len(option_rom_fixture()),
+            "fixture inode-size evidence should be retained")
+    require(cached[0]["actual_read_size_bytes"] == len(option_rom_fixture()),
+            "cached BIOS content size must come from bounded read, not inode size")
     rom = cached[0]["rom"]
     require(rom["pcir"]["vendor_id"] == "0x1002", "cached VBIOS PCIR vendor mismatch")
     require(rom["pcir"]["device_id"] == "0x66a1", "cached VBIOS PCIR device mismatch")
