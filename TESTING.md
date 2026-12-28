@@ -512,8 +512,20 @@ the exact prior family file is upgraded, while unknown or locally modified
 staged content is rejected and remains unchanged. The legacy fixture's
 SHA-256 is `87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92`.
 
-These new source changes and regressions have not yet been executed locally
-or by CI.
+Local validation on the x86-64 Arch builder then completed successfully:
+the exact branch snapshot `bc5e45020af0a11f574bc3cdbe093b2fc2399625` was
+clean, the shell syntax check passed, and both
+`tests/test-mi50-headless-bringup-ci.py` and
+`tests/test-mi50-headless-ci-evidence.py` passed all checks. The preparation
+helper migrated the already-staged family override after its SHA-256 matched
+the exact legacy fixture, and successfully restaged the headless profile and
+image provenance. This was staging and regression validation only; no new
+Armbian component build was started. The first next step is to re-audit the
+retained kernel package/logs in a fresh run directory using the new builder
+commit, create a new kernel attestation, and verify the kernel stage gate
+before starting the six-thread boot-chain build.
+
+
 
 Failed run evidence is retained at
 `mi50-bringup-runs/local-20261227T195950Z-1619137-1-cc82aff216c9cce86785b89d571647857ef26104/bootchain`.
