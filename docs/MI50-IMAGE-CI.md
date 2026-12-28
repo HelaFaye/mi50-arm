@@ -914,7 +914,11 @@ Source corrections on `feat/local-headless-bringup`:
   unrecognized content remains unchanged and rejected;
 - `5cf52a01665c4fc8510e450ae80dccf189fcdb50` and
   `c367179044593994afe697dd88be76e6c8d1f2ae` — correct and refine the
-  regression's shell-string handling.
+  regression's shell-string handling;
+- `2b882b408af4e7bee8436f1e311008ddc44efa7c` — give the migration
+  temporary a process-unique `${BASHPID}` suffix;
+- `3dbbf09e01990618bb162da528906d025c532f11` — assert that unique suffix
+  in the migration regression.
 
 The staged-profile helper previously rejected every mismatch, which would
 have blocked recovery because the existing Armbian checkout still contains
