@@ -105,6 +105,11 @@ def main() -> int:
             raise SystemExit(f"{stage}: builder_commit must be a full 40-character commit SHA")
         if audit.get("details", {}).get("builder_commit") != builder_commit:
             raise SystemExit(f"{stage}: audit/attestation builder commit mismatch")
+        auditor_commit = attestation.get("auditor_commit")
+        if not isinstance(auditor_commit, str) or len(auditor_commit) != 40 or any(ch not in "0123456789abcdef" for ch in auditor_commit):
+            raise SystemExit(f"{stage}: auditor_commit must be a full 40-character commit SHA")
+        if audit.get("details", {}).get("auditor_commit") != auditor_commit:
+            raise SystemExit(f"{stage}: audit/attestation auditor commit mismatch")
         if audit.get("repo_commit") != args.repo_commit or audit.get("armbian_commit") != args.armbian_commit:
             raise SystemExit(f"{stage}: audit report source commit mismatch")
         if str(audit.get("run_id")) != str(args.run_id):
