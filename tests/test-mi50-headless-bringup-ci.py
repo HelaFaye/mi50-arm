@@ -259,13 +259,25 @@ checks = {
         and 'CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT' in COMPONENT
         and 'CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT' in IMAGE
     ),
-    "component audit and attestation bind the selected build thread count": (
+    "component audit and attestation bind thread count and builder revision": (
         '"--build-threads", type=int, required=True' in AUDIT
+        and '"--builder-commit", required=True' in AUDIT
         and 'audit.details["build_threads"] = args.build_threads' in AUDIT
+        and 'audit.details["builder_commit"] = args.builder_commit' in AUDIT
         and '--build-threads "$BUILD_THREADS"' in COMPONENT
+        and '--builder-commit "$REPO_SHA"' in COMPONENT
         and '"build_threads": int(os.environ["MI50_BUILD_THREADS"])' in COMPONENT
+        and '"builder_commit": os.environ["MI50_BUILDER_COMMIT"]' in COMPONENT
         and "minimum_threads = 4 if stage == \"kernel\" else 6" in GATES
         and 'audit.get("details", {}).get("build_threads") != build_threads' in GATES
+        and 'audit.get("details", {}).get("builder_commit") != builder_commit' in GATES
+    ),
+    "resumed stages separate platform source identity from current runner commit": (
+        "MI50_BUILD_SOURCE_COMMIT" in LOCAL
+        and "BUILD_SOURCE_SHA" in COMPONENT
+        and "BUILD_SOURCE_SHA" in IMAGE
+        and '"builder_commit": os.environ["REPO_SHA"]' in IMAGE
+        and 'attestation.get("audit_report", "")' in IMAGE
     ),
     "component auditor verifies the readonly firmware pin from Armbian's CLI log": (
         AUDIT.count("self.verify_armbian_firmware_cli_pin(pins, build_log)") == 3
