@@ -441,3 +441,33 @@ remain in the same audited run while boot-chain and firmware use the corrected
 six-thread builder revision. The image stage resolves the kernel audit report
 through the hash-bound kernel attestation rather than assuming its filename is
 `audit.json`.
+
+### 2026-12-28 — guarded local resume of the retained kernel build
+
+The recovered kernel audit at `kernel/audit-recovered-v3.json` passed 21/21
+checks, including byte-identical canonical/staged GTT patch hashes and a clean
+reverse-check against the built Linux source. The kernel artifacts remain the
+original Linux 6.18.70 output; no kernel rebuild was started.
+
+Added `attest-mi50-bringup-component.py` to create a stage attestation from an
+already completed passing report. It binds the source, builder and auditor
+commits separately; the run and runner identity; source-pin hash; thread count;
+and SHA-256/size of the audit report, build log and every package artifact.
+It refuses failed reports, changed artifacts and an existing attestation. A
+regression test exercises successful creation and verifies that a second
+attempt cannot overwrite the attestation.
+
+The local launcher now supports `--resume`. It still gates on successful
+standard CI for the current exact branch head, requires the original run ID,
+platform source SHA, existing run directory and existing pinned Armbian
+checkout, and validates the retained kernel attestation before resuming. It
+refuses existing boot-chain, firmware or image stage data. Component stage
+directories are created only after resource, thread-count and prior-attestation
+preflight checks succeed. Boot-chain, firmware and image builds default to six
+threads and record that selection in their audit/attestation or image manifest.
+
+The current branch head's standard CI is still queued. No new local component
+build has started. Once its required four jobs pass, use the documented
+`--resume --check-only` preflight followed by `--resume`; the kernel stage will
+be verified and reused, while only boot-chain, firmware and image are built.
+Physical Orange Pi 5 Plus and MI50 qualification remain untested.
