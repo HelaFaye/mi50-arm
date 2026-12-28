@@ -39,7 +39,7 @@ PCIe switch.
 Before changing the PCI configuration, capture the read-only inventory:
 
 ```bash
-GPU=$(lspci -D -nn -d 1002: | awk '/\\[1002:66a1\\]/ {print $1; exit}')
+GPU=$(lspci -D -nn -d 1002: | awk '/\[1002:66a1\]/ {print $1; exit}')
 sudo lspci -D -s "$GPU" -vvv
 sudo setpci -s "$GPU" COMMAND.w
 sudo cat "/sys/bus/pci/devices/$GPU/resource"
