@@ -891,6 +891,76 @@ class Audit:
             log=str(command_log),
         )
 
+        diagnostic_patch_name = "0002-amdgpu-log-vega20-sriov-detection"
+        diagnostic_patch_filename = f"{diagnostic_patch_name}.patch"
+        diagnostic_source_patch = self.repo_root / "patches" / diagnostic_patch_filename
+        diagnostic_staged_paths = sorted(
+            path for path in staged_patch_root.rglob(diagnostic_patch_filename) if path.is_file()
+        ) if staged_patch_root.is_dir() else []
+        diagnostic_staged_patch = diagnostic_staged_paths[0] if len(diagnostic_staged_paths) == 1 else None
+        diagnostic_source_sha256 = (
+            self.sha256(diagnostic_source_patch) if diagnostic_source_patch.is_file() else None
+        )
+        diagnostic_staged_sha256 = (
+            self.sha256(diagnostic_staged_patch) if diagnostic_staged_patch is not None else None
+        )
+        diagnostic_source_matches_staged = (
+            diagnostic_source_sha256 is not None
+            and diagnostic_staged_sha256 is not None
+            and diagnostic_source_sha256 == diagnostic_staged_sha256
+        )
+        try:
+            if not diagnostic_source_patch.is_file():
+                raise FileNotFoundError(
+                    f"Canonical Vega20 diagnostic patch is missing: {diagnostic_source_patch}"
+                )
+            if len(diagnostic_staged_paths) != 1:
+                raise FileNotFoundError(
+                    "Expected exactly one staged Vega20 diagnostic patch; found: "
+                    + ", ".join(str(path) for path in diagnostic_staged_paths)
+                )
+            if not diagnostic_source_matches_staged:
+                raise ValueError("Staged Vega20 diagnostic patch differs from canonical source")
+            self.git_at(
+                kernel_source,
+                ["apply", "--reverse", "--check", str(diagnostic_staged_patch)],
+            )
+            diagnostic_reverse_check_ok = True
+            diagnostic_patch_error = None
+        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+            diagnostic_reverse_check_ok = False
+            diagnostic_patch_error = str(exc)
+        self.check(
+            "vega20-sriov-diagnostic-patch-applied-to-kernel-source",
+            diagnostic_source_matches_staged and diagnostic_reverse_check_ok,
+            "The Vega20 VF/MCBP diagnostic patch matches its canonical SHA-256 and reverses cleanly against the built Linux source",
+            source_patch=str(diagnostic_source_patch),
+            staged_patch=str(diagnostic_staged_patch) if diagnostic_staged_patch is not None else None,
+            staged_patch_candidates=[str(path) for path in diagnostic_staged_paths],
+            source_patch_sha256=diagnostic_source_sha256,
+            staged_patch_sha256=diagnostic_staged_sha256,
+            source_matches_staged=diagnostic_source_matches_staged,
+            reverse_check_ok=diagnostic_reverse_check_ok,
+            reverse_check_error=diagnostic_patch_error,
+        )
+        self.check(
+            "vega20-sriov-diagnostic-patch-in-log",
+            diagnostic_patch_name in command_text,
+            "Armbian's raw component log records application of the diagnostic-only Vega20 VF/MCBP kernel patch",
+            patch=diagnostic_patch_name,
+            log=str(command_log),
+        )
+        self.check(
+            "vega20-sriov-diagnostic-objects-in-log",
+            "amdgpu_virt.o" in command_text and "amdgpu_device.o" in command_text,
+            "Armbian's raw component log records compilation of both AMDGPU objects instrumented by the Vega20 diagnostic patch",
+            objects=[
+                "drivers/gpu/drm/amd/amdgpu/amdgpu_virt.o",
+                "drivers/gpu/drm/amd/amdgpu/amdgpu_device.o",
+            ],
+            log=str(command_log),
+        )
+
         artifact = self.latest_package("kernel-rockchip64-current_*.tar")
         self.record_artifact(artifact, "kernel-deb-tar")
         with tempfile.TemporaryDirectory(prefix="mi50-kernel-audit-") as tmp:
