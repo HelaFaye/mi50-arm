@@ -123,7 +123,7 @@ if [ "$RESUME" -eq 1 ]; then
   RUN_ID=$RESUME_RUN_ID
   RUN_ATTEMPT=$RESUME_RUN_ATTEMPT
 else
-  RUN_ID="local-$RUN_STAMP-$"
+  RUN_ID="local-$RUN_STAMP-$BASHPID"
   RUN_ATTEMPT=1
 fi
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mi50-headless-local.XXXXXX")
