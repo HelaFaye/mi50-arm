@@ -200,13 +200,13 @@ def test_kernel_diagnostic_parser_and_summary() -> None:
             "pci_command": {"hex": "0x0002", "memory_enabled": True, "bus_master_enabled": False},
             "bars": {"BAR0": {"start": 0, "end": 0, "size_bytes": 0, "flags": 0, "assigned": False}, "BAR2": {"start": 0, "end": 0, "size_bytes": 0, "flags": 0, "assigned": False}, "BAR5": {"start": 0xf0200000, "end": 0xf027ffff, "size_bytes": 0x80000, "flags": 0x40200, "assigned": True}},
             "resizable_bar": {"resource0_resize": {"raw": "0000000000000100", "supports_256mib": True}},
-            "vbios_version": "113-D1631711-100", "amdgpu_vbios_debugfs": {"cached_roms": [{"report_file": "17-vbios-cache-0.rom"}]},
+            "vbios_version": "113-D1631711-100", "amdgpu_vbios_debugfs": {"mount": {"status": "mounted-read-only", "mount_readonly": True}, "cached_roms": [{"report_file": "17-vbios-cache-0.rom"}]},
         },
         "kernel_vega20_diagnostics": parsed, "bar5_userspace_probe": {"status": "read", "value": "0xffffffff"},
         "checks": [{"status": "FAIL", "message": "all-ones register read"}], "counts": {"PASS": 0, "WARN": 0, "FAIL": 1},
     }
     summary = COLLECTOR.make_summary(document)
-    for token in ("PCI_COMMAND=0x0002", "BusMaster=False", "BAR0:", "BAR2:", "BAR5:", "resource0_resize=0000000000000100", "VBIOS version=113-D1631711-100", vf_line, mcbp_line, "BAR5 userspace value=0xffffffff"):
+    for token in ("PCI_COMMAND=0x0002", "BusMaster=False", "BAR0:", "BAR2:", "BAR5:", "resource0_resize=0000000000000100", "VBIOS version=113-D1631711-100", "debugfs mount=mounted-read-only read_only=True", vf_line, mcbp_line, "BAR5 userspace value=0xffffffff"):
         require(token in summary, f"summary omits {token!r}")
 
 def main() -> None:
