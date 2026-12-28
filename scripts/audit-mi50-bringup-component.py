@@ -126,7 +126,7 @@ def firmware_cache_command_log_evidence(
             and tag_match.group("armbian") == armbian_commit[:4]
             and tag_match.group("linux") == linux_commit[:4]
             and framework_hash
-            and tag_match.group("framework") == framework_hash[:5]
+            and tag_match.group("framework") == framework_hash[:4]
         ),
         "oras_manifest_reference": oras_refs == [artifact_ref],
         "remote_cache_manifest": (
