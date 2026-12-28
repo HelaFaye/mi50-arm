@@ -116,7 +116,7 @@ TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
 [ -s "$RKBIN_PATCH" ] || fail "Missing immutable rkbin source patch: $RKBIN_PATCH"
 [ -s "$TMP_PATCH" ] || fail "Missing Docker .tmp compatibility patch: $TMP_PATCH"
 git -C "$CLEAN" apply --check "$RKBIN_PATCH" || fail 'Pinned rkbin source patch does not apply to the pinned Armbian framework'
-git -C "$CLEAN" apply --check "$TMP_PATCH" || fail 'Docker .tmp patch does not apply to the pinned Armbian framework'
+git -C "$CLEAN" apply --unidiff-zero --check "$TMP_PATCH" || fail 'Docker .tmp patch does not apply to the pinned Armbian framework'
 
 TMP_MOUNTED=0
 RKBIN_PATCH_APPLIED=0
@@ -135,8 +135,8 @@ cleanup() {
     rm -f -- "$TMP_DISK" || rc=1
   fi
   if [ "$TMP_MOUNTED" -eq 0 ] && [ "$TMP_PATCH_APPLIED" -eq 1 ]; then
-    if git -C "$CLEAN" apply --reverse --check "$TMP_PATCH" >/dev/null 2>&1; then
-      git -C "$CLEAN" apply --reverse "$TMP_PATCH" || rc=1
+    if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$TMP_PATCH" >/dev/null 2>&1; then
+      git -C "$CLEAN" apply --unidiff-zero --reverse "$TMP_PATCH" || rc=1
       TMP_PATCH_APPLIED=0
     else
       printf '[mi50-bringup-component] WARNING: refusing to reverse a changed Docker .tmp patch\n' >&2
@@ -158,7 +158,7 @@ trap cleanup EXIT
 
 git -C "$CLEAN" apply "$RKBIN_PATCH"
 RKBIN_PATCH_APPLIED=1
-git -C "$CLEAN" apply "$TMP_PATCH"
+git -C "$CLEAN" apply --unidiff-zero "$TMP_PATCH"
 TMP_PATCH_APPLIED=1
 
 mkdir -p "$TMP_PATH"
@@ -221,8 +221,8 @@ cp -- "$BUILD_LOG" "$STAGE_DIR/armbian-build.log.ans"
 
 sudo -n umount "$TMP_PATH"
 TMP_MOUNTED=0
-if git -C "$CLEAN" apply --reverse --check "$TMP_PATCH" >/dev/null 2>&1; then
-  git -C "$CLEAN" apply --reverse "$TMP_PATCH"
+if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$TMP_PATCH" >/dev/null 2>&1; then
+  git -C "$CLEAN" apply --unidiff-zero --reverse "$TMP_PATCH"
   TMP_PATCH_APPLIED=0
 else
   fail 'Docker .tmp source no longer matches the reversible patch'

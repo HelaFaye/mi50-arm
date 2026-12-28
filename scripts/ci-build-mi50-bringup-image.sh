@@ -98,7 +98,7 @@ IMAGE_TMP_PATCH="$REPO_ROOT/armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.p
 RKBIN_SOURCE_PATCH="$REPO_ROOT/armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch"
 [ -s "$IMAGE_TMP_PATCH" ] || fail "Missing Armbian .tmp compatibility patch: $IMAGE_TMP_PATCH"
 [ -s "$RKBIN_SOURCE_PATCH" ] || fail "Missing Armbian rkbin source pin patch: $RKBIN_SOURCE_PATCH"
-git -C "$CLEAN" apply --check "$IMAGE_TMP_PATCH" || fail 'Armbian .tmp bind-mount patch does not apply cleanly to the pinned framework'
+git -C "$CLEAN" apply --unidiff-zero --check "$IMAGE_TMP_PATCH" || fail 'Armbian .tmp bind-mount patch does not apply cleanly to the pinned framework'
 git -C "$CLEAN" apply --check "$RKBIN_SOURCE_PATCH" || fail 'Armbian rkbin source pin patch does not apply cleanly to the pinned framework'
 
 IMAGE_TMP_MOUNTED=0
@@ -119,8 +119,8 @@ cleanup() {
     rm -f -- "$TMP_DISK" || rc=1
   fi
   if [ "$IMAGE_TMP_MOUNTED" -eq 0 ] && [ "$IMAGE_TMP_PATCH_APPLIED" -eq 1 ]; then
-    if git -C "$CLEAN" apply --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
-      git -C "$CLEAN" apply --reverse "$IMAGE_TMP_PATCH" || rc=1
+    if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
+      git -C "$CLEAN" apply --unidiff-zero --reverse "$IMAGE_TMP_PATCH" || rc=1
       IMAGE_TMP_PATCH_APPLIED=0
     else
       printf '[mi50-bringup-build] WARNING: refusing to reverse a changed Armbian .tmp patch; inspect %s\n' "$CLEAN" >&2
@@ -142,7 +142,7 @@ trap cleanup EXIT
 
 git -C "$CLEAN" apply "$RKBIN_SOURCE_PATCH"
 RKBIN_SOURCE_PATCH_APPLIED=1
-git -C "$CLEAN" apply "$IMAGE_TMP_PATCH"
+git -C "$CLEAN" apply --unidiff-zero "$IMAGE_TMP_PATCH"
 IMAGE_TMP_PATCH_APPLIED=1
 
 mkdir -p "$TMP_PATH"
@@ -176,8 +176,8 @@ log 'Building the Orange Pi 5 Plus headless Resolute image through Armbian Docke
 
 sudo -n umount "$TMP_PATH"
 IMAGE_TMP_MOUNTED=0
-if git -C "$CLEAN" apply --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
-  git -C "$CLEAN" apply --reverse "$IMAGE_TMP_PATCH"
+if git -C "$CLEAN" apply --unidiff-zero --reverse --check "$IMAGE_TMP_PATCH" >/dev/null 2>&1; then
+  git -C "$CLEAN" apply --unidiff-zero --reverse "$IMAGE_TMP_PATCH"
   IMAGE_TMP_PATCH_APPLIED=0
 else
   fail 'Armbian .tmp source no longer matches the reversible compatibility patch'
