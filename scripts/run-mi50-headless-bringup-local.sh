@@ -21,6 +21,7 @@ Environment:
   MI50_SOURCE_REF       Git branch to pull (default: main).
   MI50_BUILDER_ROOT     Persistent build storage (default: $HOME/mi50-builder).
   MI50_BUILD_THREADS    Armbian build threads (default/minimum: 6).
+  MI50_BUILD_SOURCE_COMMIT  Optional platform source identity for resuming a prior run.
   MI50_ARMBIAN_BUILD_ROOT
                         Optional existing pinned checkout below ArmbianOPi5.
   GH_TOKEN or GITHUB_TOKEN  Optional GitHub token for Actions API rate limits.
@@ -143,6 +144,9 @@ log 'Resolving the current source branch head from GitHub.'
 SOURCE_LINE=$(git ls-remote "$REPO_URL" "refs/heads/$SOURCE_REF" | awk 'NR == 1 {print $1}')
 [[ "$SOURCE_LINE" =~ ^[0-9a-f]{40}$ ]] || fail "Could not resolve refs/heads/$SOURCE_REF from $REPO_URL."
 SOURCE_SHA=$SOURCE_LINE
+BUILD_SOURCE_SHA=$(printenv MI50_BUILD_SOURCE_COMMIT 2>/dev/null || true)
+[ -n "$BUILD_SOURCE_SHA" ] || BUILD_SOURCE_SHA=$SOURCE_SHA
+[[ "$BUILD_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "MI50_BUILD_SOURCE_COMMIT must be a full 40-character SHA: $BUILD_SOURCE_SHA"
 SOURCE_DIR="$BUILDER_ROOT/source/mi50-arm-$SOURCE_SHA"
 mkdir -p "$BUILDER_ROOT/source"
 
@@ -182,6 +186,7 @@ done
 PINS_SHA256=$(sha256sum "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env" | awk '{print $1}')
 
 log "Pulled mi50-arm source: $SOURCE_SHA"
+log "MI50 platform source identity: $BUILD_SOURCE_SHA"
 log "Armbian framework: $MI50_ARMBIAN_FRAMEWORK_COMMIT"
 log "Linux kernel: $MI50_KERNEL_SOURCE_COMMIT"
 log "Radxa U-Boot: $MI50_UBOOT_COMMIT"
@@ -238,6 +243,7 @@ REPORT_DIR="$RUN_ROOT/image"
 if [ "$CHECK_ONLY" -eq 1 ]; then
   log 'Preflight passed. No Armbian source trees, component artifacts or image outputs were built.'
   log "Exact source: $SOURCE_SHA"
+  log "Platform source identity: $BUILD_SOURCE_SHA"
   log "Standard CI evidence: $CI_RUN_ID (all required jobs passed)"
   log "Builder storage: $((FREE_KB / 1024 / 1024)) GiB free"
   log "Docker storage: $DOCKER_ROOT"
@@ -276,6 +282,7 @@ export MI50_CI_EVIDENCE_PATH="$CI_EVIDENCE_PATH"
 export GITHUB_SHA="$SOURCE_SHA"
 export GITHUB_RUN_ID="$RUN_ID"
 export GITHUB_RUN_ATTEMPT="$RUN_ATTEMPT"
+export MI50_BUILD_SOURCE_COMMIT="$BUILD_SOURCE_SHA"
 
 log "Starting one-shot local build $RUN_ID."
 log "Builder identity: $BUILDER_NAME (machine ID is recorded only as a SHA-256 fingerprint)."
