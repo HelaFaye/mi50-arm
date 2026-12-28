@@ -749,6 +749,15 @@ def main() -> int:
     audit.details["build_threads"] = args.build_threads
     audit.details["builder_commit"] = args.builder_commit
     try:
+        audit.details["auditor_commit"] = audit.git_commit(audit.repo_root)
+    except Exception as exc:
+        audit.check(
+            "auditor-source-commit",
+            False,
+            "Auditor source checkout has a readable exact Git commit",
+            error=f"{type(exc).__name__}: {exc}",
+        )
+    try:
         pins = audit.load_pins()
         if args.stage == "kernel":
             command_log = args.command_log or (args.build_log.parent / "command.log")
