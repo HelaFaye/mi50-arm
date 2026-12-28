@@ -109,7 +109,7 @@ The latter unconditionally enables MCBP for a detected VF, overriding
 Before another kernel build, capture these read-only facts on the board:
 
 ```bash
-GPU=$(lspci -D -nn -d 1002: | awk '/\\[1002:66a1\\]/ {print $1; exit}')
+GPU=$(lspci -D -nn -d 1002: | awk '/\[1002:66a1\]/ {print $1; exit}')
 sudo lspci -D -s "$GPU" -vvv
 sudo setpci -s "$GPU" COMMAND.w
 sudo cat "/sys/bus/pci/devices/$GPU/resource"
