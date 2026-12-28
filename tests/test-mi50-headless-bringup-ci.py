@@ -358,11 +358,23 @@ checks = {
         and 'source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"' in LOCAL
         and 'MI50_KERNEL_SOURCE_COMMIT' in LOCAL
     ),
-    "local launcher gates on exact-commit standard CI before building": (
+    "local launcher gates on exact-commit standard CI before building or resuming": (
         "actions/workflows/ci.yml/runs" in LOCAL
         and "verify-mi50-headless-ci-evidence.py" in LOCAL
         and "Headless MI50" not in LOCAL
         and "MI50_CI_EVIDENCE_PATH" in LOCAL
+        and '"$SOURCE_SHA" "$SOURCE_REF"' in LOCAL
+    ),
+    "local resume validates and preserves the retained kernel stage without rebuilding it": (
+        "--resume" in LOCAL
+        and "MI50_RESUME_RUN_DIR" in LOCAL
+        and "MI50_RESUME_RUN_ID" in LOCAL
+        and "MI50_RESUME_RUN_ATTEMPT" in LOCAL
+        and "EXPECTED_RUN_NAME=\"$RUN_ID-$RUN_ATTEMPT-$BUILD_SOURCE_SHA\"" in LOCAL
+        and '--stages kernel' in LOCAL
+        and "Stage 1/4: reusing the previously built and attested Linux kernel artifact." in LOCAL
+        and 'for stage in bootchain firmware image' in LOCAL
+        and 'CI_EVIDENCE_PATH="$CI_EVIDENCE_DIR/$RUN_ID-$SOURCE_SHA.json"' in LOCAL
     ),
     "Docker .tmp patch applies and reverses with standard git apply against the pinned Armbian excerpt": DOCKER_TMP_PATCH_ROUNDTRIP,
     "CI evidence requires ARM64 QEMU, AMDGPU TTM, and Resolute customizer": all(
