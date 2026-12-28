@@ -211,15 +211,15 @@ check() { # check <root> -> sets OUT, RC
 }
 
 mkroot "$WORK/healthy"; check "$WORK/healthy"
-run "healthy non-coherent RK3588" 0 '\\[PASS\\] found .*1002:66a1' 'PASS\\] upstream link is Gen3 x4' \\
-    'PCI command: Control: I/O- Mem\\+ BusMaster+' \\
-    'BAR0 raw resource:' 'BAR2 raw resource:' 'BAR5 raw resource:' \\
-    'Endpoint capability: LnkCap: Port #0, Speed 16GT/s, Width x16' \\
-    'BAR0: 0x0000000900000000  256 MiB' 'BAR5: .*512 KiB' 'NOT DMA-coherent' 'PASS\\] amdgpu is bound' \\
-    'AMDGPU initialization completion marker found' 'KFD topology exposes gfx906 GPU node' \\
-    'CONFIG_HSA_AMD=y' 'gfx_target_version=90006' 'HSA_USERPTR_FOR_PAGED_MEM=0' \\
-    'PCI sysfs path .*sys/bus/pci/devices/0004:41:00.0 reports vendor=0x1002 device=0x66a1' \\
-    'PASS\\] /dev/kfd exists' 'render node\\(s\\): renderD128' \\
+run "healthy non-coherent RK3588" 0 '\[PASS\] found .*1002:66a1' 'PASS\] upstream link is Gen3 x4' \
+    'PCI command: Control: I/O- Mem\+ BusMaster+' \
+    'BAR0 raw resource:' 'BAR2 raw resource:' 'BAR5 raw resource:' \
+    'Endpoint capability: LnkCap: Port #0, Speed 16GT/s, Width x16' \
+    'BAR0: 0x0000000900000000  256 MiB' 'BAR5: .*512 KiB' 'NOT DMA-coherent' 'PASS\] amdgpu is bound' \
+    'AMDGPU initialization completion marker found' 'KFD topology exposes gfx906 GPU node' \
+    'CONFIG_HSA_AMD=y' 'gfx_target_version=90006' 'HSA_USERPTR_FOR_PAGED_MEM=0' \
+    'PCI sysfs path .*sys/bus/pci/devices/0004:41:00.0 reports vendor=0x1002 device=0x66a1' \
+    'PASS\] /dev/kfd exists' 'render node\(s\): renderD128' \
     'rocminfo reports an MI50-compatible gfx906 GPU agent' 'exit status: 0' 'Done: 0 failure'
 if grep -Fqx -- '-D -nn -d 1002:' "$WORK/healthy/mock/lspci-calls"; then
   echo "ok   - PCI inventory queries lspci for AMD vendor 1002"
@@ -240,8 +240,8 @@ else
 fi
 
 mkroot "$WORK/gen3x2" gen3x2; check "$WORK/gen3x2"
-run "upstream Gen3 x2 link is reported as degraded, not passed" 0 \\
-    'WARN\\] upstream Gen3 link width is x2; expected x4' \\
+run "upstream Gen3 x2 link is reported as degraded, not passed" 0 \
+    'WARN\] upstream Gen3 link width is x2; expected x4' \
     'Endpoint capability: LnkCap: Port #0, Speed 16GT/s, Width x16'
 
 mkroot "$WORK/mislocated" mislocated; check "$WORK/mislocated"
@@ -267,18 +267,18 @@ mkroot "$WORK/bigbar" bigbar; check "$WORK/bigbar"
 run "32 GiB BAR0 unassigned" 1 'FAIL\] BAR0 \(32 GiB\) is NOT assigned' 'resource0_resize exists' 'echo 8 >'
 
 mkroot "$WORK/bigbar-noflags" bigbar-noflags; check "$WORK/bigbar-noflags"
-run "BAR assignment failures are detected when sysfs flags are zero" 1 \\
-    'BAR0 allocation failure reported by the kernel' \\
+run "BAR assignment failures are detected when sysfs flags are zero" 1 \
+    'BAR0 allocation failure reported by the kernel' \
     'BAR2 allocation failure reported by the kernel'
 
 mkroot "$WORK/mailbox" mailbox; check "$WORK/mailbox"
-run "Vega20 VF classification and stuck mailbox are hard failures" 1 \\
-    'VF=1 in mmRCC_IOV_FUNC_IDENTIFIER' \\
-    'AMDGPU SR-IOV mailbox acknowledgement remains asserted' \\
+run "Vega20 VF classification and stuck mailbox are hard failures" 1 \
+    'VF=1 in mmRCC_IOV_FUNC_IDENTIFIER' \
+    'AMDGPU SR-IOV mailbox acknowledgement remains asserted' \
     'AMDGPU initialization completion marker is absent'
 
 mkroot "$WORK/kfd-no-gpu"; rm -f "$WORK/kfd-no-gpu/sys/class/kfd/kfd/topology/nodes/1/properties"; check "$WORK/kfd-no-gpu"
-run "/dev/kfd without gfx906 topology is rejected" 1 \\
+run "/dev/kfd without gfx906 topology is rejected" 1 \
     '/dev/kfd exists but KFD topology has no registered gfx906 GPU node'
 
 mkroot "$WORK/mailbox-all-ones" mailbox-all-ones; check "$WORK/mailbox-all-ones"
