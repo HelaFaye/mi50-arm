@@ -11,7 +11,7 @@ Debian trixie **arm64** chroots under qemu-user.
 | --- | --- | --- |
 | Shell scripts | `shellcheck` on every script, the tests and the Armbian extension | clean |
 | `tune-rk3588-pcie.sh` | `tests/test-tune-rk3588-pcie.sh`: fake RK3588 CPU-capacity and IRQ fixtures verify highest-capacity online CPU selection, amdgpu-only IRQ targeting, KSM dry-run output, no mutation in dry-run mode, and refusal to apply against a fixture root | passed in exact-head standard CI [50004869999](https://github.com/HelaFaye/mi50-arm/actions/runs/50004869999); separate gfx906 compile workflow [50004870029](https://github.com/HelaFaye/mi50-arm/actions/runs/50004870029) remains in progress |
-| `check-mi50.sh` | `tests/test-check-mi50.sh`: 14 synthetic hardware fixtures covering a healthy MI50, BDF/vendor mismatches, KFD/rocminfo failures, false-positive agents, BAR/VBIOS, VFIO, coherency, ring failure and no GPU; plus explicit PCI-query and ROCminfo environment assertions | 17/17 on x86_64 and ARM64 userspace under QEMU; sysfs and hardware commands are mocked, not a system-image boot |
+| `check-mi50.sh` | `tests/test-check-mi50.sh`: synthetic fixtures for endpoint-vs-upstream link state, PCI Command Mem/BusMaster bits, BAR0/2/5 resources, zero-flags BAR allocation failures, BAR5 assignment, AMDGPU init completion, KFD gfx906 topology, all-ones Vega20 VF-register reads, mailbox acknowledgement failures, VBIOS/ReBAR, VFIO, coherency, ring failures and no GPU | 23/23 on x86_64 at diagnostic-branch head `52ac65b` (standard CI run [52258099235](https://github.com/HelaFaye/mi50-arm/actions/runs/52258099235)); exact-head ARM64 QEMU discovery run was still in progress when recorded. All hardware access is mocked; this is not a board/system-image boot |
 | `mi50-set-power-cap` | `tests/test-mi50-power-cap.sh`: synthetic PCI sysfs and hwmon fixtures for matching MI50, unrelated GPUs, absent device, missing power-cap attribute, min/max rejection, disabled setting, and invalid configuration | 7/7 under ARM64 userspace via QEMU; file writes are confined to a temporary synthetic sysfs tree |
 | `arm-cpu.sh` | `tests/test-arm-cpu.sh`: 9 cases on fake `/proc/cpuinfo` and capacity trees (RK3588, a mixed machine where only the fast cores have i8mm, a uniform Neoverse-V2 server, x86) and fake llama.cpp builds (portable, i8mm, ARMv8.6, native, missing) | 9/9 on x86 |
 | `cpu-threads-bench.sh` | `tests/test-cpu-threads-bench.sh`: a stand-in `llama-bench` whose speed depends on threads, pinning and spin; fake RK3588 and uniform-core trees. Checks the setups, the masks, that the spin goes only to `+spin` runs (`GOMP_SPINCOUNT` for OpenMP builds, `--poll 100` otherwise), the reversed second round, the averages and the named winners, and the failure exits | 9/9 on x86 |
@@ -37,6 +37,61 @@ applies patches 0002, 0003 and 0007, which the December 2026 audit verified
 apply idempotently to fresh `rocm-6.3.3` checkouts. An earlier version of this
 file called the host-dependent code "ordinary portable C++"; that was wrong.
 Building on real arm64 hardware is still worth doing once; see below.
+
+## 2026-12-28 — RK3588 first-boot BAR and Vega20 VF diagnostics
+
+The first physical bring-up report captured the MI50 endpoint as
+`0000:03:00.0 [1002:66a1]`, with PCI `Mem+` but `BusMaster-`, BAR5 assigned
+at `f0200000` (512 KiB), recurring `xgpu_ai_mailbox_trans_msg` activity, and
+no successful AMDGPU initialization or KFD GPU-registration marker in the
+reported dmesg filter. The operator's subsequent analysis identified a
+16 GiB BAR0 and unallocated BAR2 as the primary allocation issue. The raw
+`0xDE5` register read was not present in that first report, so an all-ones
+MMIO return remains a hypothesis, not an observed value.
+
+The pinned Linux 6.18.70 source
+(`faea3d7bf80f735e5d82e7aff9702cf9001fdb07`) confirms the coupling:
+Vega20 VF detection sets the VF capability when bit 0 of
+`mmRCC_IOV_FUNC_IDENTIFIER` is set; a raw `0xffffffff` value also has that
+bit set. `amdgpu_device_set_mcbp()` then forces MCBP on for a detected VF,
+even if `amdgpu.mcbp=0` was selected. Therefore the parameter is not a
+workaround for a false-positive VF classification. PCI `BusMaster-` is
+distinct from `Mem-`; neither it nor an assigned BAR5 resource alone proves
+that the BAR5 register read is returning live device data.
+
+The diagnostic branch
+[`fix/rk3588-mi50-firstboot-diagnostics`](https://github.com/HelaFaye/mi50-arm/tree/fix/rk3588-mi50-firstboot-diagnostics)
+adds:
+- a read-only userspace inventory for PCI Command, BAR0/BAR2/BAR5 resources,
+  Resizable BAR masks, endpoint capability and upstream root-port link state;
+- explicit checker failures for disabled PCI memory decoding, BAR5 unassigned,
+  kernel BAR allocation errors even when sysfs resource flags are zero,
+  missing AMDGPU initialization, missing KFD gfx906 topology, and stuck
+  SR-IOV mailbox acknowledgements;
+- diagnostic-only kernel logging of the raw Vega20 VF register, its
+  all-ones state, PCI Command, and BAR0/BAR2/BAR5 start/end/flags, with no
+  change to VF or MCBP policy.
+
+Validation:
+- Standard CI exact head `52ac65b`, run
+  [52258099235](https://github.com/HelaFaye/mi50-arm/actions/runs/52258099235):
+  checks passed, including 23/23 `check-mi50.sh` fixtures and 9/9 for each
+  CPU/thread test group. The ARM64 QEMU job was still running at the time of
+  this note.
+- Parent code head `ec6417402eb15c8848b4e0e6c9b3f6fd8ec99612`, run
+  [52258014477](https://github.com/HelaFaye/mi50-arm/actions/runs/52258014477):
+  exact Linux 6.18.70 source patch application and ARM64 compilation passed
+  for `amdgpu_ttm.o`, `amdgpu_virt.o` and `amdgpu_device.o`; standard
+  checks and the Resolute ARM64 customizer passed.
+- These are source/build/fixture checks only. No further local Armbian kernel
+  or image build, physical raw MMIO register read, BAR resize, VBIOS backup
+  or flash, or physical MI50 runtime test has been performed.
+
+Next action is to inspect the preserved first-boot report's
+`13-check-mi50.txt`, `04-pci-inventory.txt`, `06-dmesg.txt`, and
+`05-pcie-tree.txt` before deciding whether a separate diagnostic image is
+needed. Do not rebuild the kernel or alter the VBIOS before the VBIOS ID,
+BAR0/2/5 resource state, ReBAR mask and PCI Command state are established.
 
 ## Bugs found by this testing (all fixed)
 
