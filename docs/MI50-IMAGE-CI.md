@@ -1066,3 +1066,22 @@ rkbin fetch, checkout, and installation records. The auditor now removes those
 sequences only from an in-memory parsing copy. It never rewrites or normalizes
 the evidence file itself; the original byte stream and SHA-256 remain the
 values bound by the audit, attestation, and stage-gate verifier.
+
+## 2026-12-28 — boot-chain log and DDR payload evidence
+
+The boot-chain audit distinguishes the short Armbian build-wrapper log from
+the raw `command.log` captured by `tee`. Runtime selection of the
+`spl-blobs` scenario, the U-Boot compile-stage marker, and the pinned BL31
+input are checked in the ANSI-normalized parsing copy of `command.log`; the
+original bytes remain unchanged and hash-bound.
+
+Armbian's pinned RK3588 family configuration supplies the DDR blob default.
+For the pinned Radxa U-Boot revision
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`, `tools/rkcommon.h` defines the
+Rockchip init-data offset as four 512-byte sectors (2048 bytes), and
+`tools/rkcommon.c` copies the rksd init input verbatim after that header.
+The audit now verifies that the exact pinned rkbin DDR blob bytes occur at
+that offset in the packaged `idbloader.img`. This is artifact-level evidence
+of the selected DDR input, not an inference from the presence of the package
+or a log filename. No U-Boot rebuild is needed to re-run this audit against
+the preserved package.
