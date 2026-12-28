@@ -332,12 +332,13 @@ checks = {
         and '"--builder-commit", required=True' in AUDIT
         and 'audit.details["build_threads"] = args.build_threads' in AUDIT
         and 'audit.details["builder_commit"] = args.builder_commit' in AUDIT
+        and 'audit.details["auditor_commit"] = audit.git_commit(audit.repo_root)' in AUDIT
         and '--build-threads "$BUILD_THREADS"' in COMPONENT
         and '--builder-commit "$REPO_SHA"' in COMPONENT
-        and '"build_threads": int(os.environ["MI50_BUILD_THREADS"])' in COMPONENT
-        and '"builder_commit": os.environ["MI50_BUILDER_COMMIT"]' in COMPONENT
-        and '"auditor_commit": auditor_commit' in COMPONENT
-        and 'audit.details["auditor_commit"] = audit.git_commit(audit.repo_root)' in AUDIT
+        and "attest-mi50-bringup-component.py" in COMPONENT
+        and '"builder_commit": args.builder_commit' in ATTEST
+        and '"auditor_commit": auditor_commit' in ATTEST
+        and '"build_threads": args.build_threads' in ATTEST
         and "minimum_threads = 4 if stage == \"kernel\" else 6" in GATES
         and 'audit.get("details", {}).get("build_threads") != build_threads' in GATES
         and 'audit.get("details", {}).get("builder_commit") != builder_commit' in GATES
