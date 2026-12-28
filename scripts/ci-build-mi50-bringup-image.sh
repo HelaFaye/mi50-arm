@@ -68,7 +68,7 @@ sudo -n umount --version >/dev/null 2>&1 || fail 'Passwordless sudo is required 
 sudo -n losetup -f >/dev/null 2>&1 || fail 'Could not reserve/create a loop-device node for Armbian'
 
 log "Preflight passed: mode=$MODE RAM=$((MEM_KB / 1024 / 1024))GiB free=$((FREE_KB / 1024 / 1024))GiB threads=$BUILD_THREADS/$AVAILABLE_THREADS"
-log "MI50 source=$REPO_SHA Armbian=$ARMBIAN_REF kernel=$KERNEL_SOURCE_REF"
+log "MI50 platform source=$BUILD_SOURCE_SHA builder=$REPO_SHA Armbian=$ARMBIAN_REF kernel=$KERNEL_SOURCE_REF"
 if [ "$MODE" = check ]; then
   exit 0
 fi
