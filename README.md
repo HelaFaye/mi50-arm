@@ -5,10 +5,7 @@ inference (llama.cpp) on an **AMD Instinct MI50 (Vega 20, gfx906)** attached to 
 **ARM64** host. The main target is an **Orange Pi 5 Plus (RK3588)** with the card
 on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
 
-> **Status: not yet run on an MI50.** Everything that can be tested without the
-> card has been; [TESTING.md](TESTING.md) lists exactly what was run and what
-> remains. On real hardware, run `scripts/check-mi50.sh` first and keep its
-> output.
+> **Status: first physical OPi5Plus + MI50 enumeration boot completed; GPU initialization is not yet qualified.** The GPU enumerates behind a PCIe switch, with the RK3588 uplink at Gen3 x4. The first boot exposed an unassigned 16 GiB BAR0 and 2 MiB BAR2; AMDGPU did not reach its initialization-complete marker. The next diagnostic image automatically records the BAR/VBIOS/VF/MMIO evidence. See [TESTING.md](TESTING.md) for observed results and remaining qualification gates.
 
 ## The short version
 
