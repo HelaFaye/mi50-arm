@@ -237,8 +237,25 @@ KERNEL_EVIDENCE_DIR="$AREA/mi50-bringup-kernel-logs"
 mkdir -p "$KERNEL_EVIDENCE_DIR"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
 cp -f -- "$KERNEL_STAGE_LOG_ANS" "$KERNEL_EVIDENCE"
-KERNEL_AUDIT="$RUN_DIR/kernel/audit.json"
-[ -f "$KERNEL_AUDIT" ] || fail "Audited kernel component report is missing: $KERNEL_AUDIT"
+KERNEL_ATTESTATION="$RUN_DIR/kernel/attestation.json"
+[ -f "$KERNEL_ATTESTATION" ] || fail "Kernel stage attestation is missing: $KERNEL_ATTESTATION"
+KERNEL_AUDIT=$(python3 - "$KERNEL_ATTESTATION" "$RUN_DIR/kernel" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+attestation = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+stage_dir = Path(sys.argv[2]).resolve()
+report_path = Path(attestation.get("audit_report", "")).resolve()
+if not report_path.is_file():
+    raise SystemExit("kernel attestation points to a missing audit report")
+try:
+    report_path.relative_to(stage_dir)
+except ValueError:
+    raise SystemExit("kernel attestation audit report is outside its stage directory")
+print(report_path)
+PY
+)
 python3 - "$KERNEL_AUDIT" "$MI50_KERNEL_SOURCE_URL" "$KERNEL_SOURCE_REF" "$BUILD_SOURCE_SHA" "$ARMBIAN_REF" <<'PY'
 import json
 from pathlib import Path
