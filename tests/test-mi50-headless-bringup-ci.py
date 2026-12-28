@@ -539,6 +539,70 @@ def recovered_attestation_is_fail_closed() -> bool:
 RECOVERED_ATTESTATION_IS_FAIL_CLOSED = recovered_attestation_is_fail_closed()
 
 
+def bootchain_attestation_accepts_command_log_sha256() -> bool:
+    with tempfile.TemporaryDirectory(prefix="mi50-bootchain-attestation-test-") as temp:
+        stage_dir = Path(temp) / "bootchain"
+        stage_dir.mkdir()
+        build_log = stage_dir / "armbian-build.log"
+        build_log.write_text("retained bootchain build log\\n", encoding="utf-8")
+        command_log = stage_dir / "command.log"
+        command_log.write_bytes(b"pinned bootchain command evidence\\n")
+        artifact = stage_dir / "u-boot-package.deb"
+        artifact.write_bytes(b"synthetic U-Boot package")
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        repo_commit, builder_commit, armbian_commit, auditor_commit = (
+            "a" * 40, "b" * 40, "c" * 40, "d" * 40
+        )
+        report = {
+            "schema": "mi50-bringup-component-audit-v2",
+            "stage": "bootchain",
+            "run_id": "local-bootchain-attestation-test",
+            "component_status": "PASS",
+            "repo_commit": repo_commit,
+            "armbian_commit": armbian_commit,
+            "details": {
+                "build_threads": 6,
+                "builder_commit": builder_commit,
+                "auditor_commit": auditor_commit,
+                "command_log_path": str(command_log.resolve()),
+                "command_log_sha256": digest(command_log),
+            },
+            "checks": [{"id": "synthetic-bootchain-pass", "status": "PASS"}],
+            "artifacts": [{
+                "kind": "u-boot-package",
+                "path": str(artifact),
+                "size_bytes": artifact.stat().st_size,
+                "sha256": digest(artifact),
+            }],
+        }
+        report_path = stage_dir / "audit-bootchain.json"
+        report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        command = [
+            sys.executable, str(ROOT / "scripts/attest-mi50-bringup-component.py"),
+            "--stage-dir", str(stage_dir), "--audit-report", report_path.name,
+            "--build-log", build_log.name, "--repo-commit", repo_commit,
+            "--builder-commit", builder_commit, "--armbian-commit", armbian_commit,
+            "--run-id", "local-bootchain-attestation-test", "--run-attempt", "1",
+            "--runner-name", "local-test", "--build-threads", "6",
+        ]
+        created = subprocess.run(command, check=False, capture_output=True, text=True)
+        if created.returncode != 0:
+            return False
+        attestation_path = stage_dir / "attestation.json"
+        attestation = json.loads(attestation_path.read_text(encoding="utf-8"))
+        return (
+            attestation.get("stage") == "bootchain"
+            and attestation.get("status") == "PASS"
+            and attestation.get("command_log") == str(command_log.resolve())
+            and attestation.get("command_log_sha256") == digest(command_log)
+            and len(attestation.get("command_log_sha256", "")) == 64
+            and len(attestation.get("artifacts", [])) == 1
+        )
+
+
+BOOTCHAIN_ATTESTATION_ACCEPTS_SHA256 = bootchain_attestation_accepts_command_log_sha256()
+
+
 def family_override_preserves_early_readonly_armbian_firmware_pin() -> bool:
     fixture = ROOT / "tests/fixtures/mi50-headless/armbian-readonly-firmware-branch-at-3342199060c4d79079e2bca39b31ef089697429a.sh"
     family = ROOT / "armbian/config/sources/families/rockchip-rk3588.conf"
@@ -802,6 +866,11 @@ checks = {
         and "O_EXCL" in ATTEST
         and "--build-threads" in COMPONENT
         and "attest-mi50-bringup-component.py" in COMPONENT
+    ),
+    "bootchain attestation accepts and records a full SHA-256 command-log digest": (
+        BOOTCHAIN_ATTESTATION_ACCEPTS_SHA256
+        and "def full_sha256(value: str)" in ATTEST
+        and 'full_sha256(command_log_digest)' in ATTEST
     ),
     "component auditor verifies the readonly firmware pin from Armbian's CLI log": (
         AUDIT.count("self.verify_armbian_firmware_cli_pin(pins, build_log)") == 3
