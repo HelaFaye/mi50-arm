@@ -85,15 +85,31 @@ mkroot() {
   [ -n "$vb" ] && echo "$vb" > "$dev/vbios_version"
   printf 'CONFIG_DRM_AMDGPU=m\nCONFIG_HSA_AMD=y\nCONFIG_DRM_AMDGPU_USERPTR=y\n' > "$r/boot/config-6.12.0-test"
   : > "$r/lib/firmware/amdgpu/vega20_gpu_info.bin"
-  if [[ $opts == *" gen3x2 " ]]; then
-    echo "		LnkSta:	Speed 8GT/s, Width x2 (downgraded)" > "$r/mock/lspci-vv"
+  if [[ $opts == *" gen3x2 "* ]]; then
+    echo "LnkSta: Speed 8GT/s, Width x2 (downgraded)" > "$r/mock/lspci-root-vv"
   else
-  echo "		LnkSta:	Speed 8GT/s, Width x4 (downgraded)" > "$r/mock/lspci-vv"
+    echo "LnkSta: Speed 8GT/s, Width x4" > "$r/mock/lspci-root-vv"
   fi
+  cat > "$r/mock/lspci-endpoint-vv" <<'P'
+LnkCap: Port #0, Speed 16GT/s, Width x16
+LnkSta: Speed 16GT/s, Width x16
+P
   if [[ $opts == *" ringfail "* ]]; then
     echo "[    5.1] amdgpu 0004:41:00.0: [drm:amdgpu_ring_test_helper [amdgpu]] *ERROR* ring gfx test failed (-110)" > "$r/mock/dmesg"
+  elif [[ $opts == *" mailbox "* ]]; then
+    cat > "$r/mock/dmesg" <<'D'
+[    5.1] amdgpu 0004:41:00.0: SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER=0x00000001 VF=1 IOV=0
+[    5.2] amdgpu 0004:41:00.0: MCBP diagnostic: parameter=-1 detected_vf=1 enabled=1
+[    5.3] amdgpu 0004:41:00.0: trn=2 ACK should not assert! wait again !
+D
   else
-    echo "[    5.1] [drm] Initialized amdgpu 3.59.0 for 0004:41:00.0" > "$r/mock/dmesg"
+    {
+      echo "[    5.1] [drm] Initialized amdgpu 3.59.0 for 0004:41:00.0"
+      if [[ $opts == *" bigbar-noflags "* ]]; then
+        echo "[    5.2] pci 0004:41:00.0: BAR 0 [mem size 0x400000000 64bit pref]: failed to assign"
+        echo "[    5.3] pci 0004:41:00.0: BAR 2 [mem size 0x00200000 64bit pref]: failed to assign"
+      fi
+    } > "$r/mock/dmesg"
   fi
   cat > "$r/mock/rocminfo-output" <<'R'
 *******
