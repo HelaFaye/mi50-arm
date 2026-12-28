@@ -11,6 +11,8 @@ jobs:
         run: python3 tests/test-shell-pipefail-grep.py
       - name: check-mi50.sh against fake sysfs trees
         run: ./tests/test-check-mi50.sh
+      - name: Read-only PCI, ReBAR, VBIOS and BAR5 diagnostic fixtures
+        run: python3 tests/test-mi50-bringup-pci.py
       - name: arm-cpu.sh against fake cpuinfo trees
         run: ./tests/test-arm-cpu.sh
       - name: RK3588 host tuning against simulated sysfs/procfs
@@ -106,6 +108,7 @@ jobs:
               apt-get update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 build-essential binutils git
               ./tests/test-check-mi50.sh
+              python3 ./tests/test-mi50-bringup-pci.py
               ./tests/test-mi50-power-cap.sh
               python3 ./tests/test-mi50-kfd-abi.py
               ./tests/fixtures/mi50-resolute/run-customizer-inside-resolute.sh
