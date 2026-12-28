@@ -46,6 +46,39 @@ of the local GTT workaround.
 
 **Validation status:** The project documentation records that the patch applies to Linux v6.12, v6.18, v7.3, and mainline, and compiles for arm64 against v6.12. It has **not** been validated on the actual Orange Pi 5 Plus + MI50 hardware. This is an experimental project patch, not an upstream Linux fix.
 
+### `patches/0002-amdgpu-log-vega20-sriov-detection.patch`
+
+**Purpose:** Diagnostic-only instrumentation for the RK3588 + Vega20/MI50
+first-boot investigation. Against Linux 6.18.70 commit
+[`faea3d7bf80f735e5d82e7aff9702cf9001fdb07`](https://github.com/gregkh/linux/commit/faea3d7bf80f735e5d82e7aff9702cf9001fdb07),
+it logs the raw `mmRCC_IOV_FUNC_IDENTIFIER` register value and whether it
+equals `0xffffffff`, the derived VF/IOV bits, PCI Command status and value,
+and BAR0/BAR2/BAR5 resource start/end/flags during Vega20 virtualization
+detection. It separately logs the MCBP module parameter, detected-VF state,
+and final MCBP decision.
+
+This is original MI50-project diagnostic instrumentation by Alisha Faye. It
+does not change VF classification, MCBP policy, BAR assignment, or hardware
+behavior. In particular, it does not suppress the VF path or try to override
+the driver's forced-MCBP behavior for VFs. The purpose is to distinguish a
+live register value from an inaccessible-MMIO all-ones read and correlate
+that observation with PCI memory decoding and the three relevant BARs.
+
+The register index `0xDE5` is a dword register index used by AMDGPU's
+`RREG32` access path; it is not a byte offset to pass unmodified to a
+userspace MMIO reader. AMDGPU maps BAR5 for register MMIO on Vega20, while
+BAR0 is the VRAM aperture and BAR2 is the doorbell aperture. A set VF bit
+alone is not proof of a real VF when the MMIO transaction may be returning
+all ones.
+
+**Validation boundary:** The patch is pinned to the exact Linux 6.18.70 source
+revision above. The separate diagnostic branch adds ARM64 patch-application
+and object-compilation checks for `amdgpu_virt.o` and
+`amdgpu_device.o`; those checks must pass before the patch is considered
+build-validated. It is not included in the existing headless image or the
+production image-builder path. No physical MMIO read, BAR resize, VBIOS
+operation, or GPU qualification is implied.
+
 ## ARM PCIe / external-GPU prior art and reuse assessment
 
 **Current status: we are not yet applying these external patchsets.** The active Armbian build instructions apply only our local GTT patch. We have reused the same general engineering ideas—non-cacheable/write-combined GTT mappings and ARM-specific PCIe handling—but have not imported Mario Bălănică's or Yang Bo's patch files into this repository.
@@ -291,6 +324,12 @@ The exact ROCm 6.3.3 component tag commits and their license files were inspecte
 
 See `../THIRD_PARTY_INVENTORY.md` for the detailed path/revision table.
 
-The AMDGPU and HDMI kernel patch files now identify `Alisha Faye <1487129+HelaFaye@users.noreply.github.com>` as their patch author. No DCO `Signed-off-by` line has been added. The maintainer must explicitly provide that certification before any upstream submission; it is not implied by the patch author field. The software cross-build patches are original MI50-project adaptations by Alisha Faye, while their modified ROCm components retain the upstream component licenses.
+The AMDGPU GTT patch, Vega20 diagnostic patch, and HDMI kernel patch identify
+`Alisha Faye <1487129+HelaFaye@users.noreply.github.com>` as their patch
+author. No DCO `Signed-off-by` line has been added. The maintainer must
+explicitly provide that certification before any upstream submission; it is
+not implied by the patch author field. The software cross-build patches are
+original MI50-project adaptations by Alisha Faye, while their modified ROCm
+components retain the upstream component licenses.
 
 This review does not establish actual target hardware behavior, and the third-party inventory is not a generated installed-prefix/image SBOM.
