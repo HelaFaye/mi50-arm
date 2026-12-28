@@ -170,6 +170,24 @@ def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
         except (FileNotFoundError, ValueError, subprocess.CalledProcessError):
             return False
 
+        colored_log = build_root / "bootchain/command-colored.log"
+        colored_log.write_text(
+            f"\x1b[0m\x1b[1;30m[🐳|\x1b[0m🌱\x1b[0m] \x1b[0mGetting sources from Git [\x1b[1;32m rkbin-tools {commit} \x1b[0m]\x1b[0m\n"
+            f"\x1b[0m\x1b[1;30m[🐳|\x1b[0m💖\x1b[0m] \x1b[0mGit commit/sha1 already checked out [\x1b[0;32m rkbin-tools commit:{commit} \x1b[0m]\x1b[0m\n"
+            "\x1b[0m\x1b[1;30m[🐳|\x1b[0m🌱\x1b[0m] \x1b[0mInstalling [\x1b[1;32m rkbin-tools \x1b[0m]\x1b[0m\n",
+            encoding="utf-8",
+        )
+        colored_log_bytes = colored_log.read_bytes()
+        colored_audit = module.Audit("bootchain", ROOT, build_root, "colored-test-run")
+        try:
+            colored_found = colored_audit.armbian_rkbin_checkout_from_command_log(
+                colored_log, commit, PINS["MI50_RKBIN_SOURCE_URL"]
+            )
+            colored_log_accepted = colored_found == checkout
+        except (FileNotFoundError, ValueError, subprocess.CalledProcessError):
+            colored_log_accepted = False
+        colored_log_preserved = colored_log.read_bytes() == colored_log_bytes
+
         common_dir = Path(audit.git_at(
             found, ["rev-parse", "--path-format=absolute", "--git-common-dir"]
         ).stdout.strip()).resolve()
@@ -193,6 +211,38 @@ def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
         else:
             wrong_log_rejected = False
 
+        duplicate_log = build_root / "bootchain/command-duplicate.log"
+        duplicate_log.write_text(
+            f"Getting sources from Git [ rkbin-tools {commit} ]\n"
+            f"Getting sources from Git [ rkbin-tools {commit} ]\n"
+            f"Git commit/sha1 already checked out [ rkbin-tools commit:{commit} ]\n"
+            "Installing [ rkbin-tools ]\n",
+            encoding="utf-8",
+        )
+        try:
+            audit.armbian_rkbin_checkout_from_command_log(
+                duplicate_log, commit, PINS["MI50_RKBIN_SOURCE_URL"]
+            )
+        except ValueError:
+            duplicate_log_rejected = True
+        else:
+            duplicate_log_rejected = False
+
+        missing_install_log = build_root / "bootchain/command-missing-install.log"
+        missing_install_log.write_text(
+            f"Getting sources from Git [ rkbin-tools {commit} ]\n"
+            f"Git commit/sha1 already checked out [ rkbin-tools commit:{commit} ]\n",
+            encoding="utf-8",
+        )
+        try:
+            audit.armbian_rkbin_checkout_from_command_log(
+                missing_install_log, commit, PINS["MI50_RKBIN_SOURCE_URL"]
+            )
+        except ValueError:
+            missing_install_rejected = True
+        else:
+            missing_install_rejected = False
+
         return (
             found == checkout
             and common_dir == (checkout / ".git").resolve()
@@ -200,6 +250,10 @@ def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
             and (checkout / ".commit_id").read_text().strip() == commit
             and audit.details.get("rkbin_source_selection", {}).get("head") == commit
             and wrong_log_rejected
+            and colored_log_accepted
+            and colored_log_preserved
+            and duplicate_log_rejected
+            and missing_install_rejected
         )
 
 
@@ -709,6 +763,11 @@ checks = {
         and "rkbin-build-source-selection" in AUDIT
         and "rkbin-source-url-contract" in AUDIT
         and "rkbin-tool-installed-commit" in AUDIT
+    ),
+    "rkbin audit strips ANSI CSI from a parsing copy and preserves raw command evidence": (
+        ARMBIAN_RKBIN_SOURCE_FOUND
+        and "strip_ansi_csi(raw_log_text)" in AUDIT
+        and "raw_log_text = command_log.read_text" in AUDIT
     ),
     "Git ownership exceptions are scoped to individual audit commands": "safe.directory=" in AUDIT and "git_at" in AUDIT,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
