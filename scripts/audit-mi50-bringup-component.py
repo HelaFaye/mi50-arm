@@ -182,8 +182,10 @@ class Audit:
         *,
         require_head: bool = True,
         allow_armbian_worktree: bool = False,
+        expected_checkout: Path | None = None,
     ) -> Path:
         source_root = self.build_root / "cache/sources"
+        preferred_checkout = expected_checkout.resolve() if expected_checkout is not None else None
         matches: list[Path] = []
         expected_url = repository.removesuffix(".git").rstrip("/")
         git_markers = sorted(source_root.rglob(".git")) if source_root.is_dir() else []
@@ -192,6 +194,8 @@ class Audit:
 
         for candidate in candidates:
             if candidate.is_symlink() or not candidate.is_dir():
+                continue
+            if preferred_checkout is not None and candidate.resolve() != preferred_checkout:
                 continue
             try:
                 actual_head = self.git_commit(candidate)
@@ -253,6 +257,101 @@ class Audit:
                 + ", ".join(str(path) for path in matches)
             )
         return matches[0]
+
+    def armbian_uboot_checkout_from_command_log(
+        self, command_log: Path, expected_commit: str
+    ) -> Path:
+        if command_log.is_symlink() or not command_log.is_file():
+            self.check(
+                "u-boot-build-source-selection",
+                False,
+                "Raw Armbian command log identifies the U-Boot checkout used for compilation",
+                command_log=str(command_log),
+            )
+            raise FileNotFoundError(f"U-Boot command log is missing or symlinked: {command_log}")
+
+        log_text = command_log.read_text(encoding="utf-8", errors="replace")
+        source_dirs = {
+            match.group(0)
+            for line in log_text.splitlines()
+            if "BOOTSOURCEDIR" in line
+            for match in re.finditer(r"u-boot-worktree/[A-Za-z0-9._/-]+", line)
+        }
+        compiled_dirs = {
+            match.group(1)
+            for line in log_text.splitlines()
+            if "Compiling u-boot" in line
+            for match in re.finditer(
+                r"/armbian/cache/sources/(u-boot-worktree/[A-Za-z0-9._/-]+)", line
+            )
+        }
+        if len(source_dirs) != 1 or compiled_dirs != source_dirs:
+            self.check(
+                "u-boot-build-source-selection",
+                False,
+                "Raw Armbian command log unambiguously binds BOOTSOURCEDIR to the U-Boot compile path",
+                bootsourcedir_candidates=sorted(source_dirs),
+                compile_path_candidates=sorted(compiled_dirs),
+                command_log=str(command_log),
+            )
+            raise ValueError(
+                "Armbian command log does not identify one matching BOOTSOURCEDIR and Compiling u-boot path"
+            )
+
+        relative_text = next(iter(source_dirs))
+        relative = Path(relative_text)
+        if (
+            relative.is_absolute()
+            or ".." in relative.parts
+            or not relative.parts
+            or relative.parts[0] != "u-boot-worktree"
+        ):
+            raise ValueError(f"Unsafe or unexpected Armbian U-Boot worktree path: {relative_text}")
+
+        source_root = (self.build_root / "cache/sources").resolve()
+        unresolved_checkout = source_root / relative
+        if unresolved_checkout.is_symlink():
+            raise ValueError(f"Armbian-selected U-Boot worktree is a symlink: {unresolved_checkout}")
+        checkout = unresolved_checkout.resolve()
+        if source_root not in checkout.parents or not checkout.is_dir() or not (checkout / ".git").is_file():
+            raise FileNotFoundError(
+                f"Armbian-selected U-Boot worktree is missing or outside cache/sources: {checkout}"
+            )
+
+        actual_head = self.git_commit(checkout)
+        self.check(
+            "u-boot-build-source-head",
+            actual_head == expected_commit,
+            "Armbian-selected U-Boot worktree HEAD matches the immutable Radxa pin",
+            expected=expected_commit,
+            actual=actual_head,
+            checkout=str(checkout),
+        )
+        if actual_head != expected_commit:
+            raise ValueError(
+                f"Armbian-selected U-Boot checkout HEAD mismatch: expected {expected_commit}, found {actual_head}"
+            )
+
+        container_path = f"/armbian/cache/sources/{relative.as_posix()}"
+        self.check(
+            "u-boot-build-source-selection",
+            True,
+            "Raw Armbian command log binds BOOTSOURCEDIR to the U-Boot compile path",
+            selected_relative_path=relative.as_posix(),
+            selected_container_path=container_path,
+            selected_host_checkout=str(checkout),
+            command_log=str(command_log),
+        )
+        self.details["command_log_path"] = str(command_log.resolve())
+        self.details["command_log_sha256"] = self.sha256(command_log)
+        self.details["u_boot_source_selection"] = {
+            "bootsourcedir": relative.as_posix(),
+            "container_compile_path": container_path,
+            "host_checkout": str(checkout),
+            "head": actual_head,
+        }
+        return checkout
+
 
     def package_tar_members(self, package_tar: Path, target: Path) -> list[Path]:
         extracted: list[Path] = []
@@ -538,7 +637,7 @@ class Audit:
             )
 
     def audit_bootchain(self, pins: dict[str, str], repo_commit: str,
-                        build_log: Path) -> None:
+                        build_log: Path, command_log: Path) -> None:
         self.verify_common(pins, repo_commit)
         self.verify_armbian_firmware_cli_pin(pins, build_log)
         package = self.latest_package("linux-u-boot-orangepi5-plus-current_*.deb")
@@ -576,10 +675,14 @@ class Audit:
                 ]
             self.details["u_boot_binary_files"] = binaries
 
+        selected_u_boot_checkout = self.armbian_uboot_checkout_from_command_log(
+            command_log, pins["MI50_UBOOT_COMMIT"]
+        )
         u_boot_root = self.find_git_source(
             pins["MI50_UBOOT_SOURCE_URL"],
             pins["MI50_UBOOT_COMMIT"],
             allow_armbian_worktree=True,
+            expected_checkout=selected_u_boot_checkout,
         )
         rkbin_root = self.find_git_source(pins["MI50_RKBIN_SOURCE_URL"], pins["MI50_RKBIN_COMMIT"])
         self.sources["u_boot"]["checkout"] = str(u_boot_root)
@@ -773,7 +876,8 @@ def main() -> int:
             command_log = args.command_log or (args.build_log.parent / "command.log")
             audit.audit_kernel(pins, args.repo_commit, args.build_log, command_log)
         elif args.stage == "bootchain":
-            audit.audit_bootchain(pins, args.repo_commit, args.build_log)
+            command_log = args.command_log or (args.build_log.parent / "command.log")
+            audit.audit_bootchain(pins, args.repo_commit, args.build_log, command_log)
         else:
             audit.audit_firmware(pins, args.repo_commit, args.build_log)
     except Exception as exc:

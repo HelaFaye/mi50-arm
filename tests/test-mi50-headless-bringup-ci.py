@@ -130,6 +130,95 @@ def armbian_linked_worktree_is_found_without_origin() -> bool:
 ARMBIAN_LINKED_WORKTREE_FOUND = armbian_linked_worktree_is_found_without_origin()
 
 
+
+def bootchain_selected_worktree_is_bound_from_command_log() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-uboot-duplicate-worktrees-test-") as temp:
+        root = Path(temp)
+        source_repo = root / "fixture-source"
+        source_repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(source_repo)], check=True)
+        subprocess.run(["git", "-C", str(source_repo), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(source_repo), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        (source_repo / "README").write_text("pinned Radxa U-Boot fixture\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source_repo), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(source_repo), "commit", "-m", "pinned U-Boot fixture"], check=True, capture_output=True)
+        commit = subprocess.run(
+            ["git", "-C", str(source_repo), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+        build_root = root / "armbian-build"
+        bare_repo = build_root / "cache/git-bare/u-boot/.git"
+        bare_repo.parent.mkdir(parents=True)
+        subprocess.run(["git", "clone", "--bare", str(source_repo), str(bare_repo)], check=True, capture_output=True)
+        subprocess.run(["git", "--git-dir", str(bare_repo), "remote", "remove", "origin"], check=True)
+
+        worktree_root = build_root / "cache/sources/u-boot-worktree/u-boot-orangepi5-plus"
+        worktree_root.mkdir(parents=True)
+        selected = worktree_root / commit
+        alias = worktree_root / "v2026.01"
+        for checkout in (selected, alias):
+            subprocess.run(
+                ["git", "--git-dir", str(bare_repo), "worktree", "add", "--detach", str(checkout), commit],
+                check=True, capture_output=True,
+            )
+
+        relative = f"u-boot-worktree/u-boot-orangepi5-plus/{commit}"
+        command_log = root / "bootchain/command.log"
+        command_log.parent.mkdir()
+        command_log.write_text(
+            f"BOOTSOURCEDIR='{relative}'\n"
+            f"Compiling u-boot [2017.09 /armbian/cache/sources/{relative}]\n",
+            encoding="utf-8",
+        )
+        audit = module.Audit("bootchain", ROOT, build_root, "test-run")
+        try:
+            selected_from_log = audit.armbian_uboot_checkout_from_command_log(command_log, commit)
+            found = audit.find_git_source(
+                "https://github.com/radxa/u-boot.git",
+                commit,
+                allow_armbian_worktree=True,
+                expected_checkout=selected_from_log,
+            )
+        except (FileNotFoundError, ValueError, subprocess.CalledProcessError):
+            return False
+
+        try:
+            audit.find_git_source(
+                "https://github.com/radxa/u-boot.git",
+                commit,
+                allow_armbian_worktree=True,
+            )
+        except FileNotFoundError:
+            duplicate_detection_still_fails_closed = True
+        else:
+            duplicate_detection_still_fails_closed = False
+
+        common_dir = Path(audit.git_at(
+            found, ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ).stdout.strip()).resolve()
+        expected_cache = (build_root / "cache/git-bare").resolve()
+        return (
+            selected_from_log == selected
+            and found == selected
+            and alias != selected
+            and audit.git_commit(alias) == commit
+            and duplicate_detection_still_fails_closed
+            and expected_cache in common_dir.parents
+            and audit.details.get("command_log_sha256") == hashlib.sha256(command_log.read_bytes()).hexdigest()
+        )
+
+
+BOOTCHAIN_SELECTED_WORKTREE_FROM_COMMAND_LOG = bootchain_selected_worktree_is_bound_from_command_log()
+
+
 def fetched_firmware_commit_is_found_without_checkout() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
@@ -529,6 +618,12 @@ checks = {
     ),
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
     "audit finds Armbian bare-cache linked worktrees without origin and binds exact HEAD/common directory": ARMBIAN_LINKED_WORKTREE_FOUND,
+    "bootchain audit selects the exact U-Boot worktree named by BOOTSOURCEDIR and compile log when duplicate heads exist": (
+        BOOTCHAIN_SELECTED_WORKTREE_FROM_COMMAND_LOG
+        and "expected_checkout" in AUDIT
+        and "u-boot-build-source-selection" in AUDIT
+        and "command_log_sha256" in AUDIT
+    ),
     "Git ownership exceptions are scoped to individual audit commands": "safe.directory=" in AUDIT and "git_at" in AUDIT,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit binds the pinned stable URL through the pinned Armbian framework and family config": (

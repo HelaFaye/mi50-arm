@@ -124,6 +124,19 @@ def main() -> int:
         if sha256(log_path) != attestation.get("build_log_sha256"):
             raise SystemExit(f"{stage}: build log SHA-256 mismatch")
 
+        if stage == "bootchain":
+            command_log_path = Path(attestation.get("command_log", ""))
+            if not command_log_path.is_file() or command_log_path.is_symlink() or not inside(command_log_path, stage_dir):
+                raise SystemExit("bootchain: raw command log missing, symlinked, or outside its stage directory")
+            command_log_sha256 = attestation.get("command_log_sha256")
+            if sha256(command_log_path) != command_log_sha256:
+                raise SystemExit("bootchain: raw command log SHA-256 mismatch")
+            if (
+                audit.get("details", {}).get("command_log_path") != str(command_log_path.resolve())
+                or audit.get("details", {}).get("command_log_sha256") != command_log_sha256
+            ):
+                raise SystemExit("bootchain: command log evidence differs between audit and attestation")
+
         audit_artifacts = audit.get("artifacts", [])
         attested_artifacts = attestation.get("artifacts", [])
         if not audit_artifacts or len(audit_artifacts) != len(attested_artifacts):

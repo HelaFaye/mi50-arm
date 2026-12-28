@@ -985,3 +985,43 @@ snapshot must pass all local tests and the kernel/bootchain stage gates again
 before the U-Boot build is retried. Preserve the failed attempt; do not
 overwrite its logs or reports. The bootchain build must still use at least
 six threads. No physical Orange Pi or MI50 qualification is implied.
+
+
+## 2026-12-28 — Radxa U-Boot duplicate-worktree audit disambiguation
+
+The corrected RK3588 late hook completed the local U-Boot build and produced
+the pinned Radxa package
+`linux-u-boot-orangepi5-plus-current_27.02.0-trunk_arm64__2017.09-S39cd-Pe940-H8535-V9196-B4b06-R448a.deb`.
+The package contains `idbloader.img`, `u-boot.itb`, and the SPI loader.
+Package metadata records the exact Radxa source URL, commit
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`, and pinned ref. The first
+post-build audit passed 23 of 24 checks; its only failure was source
+discovery reporting two U-Boot worktrees at the same commit.
+
+Inspection showed that both
+`cache/sources/u-boot-worktree/u-boot-orangepi5-plus/39cd993e...` and
+`.../v2026.01` are linked to the same bare U-Boot cache and both report the
+pinned Radxa commit as HEAD. Armbian's worktree registry lists both paths as
+prunable and associates the same branch with each. The raw component
+`command.log`, however, records the commit-named directory in
+`BOOTSOURCEDIR` and in the actual `Compiling u-boot` path. This is an
+audit-discovery ambiguity, not a U-Boot compile or package failure.
+
+The auditor now requires those two command-log path records to agree, maps
+the exact selected relative path into the pinned Armbian `cache/sources`
+tree, verifies its exact HEAD, and passes that path as the only eligible
+linked worktree to source discovery. The duplicate directory remains
+untouched; the audit does not delete worktrees or select based on directory
+sort order. A regression constructs two detached linked worktrees sharing a
+bare cache at the same commit, proves unfiltered discovery still fails
+closed, and proves the path recorded by Armbian's build log selects only the
+worktree actually compiled.
+
+The bootchain audit report now records the raw `command.log` path and
+SHA-256. The attestor and stage-gate verifier independently check that
+command-log digest and require the file to remain inside the stage evidence
+directory. This binds the source-selection evidence to the passing
+bootchain attestation. The existing U-Boot package and failed audit remain
+preserved; the corrected audit can be rerun against that package without
+rebuilding U-Boot. No firmware build, final image, physical board boot, or
+MI50 PCIe/KFD qualification is implied by this correction.

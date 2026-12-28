@@ -110,6 +110,20 @@ def main() -> int:
     if not isinstance(auditor_commit, str) or not full_sha(auditor_commit):
         raise SystemExit("audit report does not contain a valid auditor_commit")
 
+    command_log_path: Path | None = None
+    command_log_sha256: str | None = None
+    if stage == "bootchain":
+        command_log_value = details.get("command_log_path")
+        command_log_digest = details.get("command_log_sha256")
+        if not isinstance(command_log_value, str) or not isinstance(command_log_digest, str) or not full_sha(command_log_digest):
+            raise SystemExit("bootchain audit report does not contain a valid command-log path and SHA-256")
+        command_log_path = Path(command_log_value)
+        if command_log_path.is_symlink() or not command_log_path.is_file() or not contained(command_log_path, stage_dir):
+            raise SystemExit("bootchain command log is missing, symlinked, or outside its stage directory")
+        command_log_sha256 = sha256(command_log_path)
+        if command_log_sha256 != command_log_digest:
+            raise SystemExit("bootchain command log changed since the component audit")
+
     machine_id_path = Path("/etc/machine-id")
     machine_id = machine_id_path.read_text(encoding="ascii").strip()
     if not machine_id:
@@ -156,6 +170,10 @@ def main() -> int:
         "audit_report_sha256": sha256(report_path),
         "build_log": str(build_log),
         "build_log_sha256": sha256(build_log),
+        **(
+            {"command_log": str(command_log_path.resolve()), "command_log_sha256": command_log_sha256}
+            if command_log_path is not None else {}
+        ),
         "artifacts": artifact_records,
     }
     payload = (json.dumps(attestation, indent=2) + "\n").encode("utf-8")
