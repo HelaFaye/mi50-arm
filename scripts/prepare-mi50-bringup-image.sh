@@ -224,7 +224,7 @@ MI50_REPO_SHA="$REPO_SHA" ARMBIAN_REF="$ARMBIAN_REF" KERNEL_SOURCE_REF="$KERNEL_
   MI50_RK3588_BOOT_SCENARIO="$MI50_RK3588_BOOT_SCENARIO" MI50_RK3588_DDR_BLOB="$MI50_RK3588_DDR_BLOB" MI50_RK3588_BL31_BLOB="$MI50_RK3588_BL31_BLOB" \
   MI50_ARMBIAN_FIRMWARE_SOURCE_URL="$MI50_ARMBIAN_FIRMWARE_SOURCE_URL" MI50_ARMBIAN_FIRMWARE_REF="$MI50_ARMBIAN_FIRMWARE_REF" MI50_ARMBIAN_FIRMWARE_COMMIT="$MI50_ARMBIAN_FIRMWARE_COMMIT" \
   MI50_LINUX_FIRMWARE_SOURCE_URL="$MI50_LINUX_FIRMWARE_SOURCE_URL" MI50_LINUX_FIRMWARE_REF="$MI50_LINUX_FIRMWARE_REF" MI50_LINUX_FIRMWARE_COMMIT="$MI50_LINUX_FIRMWARE_COMMIT" \
-  python3 - "$OVERLAY/mi50-bringup-image.json" "$REPO_ROOT" "$OVERLAY" <<'PY'
+  python3 - "$OVERLAY/mi50-bringup-image.json" "$REPO_ROOT" "$OVERLAY" "$KERNEL_USERPATCH_DIR" <<'PY'
 import hashlib
 import json
 import os
@@ -234,6 +234,7 @@ import sys
 destination = Path(sys.argv[1])
 repo = Path(sys.argv[2])
 overlay = Path(sys.argv[3])
+kernel_userpatch_dir = Path(sys.argv[4])
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -292,8 +293,8 @@ manifest = {
     "rocm_payload_included": False,
     "source_sha256": {name: sha256(repo / name) for name in inputs},
     "staged_kernel_patches_sha256": {
-        "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch": sha256(repo / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
-        "0002-amdgpu-log-vega20-sriov-detection.patch": sha256(repo / "patches/0002-amdgpu-log-vega20-sriov-detection.patch"),
+        "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch": sha256(kernel_userpatch_dir / "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
+        "0002-amdgpu-log-vega20-sriov-detection.patch": sha256(kernel_userpatch_dir / "0002-amdgpu-log-vega20-sriov-detection.patch"),
     },
     "staged_sha256": {
         name: sha256(overlay / name) for name in (
