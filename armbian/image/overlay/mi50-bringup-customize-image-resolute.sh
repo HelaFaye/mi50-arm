@@ -22,6 +22,7 @@ for file in \
   "$OVERLAY/mi50-bringup-dashboard.py" \
   "$OVERLAY/check-mi50.sh" \
   "$OVERLAY/mi50-amdgpu-bar-guard.sh" \
+  "$OVERLAY/mi50-vbios-identify.py" \
   "$OVERLAY/mi50-bringup-image.json" \
   "$OVERLAY/mi50-bringup-collect.service" \
   "$OVERLAY/mi50-bringup.sh"; do
@@ -56,6 +57,7 @@ install -d -m 0755 /usr/local/lib/mi50-bringup
 install -m 0755 "$OVERLAY/mi50-bringup-collect.py" /usr/local/lib/mi50-bringup/mi50-bringup-collect.py
 install -m 0755 "$OVERLAY/mi50-bringup-dashboard.py" /usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py
 install -m 0755 "$OVERLAY/check-mi50.sh" /usr/local/lib/mi50-bringup/check-mi50.sh
+install -m 0755 "$OVERLAY/mi50-vbios-identify.py" /usr/local/lib/mi50-bringup/mi50-vbios-identify.py
 install -m 0644 "$OVERLAY/mi50-bringup-image.json" /etc/mi50-bringup-image.json
 # Capture the actual target userspace package set, not only the source pins.
 # This makes apt snapshot drift visible in the final image audit.
@@ -107,9 +109,16 @@ status=$?
 [ "$status" -eq 0 ] || exit "$status"
 exec /usr/local/sbin/mi50-bringup-dashboard
 SCRIPT
-chmod 0755 /usr/local/sbin/mi50-bringup /usr/local/sbin/mi50-bringup-collect /usr/local/sbin/mi50-bringup-dashboard
+cat > /usr/local/sbin/mi50-vbios-identify <<'SCRIPT'
+#!/bin/sh
+exec /usr/bin/python3 /usr/local/lib/mi50-bringup/mi50-vbios-identify.py "$@"
+SCRIPT
+chmod 0755 /usr/local/sbin/mi50-bringup /usr/local/sbin/mi50-bringup-collect /usr/local/sbin/mi50-bringup-dashboard \
+  /usr/local/sbin/mi50-vbios-identify
 
 install -d -m 0700 -o root -g root /var/log/mi50-bringup
+# VBIOS backups (AMD proprietary firmware) live apart from shareable reports.
+install -d -m 0700 -o root -g root /var/lib/mi50-bringup /var/lib/mi50-bringup/vbios
 systemctl --root=/ enable mi50-bringup-collect.service
 apt-get clean
 log "Installed headless MI50 diagnostics: board=$BOARD release=$RELEASE family=$LINUXFAMILY"

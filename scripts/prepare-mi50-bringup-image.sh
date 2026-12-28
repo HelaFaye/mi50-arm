@@ -53,6 +53,7 @@ for path in \
   "$REPO_ROOT/scripts/mi50-bringup-dashboard.py" \
   "$REPO_ROOT/scripts/check-mi50.sh" \
   "$REPO_ROOT/scripts/mi50-amdgpu-bar-guard.sh" \
+  "$REPO_ROOT/scripts/mi50-vbios-identify.py" \
   "$REPO_ROOT/armbian/image/overlay/mi50-bringup-collect.service" \
   "$REPO_ROOT/armbian/image/overlay/mi50-bringup.sh"; do
   [ -s "$path" ] || fail "Required MI50 bring-up source is missing: $path"
@@ -141,6 +142,7 @@ stage_file "$REPO_ROOT/scripts/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-c
 stage_file "$REPO_ROOT/scripts/mi50-bringup-dashboard.py" "$OVERLAY/mi50-bringup-dashboard.py" 0755
 stage_file "$REPO_ROOT/scripts/check-mi50.sh" "$OVERLAY/check-mi50.sh" 0755
 stage_file "$REPO_ROOT/scripts/mi50-amdgpu-bar-guard.sh" "$OVERLAY/mi50-amdgpu-bar-guard.sh" 0755
+stage_file "$REPO_ROOT/scripts/mi50-vbios-identify.py" "$OVERLAY/mi50-vbios-identify.py" 0755
 stage_file "$REPO_ROOT/armbian/image/overlay/mi50-bringup-collect.service" "$OVERLAY/mi50-bringup-collect.service" 0644
 stage_file "$REPO_ROOT/armbian/image/overlay/mi50-bringup.sh" "$OVERLAY/mi50-bringup.sh" 0644
 stage_file "$REPO_ROOT/armbian/image/overlay/mi50-bringup-customize-image-resolute.sh" \
@@ -208,6 +210,7 @@ inputs = [
     "armbian/config/sources/families/rockchip-rk3588.conf",
     "scripts/check-mi50.sh",
     "scripts/mi50-amdgpu-bar-guard.sh",
+    "scripts/mi50-vbios-identify.py",
     "scripts/mi50-bringup-collect.py",
     "scripts/mi50-bringup-dashboard.py",
     "armbian/image/overlay/mi50-bringup-customize-image-resolute.sh",
@@ -256,6 +259,7 @@ manifest = {
             "mi50-bringup-dashboard.py",
             "check-mi50.sh",
             "mi50-amdgpu-bar-guard.sh",
+            "mi50-vbios-identify.py",
             "mi50-customize-image.sh",
             "mi50-bringup-collect.service",
             "mi50-bringup.sh",
@@ -268,7 +272,7 @@ chmod 0644 "$OVERLAY/mi50-bringup-image.json"
 bash -n "$CUSTOMIZE"
 bash -n "$OVERLAY/mi50-customize-image.sh"
 bash -n "$OVERLAY/mi50-amdgpu-bar-guard.sh"
-python3 -m py_compile "$OVERLAY/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-dashboard.py"
+python3 -m py_compile "$OVERLAY/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-dashboard.py" "$OVERLAY/mi50-vbios-identify.py"
 
 grep -Fqx 'BUILD_MINIMAL="yes"' "$PROFILE"
 grep -Fqx 'BUILD_DESKTOP="no"' "$PROFILE"

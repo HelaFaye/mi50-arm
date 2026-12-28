@@ -13,6 +13,8 @@ jobs:
         run: ./tests/test-check-mi50.sh
       - name: amdgpu BAR guard against fake sysfs trees
         run: ./tests/test-mi50-amdgpu-bar-guard.sh
+      - name: VBIOS identification against fake sysfs trees
+        run: python3 tests/test-mi50-vbios-identify.py
       - name: arm-cpu.sh against fake cpuinfo trees
         run: ./tests/test-arm-cpu.sh
       - name: RK3588 host tuning against simulated sysfs/procfs

@@ -219,6 +219,22 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
         check_exit = 124
 
     checks = parse_check_output(check_output)
+
+    # VBIOS identity. The ROM backup stays in /var/lib/mi50-bringup/vbios,
+    # outside the report directory, so a shared report never carries AMD's
+    # proprietary firmware; the report holds only part number and SHA-256.
+    vbios_script = check_script.with_name("mi50-vbios-identify.py")
+    vbios_result: dict[str, Any] = {"error": f"not run: {vbios_script} missing"}
+    if vbios_script.is_file():
+        identified = command([sys.executable, str(vbios_script), "--json"], timeout=30)
+        try:
+            vbios_result = json.loads(identified.get("stdout") or "")
+        except json.JSONDecodeError:
+            vbios_result = {"error": "VBIOS identification produced no JSON",
+                            "stdout": identified.get("stdout", ""), "stderr": identified.get("stderr", "")}
+    checks.extend(vbios_result.get("checks", []))
+    if "error" in vbios_result:
+        checks.append({"status": "WARN", "message": f"VBIOS identification: {vbios_result['error']}"})
     if not board_ok:
         checks.insert(0, {
             "status": "FAIL" if model or compatible else "WARN",
@@ -259,6 +275,7 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
         "pci_devices": pci,
         "kernel_config": config_values,
         "firmware_files": firmware,
+        "vbios": vbios_result,
         "source_manifest": {},
         "check_script_exit": check_exit,
         "checks": checks,
@@ -285,6 +302,7 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
         f"model: {model}\ncompatible: {compatible}\n", encoding="utf-8"
     )
     (run_dir / "15-firmware.txt").write_text("\n".join(firmware) + "\n", encoding="utf-8")
+    (run_dir / "16-vbios.json").write_text(json.dumps(vbios_result, indent=2) + "\n", encoding="utf-8")
     document["report_directory"] = str(run_dir)
     (run_dir / "results.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     (run_dir / "summary.txt").write_text(make_summary(document), encoding="utf-8")
