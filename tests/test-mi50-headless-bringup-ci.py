@@ -23,6 +23,8 @@ FAMILY = (ROOT / "armbian/config/sources/families/rockchip-rk3588.conf").read_te
 PREPARE = (ROOT / "scripts/prepare-mi50-bringup-image.sh").read_text()
 LEGACY_FAMILY_SHA256 = "87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92"
 LEGACY_FAMILY_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-before-late-uboot-hook-at-6f41cf8.conf"
+LEGACY_FAMILY_RESTORE_SHA256 = "10dd912d007ddce7e21e471829f378276093df4c5cca23a86a4d1ff13dfda40d"
+LEGACY_FAMILY_RESTORE_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-before-core-hook-snapshot.conf"
 AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
 COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
@@ -381,12 +383,14 @@ LATE_RADXA_UBOOT_OVERRIDE_PASSES = late_radxa_override_runs_after_orangepi_board
 
 def prior_family_override_migration_is_hash_pinned() -> bool:
     actual_sha256 = hashlib.sha256(LEGACY_FAMILY_FIXTURE.read_bytes()).hexdigest()
+    restore_sha256 = hashlib.sha256(LEGACY_FAMILY_RESTORE_FIXTURE.read_bytes()).hexdigest()
     migration_call = (
         'stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 '
-        + LEGACY_FAMILY_SHA256
+        + LEGACY_FAMILY_SHA256 + " " + LEGACY_FAMILY_RESTORE_SHA256
     )
     if (
         actual_sha256 != LEGACY_FAMILY_SHA256
+        or restore_sha256 != LEGACY_FAMILY_RESTORE_SHA256
         or migration_call not in PREPARE
         or 'existing_sha256=$(sha256sum "$destination"' not in PREPARE
         or "recognized prior MI50 revision" not in PREPARE
@@ -405,36 +409,34 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
         root = Path(temp)
         source = root / "new-family.conf"
         source.write_text(FAMILY, encoding="utf-8")
-        destination = root / "staged-family.conf"
-        destination.write_bytes(LEGACY_FAMILY_FIXTURE.read_bytes())
         shell = (
             'set -e\n'
             'fail() { printf "%s\\n" "$*" >&2; exit 1; }\n'
             'log() { :; }\n'
             + stage_function
-            + '\nstage_file "$1" "$2" 0644 "$3"\n'
+            + '\nstage_file "$1" "$2" 0644 "$3" "$4"\n'
             + 'cmp -s "$1" "$2"\n'
         )
-        migrated = subprocess.run(
-            ["bash", "-c", shell, "mi50-family-migration-test",
-             str(source), str(destination), LEGACY_FAMILY_SHA256],
-            check=False, capture_output=True, text=True,
-        )
-        if migrated.returncode != 0 or destination.read_bytes() != source.read_bytes():
-            return False
+        for fixture in (LEGACY_FAMILY_FIXTURE, LEGACY_FAMILY_RESTORE_FIXTURE):
+            destination = root / (fixture.name + ".staged")
+            destination.write_bytes(fixture.read_bytes())
+            migrated = subprocess.run(
+                ["bash", "-c", shell, "mi50-family-migration-test",
+                 str(source), str(destination), LEGACY_FAMILY_SHA256, LEGACY_FAMILY_RESTORE_SHA256],
+                check=False, capture_output=True, text=True,
+            )
+            if migrated.returncode != 0 or destination.read_bytes() != source.read_bytes():
+                return False
 
         unknown = root / "unknown-staged-family.conf"
         unknown_bytes = b"unrecognized local staged content\n"
         unknown.write_bytes(unknown_bytes)
         rejected = subprocess.run(
             ["bash", "-c", shell, "mi50-family-migration-test",
-             str(source), str(unknown), LEGACY_FAMILY_SHA256],
+             str(source), str(unknown), LEGACY_FAMILY_SHA256, LEGACY_FAMILY_RESTORE_SHA256],
             check=False, capture_output=True, text=True,
         )
         return rejected.returncode != 0 and unknown.read_bytes() == unknown_bytes
-
-
-PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED = prior_family_override_migration_is_hash_pinned()
 
 checks = {
     "all source SHA pins are immutable": all(

@@ -65,15 +65,22 @@ mkdir -p \
 # This checkout is a dedicated generated build tree. Each staged file is
 # replaced only when it is the regular file owned by this bring-up profile.
 stage_file() {
-  local source=$1 destination=$2 mode=$3 legacy_sha256=${4:-}
+  local source=$1 destination=$2 mode=$3 existing_sha256 legacy_sha256 recognized_legacy
+  shift 3
   if [ -e "$destination" ] || [ -L "$destination" ]; then
     if [ ! -f "$destination" ] || [ -L "$destination" ]; then
       fail "Refusing non-regular staged path: $destination"
     fi
     if ! cmp -s "$source" "$destination"; then
-      local existing_sha256
       existing_sha256=$(sha256sum "$destination" | awk '{print $1}')
-      if [ -z "$legacy_sha256" ] || [ "$existing_sha256" != "$legacy_sha256" ]; then
+      recognized_legacy=0
+      for legacy_sha256 in "$@"; do
+        if [ "$existing_sha256" = "$legacy_sha256" ]; then
+          recognized_legacy=1
+          break
+        fi
+      done
+      if [ "$recognized_legacy" -ne 1 ]; then
         fail "Existing staged file differs from the pinned source and is not a recognized prior MI50 revision: $destination"
       fi
       local temporary="${destination}.mi50-migration.${BASHPID}"
@@ -101,7 +108,7 @@ stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coh
   "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" 0644
 # Upgrade only the known family file staged by builder commit 6f41cf8.
 # All other differing pre-existing staged paths still fail closed.
-stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92
+stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92 10dd912d007ddce7e21e471829f378276093df4c5cca23a86a4d1ff13dfda40d
 grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin $KERNEL_SOURCE_REF"
 grep -Fqx "    declare -g BOOTBRANCH=\"$UBOOT_SOURCE_REF\"" "$FAMILY_TARGET" \
