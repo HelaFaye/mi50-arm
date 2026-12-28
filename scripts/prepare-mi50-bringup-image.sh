@@ -76,7 +76,7 @@ stage_file() {
       if [ -z "$legacy_sha256" ] || [ "$existing_sha256" != "$legacy_sha256" ]; then
         fail "Existing staged file differs from the pinned source and is not a recognized prior MI50 revision: $destination"
       fi
-      local temporary="$destination.mi50-migration.$"
+      local temporary="${destination}.mi50-migration.${BASHPID}"
       [ ! -e "$temporary" ] && [ ! -L "$temporary" ] || fail "Refusing an existing staged migration temporary: $temporary"
       log "Migrating the exact prior MI50 family override at $destination."
       install -m "$mode" "$source" "$temporary"
