@@ -87,6 +87,14 @@ grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_TARGET" 
   || fail "RK3588 family config does not pin $KERNEL_SOURCE_REF"
 grep -Fqx "    declare -g BOOTBRANCH=\"$UBOOT_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin Radxa U-Boot $UBOOT_SOURCE_REF"
+grep -Fqx "    declare -g BOOTSOURCE=\"$MI50_UBOOT_SOURCE_URL\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not select pinned Radxa U-Boot source $MI50_UBOOT_SOURCE_URL"
+grep -Fq 'function post_family_config__900_mi50_restore_pinned_radxa_uboot()' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config is missing the late MI50 U-Boot override hook'
+grep -Fq 'declare -g BOOT_SCENARIO="spl-blobs"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the spl-blobs boot scenario'
+grep -Fq 'source "${SRC}/config/sources/families/rockchip-rk3588.conf"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore core SPL boot post-processing'
 grep -Fqx "    declare -g RKBIN_GIT_REF=\"$RKBIN_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin rkbin $RKBIN_SOURCE_REF"
 grep -Fqx "    declare -g MAINLINE_FIRMWARE_BRANCH=\"$MI50_LINUX_FIRMWARE_REF\"" "$FAMILY_TARGET" \
