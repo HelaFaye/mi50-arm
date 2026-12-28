@@ -18,12 +18,13 @@ ARMBIAN_REF=$(printenv MI50_ARMBIAN_REF 2>/dev/null || true)
 [ "$ARMBIAN_REF" = "$MI50_ARMBIAN_FRAMEWORK_COMMIT" ] || fail "Bring-up image Armbian pin is fixed at $MI50_ARMBIAN_FRAMEWORK_COMMIT; refusing $ARMBIAN_REF"
 KERNEL_SOURCE_REF=commit:$MI50_KERNEL_SOURCE_COMMIT
 UBOOT_SOURCE_REF=$MI50_UBOOT_REF
+ATF_SOURCE_REF=$MI50_ATF_REF
 RKBIN_SOURCE_REF=$MI50_RKBIN_REF
 
 
 [ -n "$CLEAN" ] || fail 'Set MI50_CLEAN_BUILD to the dedicated Armbian build checkout'
 [[ "$ARMBIAN_REF" =~ ^[0-9a-f]{40}$ ]] || fail "MI50_ARMBIAN_REF must be a full immutable commit SHA: $ARMBIAN_REF"
-for source_sha in "$MI50_KERNEL_SOURCE_COMMIT" "$MI50_UBOOT_COMMIT" "$MI50_RKBIN_COMMIT" "$MI50_ARMBIAN_FIRMWARE_COMMIT" "$MI50_LINUX_FIRMWARE_COMMIT"; do
+for source_sha in "$MI50_KERNEL_SOURCE_COMMIT" "$MI50_UBOOT_COMMIT" "$MI50_ATF_COMMIT" "$MI50_RKBIN_COMMIT" "$MI50_ARMBIAN_FIRMWARE_COMMIT" "$MI50_LINUX_FIRMWARE_COMMIT"; do
   [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid immutable component source SHA: $source_sha"
 done
 [ -d "$CLEAN/.git" ] || [ -f "$CLEAN/.git" ] || fail "Armbian build checkout missing: $CLEAN"
@@ -51,6 +52,7 @@ for path in \
   "$REPO_ROOT/scripts/mi50-bringup-collect.py" \
   "$REPO_ROOT/scripts/mi50-bringup-dashboard.py" \
   "$REPO_ROOT/scripts/check-mi50.sh" \
+  "$REPO_ROOT/scripts/mi50-amdgpu-bar-guard.sh" \
   "$REPO_ROOT/armbian/image/overlay/mi50-bringup-collect.service" \
   "$REPO_ROOT/armbian/image/overlay/mi50-bringup.sh"; do
   [ -s "$path" ] || fail "Required MI50 bring-up source is missing: $path"
@@ -85,14 +87,21 @@ stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coh
 stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644
 grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin $KERNEL_SOURCE_REF"
-grep -Fqx "    declare -g BOOTBRANCH=\"$UBOOT_SOURCE_REF\"" "$FAMILY_TARGET" \
-  || fail "RK3588 family config does not pin Radxa U-Boot $UBOOT_SOURCE_REF"
+grep -Fqx "        declare -g BOOTBRANCH=\"$UBOOT_SOURCE_REF\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not pin mainline U-Boot $UBOOT_SOURCE_REF"
+grep -Fqx "        declare -g ATFBRANCH=\"$ATF_SOURCE_REF\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not pin TF-A $ATF_SOURCE_REF"
+grep -Fq "\"\${BOOT_SCENARIO}\" == \"$MI50_RK3588_BOOT_SCENARIO\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not require boot scenario $MI50_RK3588_BOOT_SCENARIO"
 grep -Fqx "    declare -g RKBIN_GIT_REF=\"$RKBIN_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin rkbin $RKBIN_SOURCE_REF"
 grep -Fqx "    declare -g MAINLINE_FIRMWARE_BRANCH=\"$MI50_LINUX_FIRMWARE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin linux-firmware $MI50_LINUX_FIRMWARE_REF"
-grep -Fqx "    declare -g ARMBIAN_FIRMWARE_BRANCH=\"$MI50_ARMBIAN_FIRMWARE_REF\"" "$FAMILY_TARGET" \
-  || fail "RK3588 family config does not pin Armbian firmware $MI50_ARMBIAN_FIRMWARE_REF"
+# Armbian makes ARMBIAN_FIRMWARE_BRANCH read-only before family configs are
+# sourced; the headless profile below sets it, because Armbian sources
+# userpatches/config-*.conf before that declaration.
+! grep -Fq 'ARMBIAN_FIRMWARE_BRANCH' "$FAMILY_TARGET" \
+  || fail "RK3588 family config must not assign the read-only ARMBIAN_FIRMWARE_BRANCH"
 mi50_retire_kernel_userpatches "$CLEAN" "$KERNEL_USERPATCH_DIR"
 
 log 'Writing a dedicated headless Armbian profile.'
@@ -113,6 +122,7 @@ KERNEL_CONFIGURE="no"
 KERNEL_GIT="shallow"
 ENABLE_EXTENSIONS="mi50-amdgpu"
 CONFIG
+printf 'ARMBIAN_FIRMWARE_BRANCH="%s"\n' "$MI50_ARMBIAN_FIRMWARE_REF" >> "$PROFILE_TMP"
 if [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
   if [ ! -f "$PROFILE" ] || [ -L "$PROFILE" ]; then
     fail "Refusing non-regular image profile: $PROFILE"
@@ -130,6 +140,7 @@ log 'Staging read-only diagnostics and headless customizer.'
 stage_file "$REPO_ROOT/scripts/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-collect.py" 0755
 stage_file "$REPO_ROOT/scripts/mi50-bringup-dashboard.py" "$OVERLAY/mi50-bringup-dashboard.py" 0755
 stage_file "$REPO_ROOT/scripts/check-mi50.sh" "$OVERLAY/check-mi50.sh" 0755
+stage_file "$REPO_ROOT/scripts/mi50-amdgpu-bar-guard.sh" "$OVERLAY/mi50-amdgpu-bar-guard.sh" 0755
 stage_file "$REPO_ROOT/armbian/image/overlay/mi50-bringup-collect.service" "$OVERLAY/mi50-bringup-collect.service" 0644
 stage_file "$REPO_ROOT/armbian/image/overlay/mi50-bringup.sh" "$OVERLAY/mi50-bringup.sh" 0644
 stage_file "$REPO_ROOT/armbian/image/overlay/mi50-bringup-customize-image-resolute.sh" \
@@ -167,7 +178,8 @@ log 'Writing immutable source and staged-file provenance into the image.'
 MI50_REPO_SHA="$REPO_SHA" ARMBIAN_REF="$ARMBIAN_REF" KERNEL_SOURCE_REF="$KERNEL_SOURCE_REF" \
   MI50_UBOOT_SOURCE_URL="$MI50_UBOOT_SOURCE_URL" MI50_UBOOT_REF="$MI50_UBOOT_REF" MI50_UBOOT_COMMIT="$MI50_UBOOT_COMMIT" \
   MI50_RKBIN_SOURCE_URL="$MI50_RKBIN_SOURCE_URL" MI50_RKBIN_REF="$MI50_RKBIN_REF" MI50_RKBIN_COMMIT="$MI50_RKBIN_COMMIT" \
-  MI50_RK3588_BOOT_SCENARIO="$MI50_RK3588_BOOT_SCENARIO" MI50_RK3588_DDR_BLOB="$MI50_RK3588_DDR_BLOB" MI50_RK3588_BL31_BLOB="$MI50_RK3588_BL31_BLOB" \
+  MI50_RK3588_BOOT_SCENARIO="$MI50_RK3588_BOOT_SCENARIO" MI50_RK3588_DDR_BLOB="$MI50_RK3588_DDR_BLOB" \
+  MI50_ATF_SOURCE_URL="$MI50_ATF_SOURCE_URL" MI50_ATF_REF="$MI50_ATF_REF" MI50_ATF_COMMIT="$MI50_ATF_COMMIT" \
   MI50_ARMBIAN_FIRMWARE_SOURCE_URL="$MI50_ARMBIAN_FIRMWARE_SOURCE_URL" MI50_ARMBIAN_FIRMWARE_REF="$MI50_ARMBIAN_FIRMWARE_REF" MI50_ARMBIAN_FIRMWARE_COMMIT="$MI50_ARMBIAN_FIRMWARE_COMMIT" \
   MI50_LINUX_FIRMWARE_SOURCE_URL="$MI50_LINUX_FIRMWARE_SOURCE_URL" MI50_LINUX_FIRMWARE_REF="$MI50_LINUX_FIRMWARE_REF" MI50_LINUX_FIRMWARE_COMMIT="$MI50_LINUX_FIRMWARE_COMMIT" \
   python3 - "$OVERLAY/mi50-bringup-image.json" "$REPO_ROOT" "$OVERLAY" <<'PY'
@@ -195,6 +207,7 @@ inputs = [
     "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch",
     "armbian/config/sources/families/rockchip-rk3588.conf",
     "scripts/check-mi50.sh",
+    "scripts/mi50-amdgpu-bar-guard.sh",
     "scripts/mi50-bringup-collect.py",
     "scripts/mi50-bringup-dashboard.py",
     "armbian/image/overlay/mi50-bringup-customize-image-resolute.sh",
@@ -218,8 +231,10 @@ manifest = {
         "rkbin_commit": os.environ["MI50_RKBIN_COMMIT"],
         "boot_scenario": os.environ["MI50_RK3588_BOOT_SCENARIO"],
         "ddr_blob": os.environ["MI50_RK3588_DDR_BLOB"],
-        "bl31_blob": os.environ["MI50_RK3588_BL31_BLOB"],
-        "atf_compiled": False,
+        "atf_repository": os.environ["MI50_ATF_SOURCE_URL"],
+        "atf_ref": os.environ["MI50_ATF_REF"],
+        "atf_commit": os.environ["MI50_ATF_COMMIT"],
+        "atf_compiled": True,
     },
     "firmware": {
         "armbian_firmware_repository": os.environ["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
@@ -240,6 +255,7 @@ manifest = {
             "mi50-bringup-collect.py",
             "mi50-bringup-dashboard.py",
             "check-mi50.sh",
+            "mi50-amdgpu-bar-guard.sh",
             "mi50-customize-image.sh",
             "mi50-bringup-collect.service",
             "mi50-bringup.sh",
@@ -251,6 +267,7 @@ PY
 chmod 0644 "$OVERLAY/mi50-bringup-image.json"
 bash -n "$CUSTOMIZE"
 bash -n "$OVERLAY/mi50-customize-image.sh"
+bash -n "$OVERLAY/mi50-amdgpu-bar-guard.sh"
 python3 -m py_compile "$OVERLAY/mi50-bringup-collect.py" "$OVERLAY/mi50-bringup-dashboard.py"
 
 grep -Fqx 'BUILD_MINIMAL="yes"' "$PROFILE"

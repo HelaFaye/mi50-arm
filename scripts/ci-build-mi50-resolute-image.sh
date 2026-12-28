@@ -30,9 +30,9 @@ BUILDER_ROOT=${MI50_BUILDER_ROOT:-/mnt/mi50-builder}
 ARMBIAN_REF=${MI50_ARMBIAN_REF:-3342199060c4d79079e2bca39b31ef089697429a}
 ROCM_VER=${MI50_ROCM_VER:-6.3.3}
 KERNEL_SOURCE_REF=commit:faea3d7bf80f735e5d82e7aff9702cf9001fdb07
-# SHA-256 of the exact Linux 6.18.67 and 6.18.68 family overrides previously
+# SHA-256 of the exact Linux 6.18.67, 6.18.68 and 6.18.70 (core 860b28c) family overrides previously
 # installed by this builder. Only these known generated files may be migrated.
-LEGACY_FAMILY_CONFIG_SHA256S="648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9 2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a"
+LEGACY_FAMILY_CONFIG_SHA256S="648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9 2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a 038c2ed2b7a058366ed782bf59d06607ab0ebfe7d409743cd1b9c726b366a147"
 KERNEL_FAMILY_CONFIG_REL=userpatches/config/sources/families/rockchip-rk3588.conf
 BUILD_JOBS=${MI50_BUILD_JOBS:-4}
 LLVM_JOBS=${MI50_LLVM_JOBS:-4}

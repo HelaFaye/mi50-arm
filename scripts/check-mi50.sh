@@ -70,8 +70,28 @@ case "$SYS_DEVICE" in
 esac
 pass "found $(lspci -s "$GPU" -nn | cut -d' ' -f2-)"
 
-LNK=$(lspci -s "$GPU" -vv 2>/dev/null | grep -E 'LnkSta:' | head -n1 | sed 's/^[[:space:]]*//')
-[ -n "$LNK" ] && echo "  $LNK"
+# Vega 20 cards carry their own PCIe switch, so the GPU function's LnkSta is
+# the card-internal link (often 16GT/s x16). The link the board negotiated is
+# the root port's: the first PCI device below the host bridge in sysfs.
+lnksta() { lspci -s "$1" -vv 2>/dev/null | grep -E 'LnkSta:' | head -n1 | sed 's/^[[:space:]]*//'; }
+ROOT_PORT=""
+for component in $(readlink -f "$DEV" 2>/dev/null | tr '/' ' '); do
+  if [[ "$component" =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$ ]]; then
+    ROOT_PORT=$component
+    break
+  fi
+done
+LNK=""
+if [ -n "$ROOT_PORT" ] && [ "$ROOT_PORT" != "$GPU" ]; then
+  LNK=$(lnksta "$ROOT_PORT")
+  [ -n "$LNK" ] && echo "  root port $ROOT_PORT $LNK"
+  CARD_LNK=$(lnksta "$GPU")
+  [ -n "$CARD_LNK" ] && echo "  card-internal link (GPU function) $CARD_LNK"
+fi
+if [ -z "$LNK" ]; then
+  LNK=$(lnksta "$GPU")
+  [ -n "$LNK" ] && echo "  $LNK"
+fi
 LINK_SPEED=$(sed -n 's/.*Speed \([^,]*\).*/\1/p' <<<"$LNK")
 LINK_WIDTH=$(sed -n 's/.*Width x\([0-9][0-9]*\).*/\1/p' <<<"$LNK")
 if [ -z "$LNK" ]; then
@@ -140,10 +160,21 @@ case "$VB" in
   113-D1631700-111|113-D1640200-043|113-D163A1XT-045)
     pass "VBIOS $VB supports Resizable BAR: BAR0 can be shrunk to 256 MiB";;
   "")
-    if [ "$REBAR" -gt 0 ]; then
-      echo "  VBIOS version unreadable (amdgpu not bound), but the card has a Resizable BAR capability"
+    DRIVER=""
+    [ -L "$DEV/driver" ] && DRIVER=$(basename "$(readlink "$DEV/driver")")
+    if [ "$DRIVER" = amdgpu ]; then
+      WHY="amdgpu is bound but did not finish initialising the card"
+    elif [ -n "$DRIVER" ]; then
+      WHY="$DRIVER is bound, not amdgpu"
     else
-      echo "  VBIOS version unreadable (amdgpu not bound). Without Resizable BAR the BAR can't be shrunk; check the VBIOS with amdvbflash -i on an x86 machine"
+      WHY="amdgpu not bound"
+    fi
+    if [ "$REBAR" -gt 0 ]; then
+      echo "  VBIOS version unreadable ($WHY), but the card has a Resizable BAR capability"
+    elif [ "$BAD" -eq 1 ] && [ ! -e "$DEV/resource0_resize" ]; then
+      fail "the card has no Resizable BAR capability and BAR0 is unassigned, so BAR0 can't be shrunk to fit; only a VBIOS with Resizable BAR fixes this (docs/HARDWARE.md#vbios). VBIOS version unreadable ($WHY); read it with amdvbflash -i on an x86 machine"
+    else
+      echo "  VBIOS version unreadable ($WHY). Without Resizable BAR the BAR can't be shrunk; check the VBIOS with amdvbflash -i on an x86 machine"
     fi;;
   *)
     echo "  VBIOS $VB: not in the table in docs/HARDWARE.md#vbios";;

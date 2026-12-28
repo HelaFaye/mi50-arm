@@ -89,6 +89,24 @@ options, in this order:
 The 1 GiB window is a hardware limit. A device tree change can't make it
 bigger.
 
+**Observed on hardware (2026-12-28, headless bring-up image, Linux 6.18.70):**
+a card with a 16 GiB BAR0 and no `Physical Resizable BAR` capability left BAR0
+unassigned (`BAR 0 [mem size 0x400000000 64bit pref]: can't assign; no space`
+under the 1 GiB `0x900000000-0x93fffffff` window), while the root port trained
+at Gen3 x4. amdgpu still bound through BAR5 and then repeated
+`trn=2 ACK should not assert! wait again !` from `xgpu_ai_mailbox_trans_msg`
+for the whole boot; the card logged an Unsupported Request for a register
+write at BAR5 offset `0x3978`. The likely reading (not verified) is that
+register reads fail, so amdgpu takes the card for an SR-IOV virtual function.
+
+The bring-up image therefore installs `scripts/mi50-amdgpu-bar-guard.sh` as a
+modprobe `install` hook for amdgpu. Before amdgpu loads, it shrinks an
+unassigned BAR0 to 256 MiB when the card offers that size through Resizable
+BAR (option 1, done automatically), and refuses to load amdgpu, with a kernel
+log message, while any MI50's BAR0 still has no address. Kernel command line
+`mi50.bar_resize=off` keeps the check but never resizes; `mi50.bar_guard=off`
+loads amdgpu without checking.
+
 ## VBIOS
 
 Whether option 1 above is possible depends on the VBIOS. `check-mi50.sh` reads

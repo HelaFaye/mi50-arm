@@ -618,6 +618,7 @@ prepare_image = PREPARE_IMAGE.read_text()
 legacy_family_shas = (
     "648ee10ebfee30a11eada962c6a2561c5730ae30b52c239ed13add645e4062a9",  # Linux 6.18.67
     "2498517b19765c0c7d9afdb01ea05e00b48f1de89a5df614b857e6d5640fa97a",  # Linux 6.18.68
+    "038c2ed2b7a058366ed782bf59d06607ab0ebfe7d409743cd1b9c726b366a147",  # Linux 6.18.70, MI50 core 860b28c (pre-boot-chain pins)
 )
 for label, script in (("patch mode", builder), ("image preparation", prepare_image)):
     for token in (

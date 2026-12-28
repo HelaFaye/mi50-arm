@@ -21,6 +21,7 @@ for file in \
   "$OVERLAY/mi50-bringup-collect.py" \
   "$OVERLAY/mi50-bringup-dashboard.py" \
   "$OVERLAY/check-mi50.sh" \
+  "$OVERLAY/mi50-amdgpu-bar-guard.sh" \
   "$OVERLAY/mi50-bringup-image.json" \
   "$OVERLAY/mi50-bringup-collect.service" \
   "$OVERLAY/mi50-bringup.sh"; do
@@ -80,6 +81,16 @@ manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
 PY
 install -m 0644 "$OVERLAY/mi50-bringup-collect.service" /etc/systemd/system/mi50-bringup-collect.service
 install -m 0644 "$OVERLAY/mi50-bringup.sh" /etc/profile.d/mi50-bringup.sh
+
+# Load amdgpu only when every MI50 has its VRAM BAR assigned (after a
+# Resizable BAR shrink to 256 MiB when the card supports one); see
+# docs/HARDWARE.md. Kernel command line: mi50.bar_guard=off disables it.
+install -m 0755 "$OVERLAY/mi50-amdgpu-bar-guard.sh" /usr/local/sbin/mi50-amdgpu-bar-guard
+cat > /etc/modprobe.d/mi50-amdgpu-bar-guard.conf <<'MODPROBE'
+# Installed by mi50-arm: refuse to load amdgpu while an MI50's BAR0 is unassigned.
+install amdgpu /usr/local/sbin/mi50-amdgpu-bar-guard $CMDLINE_OPTS
+MODPROBE
+chmod 0644 /etc/modprobe.d/mi50-amdgpu-bar-guard.conf
 
 cat > /usr/local/sbin/mi50-bringup-collect <<'SCRIPT'
 #!/bin/sh

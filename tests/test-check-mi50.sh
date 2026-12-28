@@ -17,7 +17,9 @@ cat > "$WORK/bin/lspci" <<'M'
 printf '%s\n' "$*" >> "$MOCK/lspci-calls"
 [ -f "$MOCK/nogpu" ] && { [[ " $* " == *" -D "* ]] && echo "0000:00:00.0 PCI bridge [0604]: Rockchip RK3588 [1d87:3588]"; exit 0; }
 case " $* " in
-  *" -vv "*) cat "$MOCK/lspci-vv";;
+  *" -vv "*)
+    s=$(sed -n 's/.*-s \([^ ]*\).*/\1/p' <<<" $* ")
+    if [ -n "$s" ] && [ -f "$MOCK/lspci-vv-$s" ]; then cat "$MOCK/lspci-vv-$s"; else cat "$MOCK/lspci-vv"; fi;;
   *" -D "*)  echo "$GPU Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Vega 20 [Radeon Pro VII/Radeon Instinct MI50] [1002:66a1] (rev 01)";;
   *" -s "*)  echo "$GPU Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Vega 20 [Radeon Pro VII/Radeon Instinct MI50] [1002:66a1] (rev 01)";;
 esac
@@ -55,7 +57,7 @@ mkroot() {
   echo 0x66a1 > "$dev/device"
   if [[ $opts == *" bigbar "* ]]; then
     printf '0x0000000000000000 0x00000007ffffffff 0x000000000014220c\n' > "$dev/resource"
-    echo 0000000000003f00 > "$dev/resource0_resize"
+    [[ $opts == *" norebar "* ]] || echo 0000000000003f00 > "$dev/resource0_resize"
   else
     printf '0x0000000900000000 0x000000090fffffff 0x000000000014220c\n' > "$dev/resource"
   fi
@@ -192,6 +194,31 @@ run "32 GiB BAR0 unassigned" 1 'FAIL\] BAR0 \(32 GiB\) is NOT assigned' 'resourc
 
 mkroot "$WORK/bigbar100" bigbar vbios=113-D1631711-100; check "$WORK/bigbar100"
 run "fixed-BAR VBIOS cannot fit" 1 'FAIL\] VBIOS 113-D1631711-100 has no Resizable BAR' '113-D1631700-111'
+
+# The hardware report: 16 GiB-class BAR0 unassigned, no Resizable BAR, amdgpu
+# bound but never initialised (no vbios_version).
+mkroot "$WORK/norebar" bigbar norebar; check "$WORK/norebar"
+run "no Resizable BAR and unassigned BAR0 is a VBIOS problem" 1 \
+    'FAIL\] the card has no Resizable BAR capability and BAR0 is unassigned' \
+    'amdgpu is bound but did not finish initialising the card'
+if grep -q 'amdgpu not bound' <<<"$OUT"; then
+  echo "FAIL - VBIOS line claims amdgpu is not bound while it is"; T_FAIL=$((T_FAIL+1))
+else
+  echo "ok   - VBIOS line reports the bound-but-uninitialised driver"; T_PASS=$((T_PASS+1))
+fi
+
+# The card's own switch reports 16GT/s x16; the root port is what trained.
+mkroot "$WORK/cardgen4"
+echo "		LnkSta:	Speed 16GT/s, Width x16" > "$WORK/cardgen4/mock/lspci-vv-$GPU"
+echo "		LnkSta:	Speed 8GT/s, Width x4" > "$WORK/cardgen4/mock/lspci-vv-0004:40:00.0"
+check "$WORK/cardgen4"
+run "link is judged at the root port, not the card-internal switch" 0 \
+    'root port 0004:40:00.0 LnkSta:' 'PASS\] link is Gen3 x4' 'card-internal link \(GPU function\) LnkSta:	Speed 16GT/s'
+if grep -q 'Gen4 link exceeds' <<<"$OUT"; then
+  echo "FAIL - card-internal Gen4 link still raises the Gen4 warning"; T_FAIL=$((T_FAIL+1))
+else
+  echo "ok   - card-internal Gen4 link does not raise the Gen4 warning"; T_PASS=$((T_PASS+1))
+fi
 
 mkroot "$WORK/v420" vbios=113-D1640200-043; check "$WORK/v420"
 run "Resizable BAR VBIOS" 0 'PASS\] VBIOS 113-D1640200-043 supports Resizable BAR' 'Done: 0 failure'

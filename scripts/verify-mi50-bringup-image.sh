@@ -89,24 +89,28 @@ for key in ("mi50_arm_commit", "armbian_commit"):
 boot_chain = manifest.get("boot_chain")
 if not isinstance(boot_chain, dict):
     raise SystemExit("manifest is missing boot_chain")
-for key in ("u_boot_commit", "rkbin_commit"):
+for key in ("u_boot_commit", "atf_commit", "rkbin_commit"):
     value = boot_chain.get(key, "")
     if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
         raise SystemExit(f"manifest does not contain an immutable boot_chain.{key}")
-if boot_chain.get("u_boot_repository") != "https://github.com/radxa/u-boot.git":
-    raise SystemExit("manifest U-Boot repository is not the Armbian-selected Radxa source")
+if boot_chain.get("u_boot_repository") != "https://github.com/u-boot/u-boot.git":
+    raise SystemExit("manifest U-Boot repository is not the Armbian-selected mainline source")
 if boot_chain.get("u_boot_ref") != "commit:" + boot_chain["u_boot_commit"]:
     raise SystemExit("manifest U-Boot ref is not pinned to its recorded commit")
+if boot_chain.get("atf_repository") != "https://github.com/ARM-software/arm-trusted-firmware":
+    raise SystemExit("manifest TF-A repository is not the Armbian-selected mainline source")
+if boot_chain.get("atf_ref") != "commit:" + boot_chain["atf_commit"]:
+    raise SystemExit("manifest TF-A ref is not pinned to its recorded commit")
 if boot_chain.get("rkbin_repository") != "https://github.com/armbian/rkbin.git":
     raise SystemExit("manifest rkbin repository is not the selected Armbian source")
 if boot_chain.get("rkbin_ref") != "commit:" + boot_chain["rkbin_commit"]:
     raise SystemExit("manifest rkbin ref is not pinned to its recorded commit")
-if boot_chain.get("boot_scenario") != "spl-blobs" or boot_chain.get("atf_compiled") is not False:
-    raise SystemExit("manifest does not describe the RK3588 spl-blobs boot scenario")
+if boot_chain.get("boot_scenario") != "tpl-blob-atf-mainline" or boot_chain.get("atf_compiled") is not True:
+    raise SystemExit("manifest does not describe the RK3588 tpl-blob-atf-mainline boot scenario")
 if boot_chain.get("ddr_blob") != "rk35/rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.20_20250926.bin":
     raise SystemExit("manifest DDR blob does not match the RK3588 framework selection")
-if boot_chain.get("bl31_blob") != "rk35/rk3588_bl31_v1.48.elf":
-    raise SystemExit("manifest BL31 blob does not match the RK3588 framework selection")
+if "bl31_blob" in boot_chain:
+    raise SystemExit("manifest still records a prebuilt BL31 blob; the mainline chain builds TF-A")
 firmware = manifest.get("firmware")
 if not isinstance(firmware, dict):
     raise SystemExit("manifest is missing firmware")
@@ -167,6 +171,8 @@ for rel in \
   usr/local/lib/mi50-bringup/mi50-bringup-collect.py \
   usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py \
   usr/local/lib/mi50-bringup/check-mi50.sh \
+  usr/local/sbin/mi50-amdgpu-bar-guard \
+  etc/modprobe.d/mi50-amdgpu-bar-guard.conf \
   usr/local/sbin/mi50-bringup \
   usr/local/sbin/mi50-bringup-collect \
   usr/local/sbin/mi50-bringup-dashboard \
@@ -178,6 +184,10 @@ done
   || fail 'Boot-time diagnostic collection service is not enabled'
 [ -x "$MNT/usr/local/sbin/mi50-bringup-collect" ] || fail 'Diagnostic collector is not executable'
 [ -x "$MNT/usr/local/sbin/mi50-bringup-dashboard" ] || fail 'ncurses dashboard is not executable'
+[ -x "$MNT/usr/local/sbin/mi50-amdgpu-bar-guard" ] || fail 'amdgpu BAR guard is not executable'
+# shellcheck disable=SC2016 # $CMDLINE_OPTS is literal modprobe syntax
+grep -Fqx 'install amdgpu /usr/local/sbin/mi50-amdgpu-bar-guard $CMDLINE_OPTS' \
+  "$MNT/etc/modprobe.d/mi50-amdgpu-bar-guard.conf" || fail 'amdgpu BAR guard is not wired into modprobe'
 [ -s "$MNT/usr/share/mi50-bringup/installed-packages.tsv" ] || fail 'Rootfs installed-package inventory is missing'
 python3 - "$MNT/etc/mi50-bringup-image.json" "$MNT/usr/share/mi50-bringup/installed-packages.tsv" <<'PY'
 import hashlib
