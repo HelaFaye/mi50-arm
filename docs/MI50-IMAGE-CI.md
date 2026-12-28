@@ -1025,3 +1025,38 @@ bootchain attestation. The existing U-Boot package and failed audit remain
 preserved; the corrected audit can be rerun against that package without
 rebuilding U-Boot. No firmware build, final image, physical board boot, or
 MI50 PCIe/KFD qualification is implied by this correction.
+
+
+## 2026-12-28 — Armbian standalone rkbin cache audit correction
+
+The corrected Radxa U-Boot build and package passed every package, metadata,
+binary, and selected-U-Boot-source check. The next audit stopped at source
+discovery for the pinned Armbian rkbin repository; it did not report a
+bootloader compilation or package failure.
+
+The retained cache uses a different layout from the kernel and U-Boot
+sources. Armbian stores rkbin-tools at the canonical
+cache/sources/rkbin-tools path as a standalone Git checkout with a
+.git directory, not a linked worktree. It has no configured origin
+remote. Inspection confirmed that its HEAD and Armbian .commit_id marker
+both equal the immutable rkbin pin
+4c487a6693403c13d852281edd6a4b883185bebc. The raw component command log
+records Armbian fetching that exact rkbin-tools commit, confirming the
+checked-out commit, and installing the host tools. The same log records
+U-Boot consuming the pinned RK3588 BL31 blob from that checkout.
+
+The auditor now treats this as a distinct, narrowly scoped source layout. It
+requires the exact non-symlinked canonical cache path, a self-contained
+.git directory, exact pinned HEAD, the installed .commit_id marker,
+and unique raw-log evidence for the exact fetched and checked-out commit and
+host-tool installation. It also verifies that the committed Armbian
+extension patch preserves the pinned rkbin repository default while passing
+the immutable ref. Generic source discovery remains fail-closed; no arbitrary
+remote-less checkout is accepted. The raw command log is already hash-bound
+by the bootchain audit, attestation, and stage-gate verifier.
+
+This is an audit-discovery correction. The existing U-Boot package and all
+failed audit reports remain preserved; the corrected audit can be run
+against those same artifacts without rebuilding U-Boot. Firmware, final
+image, physical Orange Pi boot, MI50 PCIe/KFD detection, and GPU workload
+qualification remain outstanding.
