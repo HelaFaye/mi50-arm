@@ -22,7 +22,6 @@ Commit: faea3d7bf80f735e5d82e7aff9702cf9001fdb07
  2 files changed, 28 insertions(+)
 
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
-index 000000000000..000000000000 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
 @@ -24,1 +24,2 @@
@@ -65,7 +64,6 @@ index 000000000000..000000000000 100644
  		adev->virt.caps |= AMDGPU_SRIOV_CAPS_IS_VF;
  
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
-index 000000000000..000000000000 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 @@ -4486,5 +4510,10 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
