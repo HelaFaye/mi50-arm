@@ -167,7 +167,7 @@ lspci -D -s "$GPU" -vv 2>/dev/null | grep -iE 'Region [0-9]|Resizable BAR|BAR [0
 # Some host bridges expose an unassigned BAR as an all-zero sysfs resource,
 # including a zero flags field. In that case the kernel's explicit assignment
 # failure is the authoritative fallback.
-BAR_FAILURES=$(printf '%s\n' "$DMESG_OUTPUT" | grep -iE "pci[[:space:]]+$GPU: BAR [0-5].*(can't assign|failed to assign)" || true)
+BAR_FAILURES=$(printf '%s\n' "$DMESG_OUTPUT" | grep -iE "pci[[:space:]]+$GPU: BAR [0-5].*(no space|not assigned|can't assign|failed to assign)" || true)
 if [ -n "$BAR_FAILURES" ]; then
   while IFS= read -r BAR_LINE; do
     BAR_INDEX=$(sed -n 's/.*BAR \([0-5]\)\(:\|[[:space:]]\).*/\1/p' <<<"$BAR_LINE")
