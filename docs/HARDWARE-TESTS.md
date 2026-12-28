@@ -78,48 +78,44 @@ evidence. The 1 GiB DTS-described range is not proven to be the RK3588's
 absolute silicon/ATU ceiling; TRM verification remains a separate task.
 
 
-## Phase 2: Kernel with the coherency fixes
+## Phase 2: Build and boot the diagnostic headless image
 
-Build Armbian with the extension, plus the established patchset (recommended)
-and/or this repo's narrower patch ([KERNEL.md](KERNEL.md)). On the build host:
+Do not assemble a separate kernel patch directory by hand. The diagnostic
+branch's preparation script stages the GTT patch and the raw Vega20 VF/MCBP
+patch in the pinned Armbian `rockchip64-6.18` archive, and the kernel-stage
+audit refuses to pass if the second patch is missing, differs from its
+canonical SHA-256, fails its reverse-check or is absent from the build log.
 
-```bash
-./scripts/fetch-arm-pcie-gpu-patches.sh 7.3 ~/build/userpatches/kernel/archive/rockchip64-7.3
-```
+On the x86-64 builder host, use the one-shot local build documented in
+[MI50-IMAGE-CI.md](MI50-IMAGE-CI.md). Select
+`fix/rk3588-mi50-firstboot-diagnostics`, keep the minimum six-thread build
+setting, and allow the exact-head `ci.yml` gates to pass before the Armbian
+kernel/boot-chain/firmware/image stages begin. The new PCI helper and its
+synthetic x86/ARM64 tests are part of those CI gates.
 
-```bash
-./armbian/image/install-to-armbian-build.sh ~/build 7.3
-```
+Boot the resulting image on the Orange Pi 5 Plus. The `mi50-bringup-collect`
+systemd service automatically creates `/var/log/mi50-bringup/<run-id>/` and
+updates the `latest` symlink. No diagnostic commands need to be typed on the
+board. The baseline report is synced before GPU runtime probes and the
+optional isolated BAR5 register read.
 
-```bash
-cd ~/build && ./compile.sh kernel BOARD=orangepi5-plus BRANCH=edge ENABLE_EXTENSIONS=mi50-amdgpu
-```
+**Pass:** the report contains the kernel VF/MCBP diagnostic block and the
+actual register value; PCI_COMMAND; BAR0/BAR2/BAR5 resource windows; ReBAR
+masks; VBIOS version and any cached debugfs ROM artifact; and a recorded BAR5
+probe status. Functional GPU pass still requires `[drm] Initialized amdgpu`,
+a KFD gfx906 topology node (`gfx_target_version=90006`), successful ring/IB
+tests and working Vulkan/ROCm probes. The first image's `/dev/kfd` device
+node alone is not sufficient.
 
-Boot it, then on the board:
+Do not change PCI config, resize BARs, enable the PCI ROM sysfs attribute or
+flash VBIOS in this phase. Use the new report to determine whether the
+immediate next action is BAR5/MMIO diagnosis or read-only VBIOS identification
+and backup on an x86 host.
 
-```bash
-grep -E 'CONFIG_(DRM_AMDGPU|HSA_AMD|DRM_FORCE_DMA_WRITE_COMBINED_MAPPINGS|ARM64_FORCE_PCIE_MMIO_DEVICE_MAPPINGS|ARM64_ALIGNMENT_FIXUPS)=' /boot/config-$(uname -r)
-```
-
-```bash
-sudo dmesg | grep -iE 'amdgpu|kfd|AER|alignment|arm-smmu' | tee ~/mi50-phase2.txt
-```
-
-```bash
-sudo ./scripts/check-mi50.sh 2>&1 | tee -a ~/mi50-phase2.txt
-```
-
-**Pass:** `[drm] Initialized amdgpu`, `kfd kfd: amdgpu: added device 1002:66a1`,
-**no** `ring ... test failed` / `IB test failed`, `/dev/kfd` present, KFD node
-`gfx_target_version=90006`. The three `ARM64_*`/`DRM_FORCE_*` options come from
-arm-pcie-gpu-patches (names checked against its `linux/6.16` series); they are
-absent if you used only this repo's patch.
-
-**Key experiment, if Phase 2 fails or later phases give wrong numbers:** boot
-the same kernel without the coherency patches and compare. Ring-test failures
-that disappear with the patches confirm the diagnosis.
-
-**Send back:** `~/mi50-phase2.txt`.
+**Send back:** the report's `summary.txt`, `results.json`,
+`16-pci-vbios.json`, `18-bar5-probe.json`, and the matching raw
+`SR-IOV diagnostic`/`MCBP diagnostic` lines from `06-dmesg.txt`. Review and
+redact host/network identifiers before sharing.
 
 ## Phase 3: Vulkan (no ROCm needed)
 
