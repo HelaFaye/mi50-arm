@@ -18,6 +18,7 @@ cat > "$WORK/bin/lspci" <<'M'
 printf '%s\n' "$*" >> "$MOCK/lspci-calls"
 [ -f "$MOCK/nogpu" ] && { [[ " $* " == *" -D "* ]] && echo "0000:00:00.0 PCI bridge [0604]: Rockchip RK3588 [1d87:3588]"; exit 0; }
 case " $* " in
+  *" -s $GPU -vvv "*)      cat "$MOCK/lspci-device-vvv";;
   *" -s $GPU -vv "*)       cat "$MOCK/lspci-endpoint-vv";;
   *" -s $UPSTREAM -vv "*)  cat "$MOCK/lspci-root-vv";;
   *" -D "*)  echo "$GPU Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Vega 20 [Radeon Pro VII/Radeon Instinct MI50] [1002:66a1] (rev 01)";;
@@ -94,6 +95,12 @@ mkroot() {
 LnkCap: Port #0, Speed 16GT/s, Width x16
 LnkSta: Speed 16GT/s, Width x16
 P
+  cat > "$r/mock/lspci-device-vvv" <<'P'
+Control: I/O- Mem+ BusMaster-
+Region 0: Memory at <unassigned> (64-bit, prefetchable) [size=16G]
+Region 2: Memory at <unassigned> (64-bit, prefetchable) [size=2M]
+Region 5: Memory at f0200000 (32-bit, non-prefetchable) [size=512K]
+P
   if [[ $opts == *" ringfail "* ]]; then
     echo "[    5.1] amdgpu 0004:41:00.0: [drm:amdgpu_ring_test_helper [amdgpu]] *ERROR* ring gfx test failed (-110)" > "$r/mock/dmesg"
   elif [[ $opts == *" mailbox "* ]]; then
@@ -166,11 +173,15 @@ check() { # check <root> -> sets OUT, RC
 }
 
 mkroot "$WORK/healthy"; check "$WORK/healthy"
-run "healthy non-coherent RK3588" 0 '\[PASS\] found .*1002:66a1' 'PASS\] link is Gen3' \
-    'BAR0: 0x0000000900000000  256 MiB' 'BAR5: .*512 KiB' 'NOT DMA-coherent' 'PASS\] amdgpu is bound' \
-    'CONFIG_HSA_AMD=y' 'gfx_target_version=90006' 'HSA_USERPTR_FOR_PAGED_MEM=0' \
-    'PCI sysfs path .*sys/bus/pci/devices/0004:41:00.0 reports vendor=0x1002 device=0x66a1' \
-    'PASS\] /dev/kfd exists' 'render node\(s\): renderD128' 'KFD node 1: gfx_target_version=90006' \
+run "healthy non-coherent RK3588" 0 '\\[PASS\\] found .*1002:66a1' 'PASS\\] upstream link is Gen3 x4' \\
+    'PCI command: Control: I/O- Mem\\+ BusMaster-' \\
+    'BAR0 raw resource:' 'BAR2 raw resource:' 'BAR5 raw resource:' \\
+    'Endpoint capability: LnkCap: Port #0, Speed 16GT/s, Width x16' \\
+    'BAR0: 0x0000000900000000  256 MiB' 'BAR5: .*512 KiB' 'NOT DMA-coherent' 'PASS\\] amdgpu is bound' \\
+    'AMDGPU initialization completion marker found' 'KFD topology exposes gfx906 GPU node' \\
+    'CONFIG_HSA_AMD=y' 'gfx_target_version=90006' 'HSA_USERPTR_FOR_PAGED_MEM=0' \\
+    'PCI sysfs path .*sys/bus/pci/devices/0004:41:00.0 reports vendor=0x1002 device=0x66a1' \\
+    'PASS\\] /dev/kfd exists' 'render node\\(s\\): renderD128' \\
     'rocminfo reports an MI50-compatible gfx906 GPU agent' 'exit status: 0' 'Done: 0 failure'
 if grep -Fqx -- '-D -nn -d 1002:' "$WORK/healthy/mock/lspci-calls"; then
   echo "ok   - PCI inventory queries lspci for AMD vendor 1002"
@@ -191,8 +202,9 @@ else
 fi
 
 mkroot "$WORK/gen3x2" gen3x2; check "$WORK/gen3x2"
-run "Gen3 x2 link is reported as degraded, not passed" 0 \
-    'WARN\] Gen3 link width is x2; expected x4'
+run "upstream Gen3 x2 link is reported as degraded, not passed" 0 \\
+    'WARN\\] upstream Gen3 link width is x2; expected x4' \\
+    'Endpoint capability: LnkCap: Port #0, Speed 16GT/s, Width x16'
 
 mkroot "$WORK/mislocated" mislocated; check "$WORK/mislocated"
 run "PCI sysfs BDF must match the domain-qualified lspci address" 1 \
@@ -215,6 +227,21 @@ run "rocminfo does not combine gfx906 CPU and unrelated GPU agents" 1 \
     'exit status: 0' 'FAIL\] rocminfo exited successfully but did not report a gfx906 GPU agent'
 mkroot "$WORK/bigbar" bigbar; check "$WORK/bigbar"
 run "32 GiB BAR0 unassigned" 1 'FAIL\] BAR0 \(32 GiB\) is NOT assigned' 'resource0_resize exists' 'echo 8 >'
+
+mkroot "$WORK/bigbar-noflags" bigbar-noflags; check "$WORK/bigbar-noflags"
+run "BAR assignment failures are detected when sysfs flags are zero" 1 \\
+    'BAR0 allocation failure reported by the kernel' \\
+    'BAR2 allocation failure reported by the kernel'
+
+mkroot "$WORK/mailbox" mailbox; check "$WORK/mailbox"
+run "Vega20 VF classification and stuck mailbox are hard failures" 1 \\
+    'VF=1 in mmRCC_IOV_FUNC_IDENTIFIER' \\
+    'AMDGPU SR-IOV mailbox acknowledgement remains asserted' \\
+    'AMDGPU initialization completion marker is absent'
+
+mkroot "$WORK/kfd-no-gpu"; rm -f "$WORK/kfd-no-gpu/sys/class/kfd/kfd/topology/nodes/1/properties"; check "$WORK/kfd-no-gpu"
+run "/dev/kfd without gfx906 topology is rejected" 1 \\
+    '/dev/kfd exists but KFD topology has no registered gfx906 GPU node'
 
 mkroot "$WORK/bigbar100" bigbar vbios=113-D1631711-100; check "$WORK/bigbar100"
 run "fixed-BAR VBIOS cannot fit" 1 'FAIL\] VBIOS 113-D1631711-100 has no Resizable BAR' '113-D1631700-111'
