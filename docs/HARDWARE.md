@@ -86,8 +86,70 @@ options, in this order:
    `amdvbflash` on an x86 machine, keep a backup of the original image, and
    match the memory size (16 GB vs 32 GB) exactly.
 
-The 1 GiB window is a hardware limit. A device tree change can't make it
-bigger.
+The 1 GiB figure above is the **current device-tree-described outbound
+prefetchable range** in the pinned Linux 6.18.70 source. It is not, by itself,
+proof of the RK3588 silicon's absolute outbound-window ceiling. Verify the
+PCIe ATU/window limit against the RK3588 TRM before proposing a larger
+device-tree range; do not assume a DTS edit can make a 16 GiB BAR routable.
+
+## First-boot evidence before a kernel rebuild
+
+Do not diagnose the BAR and SR-IOV observations independently. On Vega20,
+AMDGPU reads `mmRCC_IOV_FUNC_IDENTIFIER` (register index `0xDE5`) through
+its MMIO register aperture and classifies the device as a VF when bit 0 is
+set. A nonresponsive MMIO read returning `0xffffffff` also has bit 0 set,
+so a BAR/MMIO problem can produce a false-positive VF classification and
+then force MCBP on. The source path is
+[`amdgpu_virt_init_detect_asic()`](https://github.com/gregkh/linux/blob/faea3d7bf80f735e5d82e7aff9702cf9001fdb07/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c)
+and
+[`amdgpu_device_set_mcbp()`](https://github.com/gregkh/linux/blob/faea3d7bf80f735e5d82e7aff9702cf9001fdb07/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c).
+The latter unconditionally enables MCBP for a detected VF, overriding
+`amdgpu.mcbp=0`; do not use that parameter as a workaround.
+
+Before another kernel build, capture these read-only facts on the board:
+
+```bash
+GPU=$(lspci -D -nn -d 1002: | awk '/\\[1002:66a1\\]/ {print $1; exit}')
+sudo lspci -D -s "$GPU" -vvv
+sudo setpci -s "$GPU" COMMAND.w
+sudo cat "/sys/bus/pci/devices/$GPU/resource"
+for BAR in 0 2 5; do
+  FILE="/sys/bus/pci/devices/$GPU/resource${BAR}_resize"
+  if [ -r "$FILE" ]; then
+    printf 'BAR%s resize mask: ' "$BAR"
+    sudo cat "$FILE"
+  else
+    printf 'BAR%s resize mask: unavailable\n' "$BAR"
+  fi
+done
+sudo cat "/sys/bus/pci/devices/$GPU/vbios_version" 2>/dev/null || true
+sudo dmesg | grep -iE 'ffffffff|BAR [0-5]|no space|failed to assign|PSP|VBIOS|ATOM|xgpu|mailbox|AER'
+```
+
+Interpret the fields separately:
+
+- `Control: Mem+` means PCI memory decoding is enabled. `BusMaster-` means
+  bus-master DMA is disabled; it is not equivalent to `Mem-` and does not
+  alone prove CPU MMIO reads cannot reach BAR5.
+- BAR0 is the VRAM aperture. BAR2 is a doorbell aperture. BAR5 is AMDGPU's
+  register-MMIO window for these ASICs; the pinned driver maps BAR5 for
+  register access. A mapped BAR5 does not prove its device registers are
+  responding, so the raw `0xDE5` dword read is the decisive observation.
+- If `resource0_resize` is absent and the VBIOS has no Resizable BAR
+  capability, a fixed 16/32 GiB BAR0 cannot fit the current 1 GiB window.
+  If the resize mask includes bit 3, 256 MiB is one supported size; the mask
+  must be checked rather than assumed.
+- If `mmRCC_IOV_FUNC_IDENTIFIER=0xffffffff`, treat the VF classification as
+  suspect until BAR5/device readiness is established. If the value is live
+  and bit 0 is genuinely set, investigate the VBIOS/virtualization state next.
+
+The diagnostic-only patch
+[`0002-amdgpu-log-vega20-sriov-detection.patch`](../patches/0002-amdgpu-log-vega20-sriov-detection.patch)
+adds the raw register value, all-ones indicator, PCI Command bits, and BAR0,
+BAR2 and BAR5 start/end/flags to the same probe-stage log. It does not alter
+VF detection or MCBP behavior. Do not spend another full Armbian kernel/image
+build until the existing boot report identifies the VBIOS, resource sizes,
+resize capability, and PCI Command state.
 
 ## VBIOS
 
