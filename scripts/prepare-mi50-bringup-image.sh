@@ -46,6 +46,7 @@ for path in \
   "$REPO_ROOT/armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch" \
   "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" \
   "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
+  "$REPO_ROOT/patches/0002-amdgpu-log-vega20-sriov-detection.patch" \
   "$FAMILY_SOURCE" \
   "$REPO_ROOT/armbian/image/overlay/mi50-bringup-customize-image-resolute.sh" \
   "$REPO_ROOT/scripts/mi50-bringup-collect.py" \
@@ -102,10 +103,12 @@ stage_file() {
   cmp -s "$source" "$destination" || fail "Staged file differs from source: $destination"
 }
 
-log "Staging MI50 kernel config, firmware integration, and pinned coherency patch."
+log "Staging MI50 kernel config, firmware integration, GTT coherency and Vega20 diagnostics patches."
 stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" "$USERPATCHES/extensions/mi50-amdgpu.sh" 0644
 stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
   "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" 0644
+stage_file "$REPO_ROOT/patches/0002-amdgpu-log-vega20-sriov-detection.patch" \
+  "$KERNEL_USERPATCH_DIR/0002-amdgpu-log-vega20-sriov-detection.patch" 0644
 # Migrate only exact family overrides emitted by known MI50 builder revisions.
 # The exact family config at builder commit
 # 8081d83bccc947a0bece035b031ba8da0fc3ae9c is recorded by the retained
@@ -242,6 +245,7 @@ inputs = [
     "armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch",
     "armbian/extensions/mi50-amdgpu.sh",
     "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch",
+    "patches/0002-amdgpu-log-vega20-sriov-detection.patch",
     "armbian/config/sources/families/rockchip-rk3588.conf",
     "scripts/check-mi50.sh",
     "scripts/mi50-bringup-collect.py",
@@ -284,6 +288,10 @@ manifest = {
     "build_minimal": True,
     "rocm_payload_included": False,
     "source_sha256": {name: sha256(repo / name) for name in inputs},
+    "staged_kernel_patches_sha256": {
+        "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch": sha256(repo / "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"),
+        "0002-amdgpu-log-vega20-sriov-detection.patch": sha256(repo / "patches/0002-amdgpu-log-vega20-sriov-detection.patch"),
+    },
     "staged_sha256": {
         name: sha256(overlay / name) for name in (
             "mi50-bringup-collect.py",
@@ -308,6 +316,8 @@ grep -Fqx 'ENABLE_EXTENSIONS="mi50-amdgpu"' "$PROFILE"
 grep -Fq 'mi50-arm headless bring-up image integration' "$CUSTOMIZE"
 test -s "$OVERLAY/mi50-bringup-image.json"
 test -s "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+test -s "$KERNEL_USERPATCH_DIR/0002-amdgpu-log-vega20-sriov-detection.patch"
+cmp -s "$REPO_ROOT/patches/0002-amdgpu-log-vega20-sriov-detection.patch" "$KERNEL_USERPATCH_DIR/0002-amdgpu-log-vega20-sriov-detection.patch"
 git -C "$CLEAN" apply --check "$REPO_ROOT/armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch"
 
 log 'Headless MI50 Armbian profile and diagnostic overlay are staged.'
