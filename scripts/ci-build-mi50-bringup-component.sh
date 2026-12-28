@@ -265,72 +265,12 @@ python3 "$REPO_ROOT/scripts/audit-mi50-bringup-component.py" \
   --report "$STAGE_DIR/audit.json" --build-threads "$BUILD_THREADS" \
   --repo-commit "$BUILD_SOURCE_SHA" --builder-commit "$REPO_SHA" --run-id "$RUN_ID"
 
-export MI50_STAGE="$STAGE" MI50_STAGE_DIR="$STAGE_DIR" MI50_RUN_ROOT="$RUN_ROOT"
-export MI50_RUN_ID="$RUN_ID" MI50_RUN_ATTEMPT="$RUN_ATTEMPT"
-export MI50_REPO_SHA="$BUILD_SOURCE_SHA" MI50_BUILDER_COMMIT="$REPO_SHA" MI50_ARMBIAN_REF="$ARMBIAN_REF"
-export MI50_RUNNER_NAME="$RUNNER_NAME" MI50_RUNNER_FINGERPRINT="$RUNNER_FINGERPRINT"
-export MI50_PINS_SHA256="$PINS_SHA256" MI50_BUILD_THREADS="$BUILD_THREADS"
-python3 - <<'PY'
-import hashlib
-import json
-import os
-from pathlib import Path
-
-stage_dir = Path(os.environ["MI50_STAGE_DIR"])
-report_path = stage_dir / "audit.json"
-report = json.loads(report_path.read_text(encoding="utf-8"))
-if report.get("component_status") != "PASS":
-    raise SystemExit("component audit did not pass; refusing to attest this stage")
-auditor_commit = report.get("details", {}).get("auditor_commit")
-if not isinstance(auditor_commit, str) or len(auditor_commit) != 40 or any(ch not in "0123456789abcdef" for ch in auditor_commit):
-    raise SystemExit("component audit does not record a valid auditor commit")
-
-def digest(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
-
-artifact_records = []
-for item in report.get("artifacts", []):
-    path = Path(item["path"])
-    if not path.is_file():
-        raise SystemExit(f"audited artifact disappeared: {path}")
-    actual = digest(path)
-    if actual != item.get("sha256") or path.stat().st_size != item.get("size_bytes"):
-        raise SystemExit(f"audited artifact changed after audit: {path}")
-    artifact_records.append({
-        "kind": item["kind"],
-        "path": str(path.resolve()),
-        "filename": path.name,
-        "size_bytes": path.stat().st_size,
-        "sha256": actual,
-    })
-
-build_log = stage_dir / "armbian-build.log"
-attestation = {
-    "schema": "mi50-bringup-stage-attestation-v1",
-    "stage": os.environ["MI50_STAGE"],
-    "status": "PASS",
-    "run_id": os.environ["MI50_RUN_ID"],
-    "run_attempt": os.environ["MI50_RUN_ATTEMPT"],
-    "runner_name": os.environ["MI50_RUNNER_NAME"],
-    "runner_fingerprint_sha256": os.environ["MI50_RUNNER_FINGERPRINT"],
-    "mi50_arm_commit": os.environ["MI50_REPO_SHA"],
-    "builder_commit": os.environ["MI50_BUILDER_COMMIT"],
-    "auditor_commit": auditor_commit,
-    "armbian_commit": os.environ["MI50_ARMBIAN_REF"],
-    "source_pins_sha256": os.environ["MI50_PINS_SHA256"],
-    "build_threads": int(os.environ["MI50_BUILD_THREADS"]),
-    "audit_report": str(report_path.resolve()),
-    "audit_report_sha256": digest(report_path),
-    "build_log": str(build_log.resolve()),
-    "build_log_sha256": digest(build_log),
-    "artifacts": artifact_records,
-}
-(stage_dir / "attestation.json").write_text(json.dumps(attestation, indent=2) + "\n", encoding="utf-8")
-print(json.dumps({"stage": attestation["stage"], "status": "PASS", "build_threads": attestation["build_threads"], "artifacts": artifact_records}, indent=2))
-PY
+python3 "$REPO_ROOT/scripts/attest-mi50-bringup-component.py" \
+  --stage-dir "$STAGE_DIR" --audit-report audit.json \
+  --build-log armbian-build.log \
+  --repo-commit "$BUILD_SOURCE_SHA" --builder-commit "$REPO_SHA" \
+  --armbian-commit "$ARMBIAN_REF" --run-id "$RUN_ID" \
+  --run-attempt "$RUN_ATTEMPT" --runner-name "$RUNNER_NAME" \
+  --build-threads "$BUILD_THREADS"
 
 log "PASS: $STAGE build and component audit are attested at $STAGE_DIR"
