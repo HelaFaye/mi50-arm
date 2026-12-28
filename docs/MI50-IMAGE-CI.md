@@ -901,7 +901,21 @@ Source corrections on `feat/local-headless-bringup`:
 - `8db75a3997bb977de99a603a40be086bf4da0509` — fail preparation when the
   late override contract is missing;
 - `79a36fe389699a1797cbf1cd28bbaf3ab89f4971` — add a regression for hook
-  ordering and restoration.
+  ordering and restoration;
+- `06865e793ba177dce94cfb62a0ac6644667eaf46` — allow the staging helper to
+  migrate only the exact prior family override, identified by SHA-256
+  `87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92`;
+- `d28f991c67c49c91e93ce61fa2514d74466da785` — preserve that prior file as
+  a byte-exact migration fixture;
+- `93754c3642417d25543f86e611bd6ab9dfe51fce` — test the hash-pinned
+  migration contract as well as hook ordering.
+
+The staged-profile helper previously rejected every mismatch, which would
+have blocked recovery because the existing Armbian checkout still contains
+the earlier family override. It now upgrades that one exact known file
+atomically after verifying its SHA-256. Unknown, manually changed, symlinked,
+or non-regular staged files remain fail-closed; no general overwrite option
+was added.
 
 The failed boot-chain evidence remains preserved under
 `mi50-bringup-runs/local-20261227T195950Z-1619137-1-cc82aff216c9cce86785b89d571647857ef26104/bootchain`.
