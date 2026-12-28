@@ -71,8 +71,9 @@ def parse_resource_table(path: Path) -> list[dict[str, Any]]:
 def parse_resize_mask(raw: str | None) -> dict[str, Any]:
     if raw is None:
         return {"available": False, "raw": None, "mask": None, "sizes": []}
+    # Linux pci-sysfs prints this mask as 16 hex digits without a 0x prefix.
     try:
-        mask = int(raw, 0)
+        mask = int(raw.removeprefix("0x").removeprefix("0X"), 16)
     except ValueError:
         return {"available": True, "raw": raw, "mask": None, "sizes": [], "error": "invalid mask"}
     sizes = [
