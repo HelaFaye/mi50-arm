@@ -262,9 +262,12 @@ checks = {
         and "kernel-source-framework-selection" in IMAGE
         and "KERNEL_FETCH_MARKER" not in IMAGE
     ),
-    "kernel audit validates GTT patch application and TTM compilation from source and raw logs": (
+    "kernel audit verifies the canonical and staged GTT patch hashes, reverse-check, and TTM compilation log": (
         "gtt-patch-applied-to-kernel-source" in AUDIT
-        and "git_at(kernel_source, [\"apply\", \"--reverse\", \"--check\"" in AUDIT
+        and 'self.repo_root / "patches" / patch_filename' in AUDIT
+        and 'self.build_root / "userpatches/kernel/archive"' in AUDIT
+        and "source_patch_sha256 == staged_patch_sha256" in AUDIT
+        and '[\"apply\", \"--reverse\", \"--check\", str(staged_patch_path)]' in AUDIT
         and "gtt-patch-in-log" in AUDIT
         and "amdgpu-ttm-compile-in-log" in AUDIT
         and '--command-log "$STAGE_DIR/command.log"' in COMPONENT
