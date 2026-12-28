@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 from pathlib import Path
 import struct
@@ -79,6 +80,18 @@ def make_device(root: Path) -> tuple[Path, Path]:
     debugfs.mkdir(parents=True)
     (debugfs / "amdgpu_vbios").write_bytes(option_rom_fixture())
     return device, resource5
+
+
+def test_debugfs_blob_size_is_content_bounded() -> None:
+    blob = option_rom_fixture()
+    data, status = PCI.read_debugfs_blob(io.BytesIO(blob))
+    require(status == "ok" and data == blob,
+            "debugfs cached ROM must be read from content even when no inode size is available")
+    oversize, oversize_status = PCI.read_debugfs_blob(
+        io.BytesIO(b"X" * (PCI.MAX_VBIOS_BYTES + 1))
+    )
+    require(oversize is None and oversize_status == "oversize",
+            "debugfs blob read must stop at the 2MiB+1 safety boundary")
 
 
 def test_resize_mask() -> None:
@@ -211,6 +224,7 @@ def test_kernel_diagnostic_parser_and_summary() -> None:
 
 def main() -> None:
     test_resize_mask()
+    test_debugfs_blob_size_is_content_bounded()
     test_kernel_diagnostic_parser_and_summary()
     with tempfile.TemporaryDirectory(prefix="mi50-pci-probe-") as tmp:
         root, resource5 = test_snapshot_and_cached_vbios(Path(tmp))
@@ -218,6 +232,7 @@ def main() -> None:
     print("PASS: ReBAR mask uses bit 8 for 256MiB, not bit 3")
     print("PASS: PCI_COMMAND Mem and BusMaster bits are decoded independently")
     print("PASS: BAR0/BAR2/BAR5, VBIOS version and cached ROM metadata captured")
+    print("PASS: cached debugfs VBIOS read ignores zero inode size and enforces a 2MiB+1-byte read cap")
     print("PASS: PCI ROM sysfs is metadata-only and no ReBAR/ROM write occurs")
     print("PASS: isolated BAR5 read resolves Vega20 register 0x0DE5 at byte offset 0x3794")
     print("PASS: all-ones and VF/IOV bit interpretation")
