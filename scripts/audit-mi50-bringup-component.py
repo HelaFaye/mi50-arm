@@ -297,6 +297,10 @@ class Audit:
         expected_family_pins = {
             "rk3588-kernel-source-pin": f'declare -g KERNELBRANCH="commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]}"',
             "rk3588-u-boot-source-pin": f'declare -g BOOTBRANCH="{pins["MI50_UBOOT_REF"]}"',
+            "rk3588-u-boot-source-url-pin": f'declare -g BOOTSOURCE="{pins["MI50_UBOOT_SOURCE_URL"]}"',
+            "rk3588-u-boot-post-family-hook": "function post_family_config__900_mi50_restore_pinned_radxa_uboot()",
+            "rk3588-u-boot-spl-blobs-scenario": 'declare -g BOOT_SCENARIO="spl-blobs"',
+            "rk3588-u-boot-core-family-restore": 'source "${SRC}/config/sources/families/rockchip-rk3588.conf"',
             "rk3588-rkbin-source-pin": f'declare -g RKBIN_GIT_REF="{pins["MI50_RKBIN_REF"]}"',
             "rk3588-linux-firmware-source-pin": f'declare -g MAINLINE_FIRMWARE_BRANCH="{pins["MI50_LINUX_FIRMWARE_REF"]}"',
         }
