@@ -147,6 +147,26 @@ def save_command(run_dir: Path, name: str, result: dict[str, Any]) -> None:
 def make_summary(document: dict[str, Any]) -> str:
     counts = document["counts"]
     gpu = document.get("gpu")
+    pci = document.get("pci_diagnostics", {})
+    pci_command = pci.get("pci_command", {}) if isinstance(pci, dict) else {}
+    bars = pci.get("bars", {}) if isinstance(pci, dict) else {}
+    resize = pci.get("resizable_bar", {}).get("resource0_resize", {}) if isinstance(pci, dict) else {}
+    kernel_diag = document.get("kernel_vega20_diagnostics", {})
+    userspace_probe = document.get("bar5_userspace_probe", {})
+    cached_roms = pci.get("amdgpu_vbios_debugfs", {}).get("cached_roms", []) if isinstance(pci, dict) else []
+
+    def bar_line(name: str) -> str:
+        item = bars.get(name) or {}
+        if not item:
+            return f"{name}: unavailable"
+        return (
+            f"{name}: start=0x{item.get('start', 0):x} "
+            f"end=0x{item.get('end', 0):x} "
+            f"size={item.get('size_bytes', 0)} "
+            f"flags=0x{item.get('flags', 0):x} "
+            f"assigned={item.get('assigned', False)}"
+        )
+
     lines = [
         "MI50 BRING-UP DIAGNOSTICS",
         f"Run: {document['run_id']}",
@@ -155,7 +175,40 @@ def make_summary(document: dict[str, Any]) -> str:
         f"Board: {document['host']['device_tree_model'] or 'unknown'}",
         f"GPU: {gpu['bdf'] + ' ' + gpu['vendor'] + ':' + gpu['device'] if gpu else 'not detected'}",
         "",
+        "PCI / BAR / VBIOS SNAPSHOT",
+        (
+            f"PCI_COMMAND={pci_command.get('hex', 'unavailable')} "
+            f"Mem={pci_command.get('memory_enabled', 'unknown')} "
+            f"BusMaster={pci_command.get('bus_master_enabled', 'unknown')}"
+        ),
+        bar_line("BAR0"),
+        bar_line("BAR2"),
+        bar_line("BAR5"),
+        (
+            f"resource0_resize={resize.get('raw', 'unavailable')} "
+            f"supports_256MiB={resize.get('supports_256mib', 'unknown')} "
+            "(capability bit 8; size selector 8)"
+        ),
+        f"VBIOS version={pci.get('vbios_version', 'unavailable') if isinstance(pci, dict) else 'unavailable'}",
+        (
+            "Cached amdgpu_vbios="
+            + (", ".join(item.get("report_file", item.get("status", "unknown")) for item in cached_roms)
+               if cached_roms else "not exposed/readable")
+        ),
+        "",
+        "KERNEL VEGA20 VF / MCBP DIAGNOSTICS",
+        f"Kernel diagnostic status={kernel_diag.get('status', 'not captured')}",
     ]
+    for line in kernel_diag.get("raw_register_lines", []):
+        lines.append(line)
+    for line in kernel_diag.get("mcbp_lines", []):
+        lines.append(line)
+    lines.extend([
+        "",
+        f"BAR5 userspace probe status={userspace_probe.get('status', 'not run')}",
+        f"BAR5 userspace value={userspace_probe.get('value', 'unavailable')}",
+        "",
+    ])
     for item in document["checks"]:
         lines.append(f"[{item['status']}] {item['message']}")
     lines.extend([
@@ -165,7 +218,6 @@ def make_summary(document: dict[str, Any]) -> str:
         SENSITIVE_WARNING,
     ])
     return "\n".join(lines) + "\n"
-
 
 
 def sync_report(run_dir: Path, output_root: Path) -> None:
