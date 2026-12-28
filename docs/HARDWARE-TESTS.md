@@ -30,8 +30,45 @@ lspci -nn -d 1002:
 sudo ./scripts/check-mi50.sh 2>&1 | tee ~/mi50-phase1.txt
 ```
 
-**Pass:** a `Vega 20 ... [1002:66a1]` line (66a0–66af also count), link
-`8GT/s`, and no `[FAIL] BAR0 ... is NOT assigned`.
+**Pass:** a `Vega 20 ... [1002:66a1]` line (66a0–66af also count), the
+**upstream RK3588 link** at Gen3 x4, BAR0/BAR2/BAR5 allocated, and no
+`[FAIL]` lines for PCI memory decoding or BAR assignment. Do not grade the
+RK3588 uplink from an endpoint's own `LnkSta` if the card sits behind a
+PCIe switch.
+
+Before changing the PCI configuration, capture the read-only inventory:
+
+```bash
+GPU=$(lspci -D -nn -d 1002: | awk '/\\[1002:66a1\\]/ {print $1; exit}')
+sudo lspci -D -s "$GPU" -vvv
+sudo setpci -s "$GPU" COMMAND.w
+sudo cat "/sys/bus/pci/devices/$GPU/resource"
+for BAR in 0 2 5; do
+  test ! -r "/sys/bus/pci/devices/$GPU/resource${BAR}_resize" ||
+    sudo cat "/sys/bus/pci/devices/$GPU/resource${BAR}_resize"
+done
+sudo cat "/sys/bus/pci/devices/$GPU/vbios_version" 2>/dev/null || true
+sudo dmesg | grep -iE 'ffffffff|BAR [0-5]|no space|failed to assign|PSP|VBIOS|xgpu|mailbox|AER'
+```
+
+`Control: Mem+` means memory decoding is enabled; `BusMaster-` only says
+bus-master DMA is disabled and is not the same as `Mem-`. BAR5 is the AMDGPU
+register-MMIO aperture, separate from the large VRAM BAR0. On Vega20,
+`mmRCC_IOV_FUNC_IDENTIFIER` register index `0xDE5` is read during VF detection:
+a read returning `0xffffffff` also sets bit 0 and can be misread as VF. Do not
+treat MCBP enablement alone as proof of a real SR-IOV VF; `amdgpu_sriov_vf()`
+forces MCBP on even when `amdgpu.mcbp=0`.
+
+If BAR0 is unassigned, first inspect the resize mask and VBIOS ID; do not
+rebuild the kernel before establishing whether the current BAR0 can be
+resized. The current pinned RK3588 DTS describes a 1 GiB prefetchable outbound
+range; its absolute silicon/ATU ceiling still needs TRM verification.
+
+If BAR0 has a ReBAR mask with bit 3 set, 256 MiB is a supported size. Only
+perform the unbind/resize/rebind operation below after confirming the mask and
+accepting that it mutates the live PCI configuration. Otherwise, compare the
+VBIOS ID to [HARDWARE.md](HARDWARE.md#vbios); preserve a read-only backup
+before considering any flash.
 
 If BAR0 is unassigned, try shrinking it to 256 MiB
 ([HARDWARE.md](HARDWARE.md#bar-space)). Replace the address with the one
