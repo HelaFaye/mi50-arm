@@ -9,6 +9,9 @@ case "$MODE" in check|image) ;; *) fail 'Usage: ci-build-mi50-bringup-image.sh c
 
 REPO_ROOT=$(git -C "$(dirname -- "$0")/.." rev-parse --show-toplevel)
 REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)
+BUILD_SOURCE_SHA=$(printenv MI50_BUILD_SOURCE_COMMIT 2>/dev/null || true)
+[ -n "$BUILD_SOURCE_SHA" ] || BUILD_SOURCE_SHA=$REPO_SHA
+[[ "$BUILD_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "MI50_BUILD_SOURCE_COMMIT must be a full 40-character SHA: $BUILD_SOURCE_SHA"
 source "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env"
 [ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || fail 'mi50-arm checkout must be clean and committed'
 ARMBIAN_REF=$(printenv MI50_ARMBIAN_REF 2>/dev/null || true)
@@ -80,7 +83,7 @@ RUN_ATTEMPT=$(printenv GITHUB_RUN_ATTEMPT 2>/dev/null || true)
 [ -n "$RUN_ATTEMPT" ] || RUN_ATTEMPT=1
 python3 "$REPO_ROOT/scripts/verify-mi50-bringup-stage-gates.py" \
   --run-dir "$RUN_DIR" --stages kernel,bootchain,firmware \
-  --repo-commit "$REPO_SHA" --armbian-commit "$ARMBIAN_REF" \
+  --repo-commit "$BUILD_SOURCE_SHA" --armbian-commit "$ARMBIAN_REF" \
   --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --runner-name "$RUNNER_NAME"
 
 mkdir -p "$AREA"
@@ -236,7 +239,7 @@ KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
 cp -f -- "$KERNEL_STAGE_LOG_ANS" "$KERNEL_EVIDENCE"
 KERNEL_AUDIT="$RUN_DIR/kernel/audit.json"
 [ -f "$KERNEL_AUDIT" ] || fail "Audited kernel component report is missing: $KERNEL_AUDIT"
-python3 - "$KERNEL_AUDIT" "$MI50_KERNEL_SOURCE_URL" "$KERNEL_SOURCE_REF" "$REPO_SHA" "$ARMBIAN_REF" <<'PY'
+python3 - "$KERNEL_AUDIT" "$MI50_KERNEL_SOURCE_URL" "$KERNEL_SOURCE_REF" "$BUILD_SOURCE_SHA" "$ARMBIAN_REF" <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -301,7 +304,7 @@ else
   mkdir -p "$REPORT_DIR"
 fi
 
-export IMAGE IMAGE_SHA COMPRESSED COMPRESSED_SHA BOOT_REGION_SHA REPO_SHA ARMBIAN_REF KERNEL_SOURCE_REF KERNEL_PKG_VERSION CLEAN BUILD_THREADS
+export IMAGE IMAGE_SHA COMPRESSED COMPRESSED_SHA BOOT_REGION_SHA REPO_SHA BUILD_SOURCE_SHA ARMBIAN_REF KERNEL_SOURCE_REF KERNEL_PKG_VERSION CLEAN BUILD_THREADS
 python3 - "$REPORT_DIR/manifest.json" <<'PY'
 import hashlib
 import json
@@ -318,7 +321,8 @@ manifest = {
     "profile": "headless",
     "board": "orangepi5-plus",
     "distribution": "Ubuntu 26.04 Resolute",
-    "mi50_arm_commit": os.environ["REPO_SHA"],
+    "mi50_arm_commit": os.environ["BUILD_SOURCE_SHA"],
+    "builder_commit": os.environ["REPO_SHA"],
     "armbian_commit": os.environ["ARMBIAN_REF"],
     "kernel_source_ref": os.environ["KERNEL_SOURCE_REF"],
     "kernel_package_version": os.environ["KERNEL_PKG_VERSION"],
