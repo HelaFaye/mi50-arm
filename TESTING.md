@@ -405,3 +405,31 @@ report, and leave the original failed reports untouched. Only create a kernel
 stage attestation after all source, patch, package metadata, configuration,
 and AMDGPU module checks pass. The boot-chain stage remains blocked until
 that attestation is validated.
+
+### 2026-12-27 — retained kernel audit passes; six-thread policy for remaining stages
+
+The preserved Linux 6.18.70 kernel build completed in approximately 72 minutes.
+After correcting the GTT patch path in the auditor, the new report
+`kernel/audit-recovered-v3.json` passed all 21 checks. The canonical patch in
+`patches/` and Armbian's staged `userpatches/kernel/archive/` copy have matching
+SHA-256 hashes, and the staged patch reverse-checks cleanly against the built
+kernel source. The original reports and build output remain preserved.
+
+The initial kernel compile used four threads. From the boot-chain and firmware
+stages onward, the component runner and final-image runner default to six
+threads and reject a lower setting or a request above the host's online logical
+CPU count. `MI50_BUILD_THREADS` can raise the count. The selected thread count
+is recorded in each component audit and attestation; the stage gate preserves
+the already-completed four-thread kernel but requires at least six for
+boot-chain and firmware. The final image manifest records its thread count.
+
+`MI50_ARMBIAN_BUILD_ROOT` allows the later stages to reuse the existing pinned
+Armbian checkout under `ArmbianOPi5P/` rather than creating a duplicate checkout
+for a newer MI50 orchestration-script commit. Both component and image runners
+still verify the Armbian origin, exact framework commit, and tracked-file state.
+
+The exact-head standard CI gate was queued while the GTT audit correction was
+being checked. No boot-chain, firmware, or image stage should start until the
+latest source head's four required standard-CI jobs have passed and the kernel
+stage has a valid attestation. Physical Orange Pi 5 Plus and MI50 qualification
+remain untested.
