@@ -130,6 +130,81 @@ def armbian_linked_worktree_is_found_without_origin() -> bool:
 ARMBIAN_LINKED_WORKTREE_FOUND = armbian_linked_worktree_is_found_without_origin()
 
 
+def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-armbian-rkbin-cache-test-") as temp:
+        build_root = Path(temp)
+        checkout = build_root / "cache/sources/rkbin-tools"
+        checkout.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
+        (checkout / "README").write_text("pinned Armbian rkbin fixture\\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "pinned rkbin fixture"], check=True, capture_output=True)
+        commit = subprocess.run(
+            ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        (checkout / ".commit_id").write_text(commit + "\\n", encoding="utf-8")
+        command_log = build_root / "bootchain/command.log"
+        command_log.parent.mkdir()
+        command_log.write_text(
+            f"Getting sources from Git [ rkbin-tools {commit} ]\\n"
+            f"Git commit/sha1 already checked out [ rkbin-tools commit:{commit} ]\\n"
+            "Installing [ rkbin-tools ]\\n",
+            encoding="utf-8",
+        )
+
+        audit = module.Audit("bootchain", ROOT, build_root, "test-run")
+        try:
+            found = audit.armbian_rkbin_checkout_from_command_log(
+                command_log, commit, PINS["MI50_RKBIN_SOURCE_URL"]
+            )
+        except (FileNotFoundError, ValueError, subprocess.CalledProcessError):
+            return False
+
+        common_dir = Path(audit.git_at(
+            found, ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ).stdout.strip()).resolve()
+        remote = subprocess.run(
+            ["git", "-C", str(found), "remote", "-v"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        bad_log = build_root / "bootchain/command-wrong-commit.log"
+        bad_log.write_text(
+            f"Getting sources from Git [ rkbin-tools {'a' * 40} ]\\n"
+            f"Git commit/sha1 already checked out [ rkbin-tools commit:{'a' * 40} ]\\n"
+            "Installing [ rkbin-tools ]\\n",
+            encoding="utf-8",
+        )
+        try:
+            audit.armbian_rkbin_checkout_from_command_log(
+                bad_log, commit, PINS["MI50_RKBIN_SOURCE_URL"]
+            )
+        except ValueError:
+            wrong_log_rejected = True
+        else:
+            wrong_log_rejected = False
+
+        return (
+            found == checkout
+            and common_dir == (checkout / ".git").resolve()
+            and not remote.strip()
+            and (checkout / ".commit_id").read_text().strip() == commit
+            and audit.details.get("rkbin_source_selection", {}).get("head") == commit
+            and wrong_log_rejected
+        )
+
+
+ARMBIAN_RKBIN_SOURCE_FOUND = armbian_rkbin_checkout_is_bound_from_command_log()
+
 
 def bootchain_selected_worktree_is_bound_from_command_log() -> bool:
     spec = importlib.util.spec_from_file_location(
@@ -627,6 +702,13 @@ checks = {
         and "expected_checkout" in AUDIT
         and "u-boot-build-source-selection" in AUDIT
         and "command_log_sha256" in AUDIT
+    ),
+    "bootchain audit binds Armbian standalone rkbin cache, exact commit, ref contract, and installation log": (
+        ARMBIAN_RKBIN_SOURCE_FOUND
+        and "armbian_rkbin_checkout_from_command_log" in AUDIT
+        and "rkbin-build-source-selection" in AUDIT
+        and "rkbin-source-url-contract" in AUDIT
+        and "rkbin-tool-installed-commit" in AUDIT
     ),
     "Git ownership exceptions are scoped to individual audit commands": "safe.directory=" in AUDIT and "git_at" in AUDIT,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
