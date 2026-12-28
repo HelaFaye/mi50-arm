@@ -190,6 +190,7 @@ def make_summary(document: dict[str, Any]) -> str:
             "(capability bit 8; size selector 8)"
         ),
         f"VBIOS version={pci.get('vbios_version', 'unavailable') if isinstance(pci, dict) else 'unavailable'}",
+        f"debugfs mount={debugfs_mount.get('status', 'unknown')} read_only={debugfs_mount.get('mount_readonly', 'unknown')}",
         (
             "Cached amdgpu_vbios="
             + (", ".join(item.get("report_file", item.get("status", "unknown")) for item in cached_roms)
