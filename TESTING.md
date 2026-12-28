@@ -499,13 +499,16 @@ The corrections are committed on `feat/local-headless-bringup`:
 `79a36fe389699a1797cbf1cd28bbaf3ab89f4971`, migration commit
 `06865e793ba177dce94cfb62a0ac6644667eaf46`, legacy fixture commit
 `d28f991c67c49c91e93ce61fa2514d74466da785`, and migration regression commit
-`93754c3642417d25543f86e611bd6ab9dfe51fce`. The hook regression models
+`93754c3642417d25543f86e611bd6ab9dfe51fce`,
+`63aed414de3f793df0a3e7cebdb6b6c38b870ecb`,
+`5cf52a01665c4fc8510e450ae80dccf189fcdb50`, and
+`c367179044593994afe697dd88be76e6c8d1f2ae`. The hook regression models
 the board hook before the late MI50 hook and checks that Radxa source pins,
 the SPL artifact target pair, and the restored writer functions are effective.
-The staging helper upgrades the prior family file only when its exact
-SHA-256 is `87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92`;
-unknown or locally modified staged content is still rejected. A fixture and
-test guard this narrow migration.
+The staging-helper regression executes the actual extracted shell function:
+the exact prior family file is upgraded, while unknown or locally modified
+staged content is rejected and remains unchanged. The legacy fixture's
+SHA-256 is `87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92`.
 
 These new source changes and regressions have not yet been executed locally
 or by CI.
