@@ -73,7 +73,7 @@ esac
 pass "found $(lspci -s "$GPU" -nn | cut -d' ' -f2-)"
 
 PCI_DETAIL=$(lspci -D -s "$GPU" -vvv 2>/dev/null || true)
-CONTROL_LINE=$(printf '%s\\n' "$PCI_DETAIL" | awk '/^[[:space:]]*Control:/ { print; exit }')
+CONTROL_LINE=$(printf '%s\n' "$PCI_DETAIL" | awk '/^[[:space:]]*Control:/ { print; exit }')
 if [ -n "$CONTROL_LINE" ]; then
   echo "  PCI command: $CONTROL_LINE"
 else
@@ -88,7 +88,7 @@ for BAR_INDEX in 0 2 5; do
   fi
 done
 
-ENDPOINT_CAP=$(printf '%s\\n' "$PCI_DETAIL" | awk '/LnkCap:/ { sub(/^[[:space:]]*/, ""); print; exit }')
+ENDPOINT_CAP=$(printf '%s\n' "$PCI_DETAIL" | awk '/LnkCap:/ { sub(/^[[:space:]]*/, ""); print; exit }')
 [ -n "$ENDPOINT_CAP" ] && echo "  Endpoint capability: $ENDPOINT_CAP"
 
 # An endpoint behind a PCIe switch reports its downstream link. The RK3588
@@ -155,7 +155,7 @@ lspci -D -s "$GPU" -vv 2>/dev/null | grep -iE 'Region [0-9]|Resizable BAR|BAR [0
 BAR_FAILURES=$(printf '%s\n' "$DMESG_OUTPUT" | grep -iE "pci[[:space:]]+$GPU: BAR [0-5].*(can't assign|failed to assign)" || true)
 if [ -n "$BAR_FAILURES" ]; then
   while IFS= read -r BAR_LINE; do
-    BAR_INDEX=$(sed -n 's/.*BAR \\([0-5]\\)\\(:\\|[[:space:]]\\).*/\\1/p' <<<"$BAR_LINE")
+    BAR_INDEX=$(sed -n 's/.*BAR \([0-5]\)\(:\|[[:space:]]\).*/\1/p' <<<"$BAR_LINE")
     if [ -n "$BAR_INDEX" ] && [[ " $BAR_UNASSIGNED_LIST " != *" $BAR_INDEX "* ]]; then
       fail "BAR$BAR_INDEX allocation failure reported by the kernel: $BAR_LINE"
       BAR_UNASSIGNED_LIST="$BAR_UNASSIGNED_LIST $BAR_INDEX"
