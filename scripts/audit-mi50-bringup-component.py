@@ -831,6 +831,7 @@ class Audit:
         self.verify_armbian_firmware_cli_pin(pins, build_log)
         package = self.latest_package("linux-u-boot-orangepi5-plus-current_*.deb")
         self.record_artifact(package, "u-boot-deb")
+        idbloader_payloads: list[tuple[str, bytes]] = []
         with tempfile.TemporaryDirectory(prefix="mi50-bootchain-audit-") as tmp:
             root = Path(tmp)
             self.unpack_deb(package, root, root)
@@ -862,6 +863,11 @@ class Audit:
                     {"path": str(p.relative_to(root)), "sha256": self.sha256(p), "size_bytes": p.stat().st_size}
                     for p in matches
                 ]
+                if filename == "idbloader.img":
+                    idbloader_payloads = [
+                        (str(p.relative_to(root)), p.read_bytes())
+                        for p in matches if p.is_file() and not p.is_symlink()
+                    ]
             self.details["u_boot_binary_files"] = binaries
 
         selected_u_boot_checkout = self.armbian_uboot_checkout_from_command_log(
@@ -891,20 +897,52 @@ class Audit:
                 binary_hashes[relative.as_posix()] = {"sha256": digest, "size_bytes": path.stat().st_size}
         self.details["rkbin_binary_hashes"] = binary_hashes
 
-        log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
-        self.check("bootchain-build-log", bool(log_text),
+        build_log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
+        self.check("bootchain-build-log", bool(build_log_text),
                    "Armbian boot-chain build log was retained", log=str(build_log))
-        self.check("bootchain-log-spl-blobs", pins["MI50_RK3588_BOOT_SCENARIO"] in log_text,
-                   "Armbian selected the pinned RK3588 SPL-plus-firmware-blob boot scenario",
-                   scenario=pins["MI50_RK3588_BOOT_SCENARIO"])
-        self.check("bootchain-log-rk3588-ddr-blob", Path(pins[RK3588_DDR_BLOB_KEY]).name in log_text,
-                   "Boot-chain log records the pinned Rockchip DDR blob")
-        self.check("bootchain-log-rk3588-bl31-blob", Path(pins[RK3588_BL31_BLOB_KEY]).name in log_text,
-                   "Boot-chain log records the pinned Rockchip BL31 blob")
-        self.check("bootchain-log-uboot", "compile_uboot" in log_text,
-                   "Boot-chain log records the U-Boot build stage")
-        self.check("bootchain-atf-not-compiled", "compile_atf" not in log_text,
-                   "Separate Trusted Firmware-A compilation was not selected for the spl-blobs profile")
+        if command_log.is_symlink() or not command_log.is_file():
+            raise FileNotFoundError(f"Raw Armbian command log is missing or symlinked: {command_log}")
+        raw_command_log_text = command_log.read_text(encoding="utf-8", errors="replace")
+        command_evidence = bootchain_command_log_evidence(raw_command_log_text, pins)
+        self.details["bootchain_command_log_evidence"] = command_evidence
+        self.check("bootchain-log-spl-blobs", command_evidence["spl_blobs_scenario"],
+                   "Armbian executed the pinned RK3588 SPL-plus-firmware-blob boot scenario",
+                   scenario=pins["MI50_RK3588_BOOT_SCENARIO"], command_log=str(command_log))
+        ddr_blob_path = rkbin_root / pins[RK3588_DDR_BLOB_KEY]
+        ddr_blob_data = (
+            ddr_blob_path.read_bytes()
+            if ddr_blob_path.is_file() and not ddr_blob_path.is_symlink()
+            else b""
+        )
+        embedded_ddr_images = [
+            {"path": path, "offset": RK3588_IDBLOADER_INIT_DATA_OFFSET}
+            for path, image_data in idbloader_payloads
+            if rk3588_idbloader_contains_ddr_blob(image_data, ddr_blob_data)
+        ]
+        self.details["rk3588_ddr_blob_in_idbloader"] = {
+            "source_path": str(ddr_blob_path),
+            "sha256": self.sha256(ddr_blob_path) if ddr_blob_data else None,
+            "size_bytes": len(ddr_blob_data),
+            "init_data_offset": RK3588_IDBLOADER_INIT_DATA_OFFSET,
+            "embedded_images": embedded_ddr_images,
+        }
+        self.check("bootchain-log-rk3588-ddr-blob", bool(embedded_ddr_images),
+                   "Packaged RK3588 IDB loader embeds the exact pinned DDR blob at the Rockchip init-data offset",
+                   expected_blob=pins[RK3588_DDR_BLOB_KEY],
+                   source_path=str(ddr_blob_path),
+                   source_sha256=self.sha256(ddr_blob_path) if ddr_blob_data else None,
+                   source_size_bytes=len(ddr_blob_data),
+                   init_data_offset=RK3588_IDBLOADER_INIT_DATA_OFFSET,
+                   embedded_images=embedded_ddr_images)
+        self.check("bootchain-log-rk3588-bl31-blob", command_evidence["rk3588_bl31_blob"],
+                   "U-Boot compile command names the pinned Rockchip BL31 blob",
+                   expected_blob=pins[RK3588_BL31_BLOB_KEY], command_log=str(command_log))
+        self.check("bootchain-log-uboot", command_evidence["uboot_compile"],
+                   "Armbian command log records the U-Boot compilation stage",
+                   command_log=str(command_log))
+        self.check("bootchain-atf-not-compiled", not command_evidence["atf_compile"],
+                   "Separate Trusted Firmware-A compilation was not selected for the spl-blobs profile",
+                   command_log=str(command_log))
         self.details["trusted_firmware_a"] = {
             "compiled": False,
             "reason": "Armbian RK3588 spl-blobs uses the pinned rkbin BL31 binary",
