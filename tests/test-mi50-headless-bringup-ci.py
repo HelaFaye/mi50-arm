@@ -21,6 +21,8 @@ PINS = dict(
 )
 FAMILY = (ROOT / "armbian/config/sources/families/rockchip-rk3588.conf").read_text()
 PREPARE = (ROOT / "scripts/prepare-mi50-bringup-image.sh").read_text()
+LEGACY_FAMILY_SHA256 = "87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92"
+LEGACY_FAMILY_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-before-late-uboot-hook-at-6f41cf8.conf"
 AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
 COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
@@ -352,6 +354,24 @@ post_family_config__900_mi50_restore_pinned_radxa_uboot
 
 LATE_RADXA_UBOOT_OVERRIDE_PASSES = late_radxa_override_runs_after_orangepi_board_hook()
 
+
+def prior_family_override_migration_is_hash_pinned() -> bool:
+    actual_sha256 = hashlib.sha256(LEGACY_FAMILY_FIXTURE.read_bytes()).hexdigest()
+    migration_call = (
+        'stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 '
+        + LEGACY_FAMILY_SHA256
+    )
+    return (
+        actual_sha256 == LEGACY_FAMILY_SHA256
+        and migration_call in PREPARE
+        and 'existing_sha256=$(sha256sum "$destination"' in PREPARE
+        and "recognized prior MI50 revision" in PREPARE
+        and "Refusing an existing staged migration temporary" in PREPARE
+    )
+
+
+PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED = prior_family_override_migration_is_hash_pinned()
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -373,6 +393,9 @@ checks = {
         and "post_family_config__900_mi50_restore_pinned_radxa_uboot" in FAMILY
         and "rk3588-u-boot-post-family-hook" in AUDIT
         and "rk3588-u-boot-spl-blobs-scenario" in AUDIT
+    ),
+    "family override migration accepts only the exact prior committed file": (
+        PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED
     ),
     "Armbian readonly firmware ref is passed through the early CLI and not redeclared by the family override": (
         READONLY_ARMBIAN_FIRMWARE_PIN_PRESERVED
