@@ -827,6 +827,16 @@ checks = {
         and "strip_ansi_csi(raw_log_text)" in AUDIT
         and "raw_log_text = command_log.read_text" in AUDIT
     ),
+    "bootchain audit parses scenario, BL31 and U-Boot markers from ANSI-colored command.log": (
+        BOOTCHAIN_COMMAND_LOG_MARKERS_FOUND
+        and "bootchain_command_log_evidence(raw_command_log_text, pins)" in AUDIT
+        and "Compiling\\s+u-boot" in AUDIT
+    ),
+    "bootchain audit verifies the exact pinned DDR bytes at the Rockchip IDB init-data offset": (
+        RK3588_DDR_IDBLOADER_PAYLOAD_FOUND
+        and "rk3588_idbloader_contains_ddr_blob(image_data, ddr_blob_data)" in AUDIT
+        and "RK3588_IDBLOADER_INIT_DATA_OFFSET" in AUDIT
+    ),
     "Git ownership exceptions are scoped to individual audit commands": "safe.directory=" in AUDIT and "git_at" in AUDIT,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit binds the pinned stable URL through the pinned Armbian framework and family config": (
