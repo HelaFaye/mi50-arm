@@ -66,7 +66,12 @@ if [ "$RESUME" -eq 1 ]; then
   RESUME_RUN_ID=$(printenv MI50_RESUME_RUN_ID 2>/dev/null || true)
   RESUME_RUN_ATTEMPT=$(printenv MI50_RESUME_RUN_ATTEMPT 2>/dev/null || true)
   [ -n "$RESUME_RUN_DIR" ] || fail '--resume requires MI50_RESUME_RUN_DIR'
+  [ ! -L "$RESUME_RUN_DIR" ] || fail '--resume refuses a symlinked MI50_RESUME_RUN_DIR'
   [ -n "$RESUME_RUN_ID" ] || fail '--resume requires MI50_RESUME_RUN_ID'
+  RESUME_ARMBIAN_BUILD_ROOT=$(printenv MI50_ARMBIAN_BUILD_ROOT 2>/dev/null || true)
+  [ -n "$RESUME_ARMBIAN_BUILD_ROOT" ] || fail '--resume requires MI50_ARMBIAN_BUILD_ROOT to reuse the existing pinned Armbian checkout'
+  [ ! -L "$RESUME_ARMBIAN_BUILD_ROOT" ] || fail '--resume refuses a symlinked MI50_ARMBIAN_BUILD_ROOT'
+  [ -d "$RESUME_ARMBIAN_BUILD_ROOT" ] || fail '--resume MI50_ARMBIAN_BUILD_ROOT does not exist'
   [ -n "$RESUME_RUN_ATTEMPT" ] || RESUME_RUN_ATTEMPT=1
   [[ "$RESUME_RUN_ID" =~ ^[A-Za-z0-9._-]+$ ]] || fail 'MI50_RESUME_RUN_ID contains unsupported characters'
   [[ "$RESUME_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || fail 'MI50_RESUME_RUN_ATTEMPT must be an integer'
