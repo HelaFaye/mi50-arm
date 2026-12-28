@@ -92,6 +92,27 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
 
 ARMBIAN_FIRMWARE_OBJECT_FOUND = fetched_firmware_commit_is_found_without_checkout()
 
+def tmp_patch_round_trips() -> bool:
+    """Apply and reverse the zero-context .tmp patch the way the stages do."""
+    import subprocess
+    import tempfile
+    patch = ROOT / "armbian/patches/0001-armbian-docker-tmp-bind-tmpfs.patch"
+    removed = next(line[1:] for line in patch.read_text().splitlines()
+                   if line.startswith("-") and not line.startswith("---"))
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "lib/functions/host/mountpoints.sh"
+        target.parent.mkdir(parents=True)
+        target.write_text("".join(f"# line {n}\n" for n in range(1, 31)) + removed + "\n# tail\n")
+        original = target.read_text()
+        run = lambda *args: subprocess.run(["git", "-C", tmp, *args, str(patch)],
+                                           capture_output=True, check=False).returncode == 0
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        without_flag = run("apply", "--check")
+        forward = run("apply", "--unidiff-zero", "--check") and run("apply", "--unidiff-zero")
+        reverse = run("apply", "--unidiff-zero", "--reverse", "--check") and run("apply", "--unidiff-zero", "--reverse")
+        return not without_flag and forward and reverse and target.read_text() == original
+
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -191,6 +212,13 @@ checks = {
         and "contents: read" in WORKFLOW
         and "gh release create" not in WORKFLOW
     ),
+    "zero-context .tmp patch applies and reverses only with --unidiff-zero": tmp_patch_round_trips(),
+    "every bring-up .tmp patch apply passes --unidiff-zero": all(
+        "--unidiff-zero" in line
+        for script in (COMPONENT, IMAGE)
+        for line in script.splitlines()
+        if " apply" in line and "TMP_PATCH" in line
+    ) and sum(" apply" in l and "TMP_PATCH" in l for s in (COMPONENT, IMAGE) for l in s.splitlines()) == 12,
     "local launcher runs the workflow's stages in order with the same gates": (
         "for stage in kernel bootchain firmware; do" in LOCAL
         and 'bash "$REPO_ROOT/scripts/ci-build-mi50-bringup-component.sh" "$stage"' in LOCAL
