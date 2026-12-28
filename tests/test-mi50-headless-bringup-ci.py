@@ -199,7 +199,7 @@ def recovered_attestation_is_fail_closed() -> bool:
         stage_dir = Path(temp) / "kernel"
         stage_dir.mkdir()
         build_log = stage_dir / "armbian-build.log"
-        build_log.write_text("retained component build log\\n", encoding="utf-8")
+        build_log.write_text("retained component build log\n", encoding="utf-8")
         artifact = Path(temp) / "kernel-package.tar"
         artifact.write_bytes(b"synthetic kernel package archive")
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -227,7 +227,7 @@ def recovered_attestation_is_fail_closed() -> bool:
             }],
         }
         report_path = stage_dir / "audit-recovered.json"
-        report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         command = [
             sys.executable, str(ROOT / "scripts/attest-mi50-bringup-component.py"),
             "--stage-dir", str(stage_dir), "--audit-report", report_path.name,
