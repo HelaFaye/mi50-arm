@@ -67,7 +67,6 @@ fi
 if [ -e "$STAGE_DIR" ] || [ -L "$STAGE_DIR" ]; then
   fail "Stage directory already exists; do not overwrite: $STAGE_DIR"
 fi
-mkdir -p "$STAGE_DIR"
 
 case "$STAGE" in
   bootchain) REQUIRED_STAGES=kernel ;;
@@ -201,6 +200,7 @@ esac
 free_loop=$(sudo -n losetup -f) || fail 'Could not create a free loop device before starting Armbian Docker'
 [ -b "$free_loop" ] || fail "Loop device has no host node: $free_loop"
 
+mkdir "$STAGE_DIR" || fail "Could not create a fresh stage directory: $STAGE_DIR"
 LOG_MARKER="$STAGE_DIR/build-start.marker"
 : > "$LOG_MARKER"
 case "$STAGE" in
