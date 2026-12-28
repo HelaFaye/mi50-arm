@@ -268,7 +268,7 @@ if [ "$DRV" = amdgpu ]; then
   if printf '%s\n' "$DMESG_OUTPUT" | grep -Eq "\[drm\] Initialized amdgpu .* for $GPU([[:space:]]|$)"; then
     pass "AMDGPU initialization completion marker found for $GPU"
   else
-    fail "amdgpu is bound but its [drm] Initialized amdgpu completion marker is absent"
+    fail "AMDGPU initialization completion marker is absent: amdgpu is bound but [drm] Initialized amdgpu is missing for $GPU"
   fi
 fi
 CFG=""
@@ -326,7 +326,7 @@ for n in "$R"/sys/class/kfd/kfd/topology/nodes/*; do
   v=$(awk '/^gfx_target_version/{print $2}' "$n/properties")
   if [ "$v" = 90006 ]; then
     KFD_GFX906_NODE=$(basename "$n")
-    pass "KFD topology exposes gfx906 GPU node $KFD_GFX906_NODE"
+    pass "KFD topology exposes gfx906 GPU node $KFD_GFX906_NODE (gfx_target_version=$v)"
   elif [ -n "$v" ] && [ "$v" != 0 ]; then
     echo "  KFD node $(basename "$n"): gfx_target_version=$v"
   fi
