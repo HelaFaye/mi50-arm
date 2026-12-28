@@ -28,14 +28,14 @@ index 000000000000..000000000000 100644
 @@ -24,1 +24,2 @@
  #include <linux/module.h>
 +#include <linux/pci.h>
-@@ -743,5 +743,7 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
+@@ -743,4 +744,6 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
  {
  	uint32_t reg;
 +	u16 pci_command = 0;
 +	int pci_command_status;
  
  	switch (adev->asic_type) {
-@@ -763,5 +765,25 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
+@@ -763,7 +766,28 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
  		reg = 0;
  		break;
  	}
@@ -46,10 +46,10 @@ index 000000000000..000000000000 100644
 +							   &pci_command);
 +		dev_info(adev->dev,
 +			 "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]=0x%08x all_ones=%u VF=%u IOV=%u PCI_COMMAND_status=%d PCI_COMMAND=0x%04x Mem=%u BusMaster=%u BAR0={start=0x%llx,end=0x%llx,flags=0x%lx} BAR2={start=0x%llx,end=0x%llx,flags=0x%lx} BAR5={start=0x%llx,end=0x%llx,flags=0x%lx}\n",
-+			 reg, reg == 0xffffffffU, !!(reg & 1),
-+			 !!(reg & 0x80000000), pci_command_status, pci_command,
-+			 !!(pci_command & PCI_COMMAND_MEMORY),
-+			 !!(pci_command & PCI_COMMAND_MASTER),
++			 reg, (unsigned int)(reg == 0xffffffffU), (unsigned int)!!(reg & 1),
++			 (unsigned int)!!(reg & 0x80000000), pci_command_status, (unsigned int)pci_command,
++			 (unsigned int)!!(pci_command & PCI_COMMAND_MEMORY),
++			 (unsigned int)!!(pci_command & PCI_COMMAND_MASTER),
 +			 (unsigned long long)pci_resource_start(adev->pdev, 0),
 +			 (unsigned long long)pci_resource_end(adev->pdev, 0),
 +			 pci_resource_flags(adev->pdev, 0),
@@ -68,14 +68,14 @@ diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/am
 index 000000000000..000000000000 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
-@@ -4486,5 +4486,10 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
+@@ -4486,5 +4510,10 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
  	if (amdgpu_sriov_vf(adev))
  		adev->gfx.mcbp = true;
  
 +	if (adev->asic_type == CHIP_VEGA20)
 +		dev_info(adev->dev,
 +			 "MCBP diagnostic: parameter=%d detected_vf=%u enabled=%u\n",
-+			 amdgpu_mcbp, !!amdgpu_sriov_vf(adev), adev->gfx.mcbp);
++			 amdgpu_mcbp, (unsigned int)!!amdgpu_sriov_vf(adev), (unsigned int)adev->gfx.mcbp);
 +
  	if (adev->gfx.mcbp)
  		dev_info(adev->dev, "MCBP is enabled\n");
