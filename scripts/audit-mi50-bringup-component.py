@@ -736,10 +736,14 @@ def main() -> int:
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--repo-commit", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--build-threads", type=int, required=True)
     args = parser.parse_args()
+    if args.build_threads < 1:
+        parser.error("--build-threads must be a positive integer")
 
     audit = Audit(args.stage, args.repo_root.resolve(), args.build_root.resolve(), args.run_id)
     audit.repo_commit = args.repo_commit
+    audit.details["build_threads"] = args.build_threads
     try:
         pins = audit.load_pins()
         if args.stage == "kernel":
