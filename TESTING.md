@@ -433,3 +433,11 @@ being checked. No boot-chain, firmware, or image stage should start until the
 latest source head's four required standard-CI jobs have passed and the kernel
 stage has a valid attestation. Physical Orange Pi 5 Plus and MI50 qualification
 remain untested.
+
+The staged attestation now separates `mi50_arm_commit` (the original platform
+source identity) from `builder_commit` (the exact runner revision that built the
+component). This permits a preserved kernel built from the earlier commit to
+remain in the same audited run while boot-chain and firmware use the corrected
+six-thread builder revision. The image stage resolves the kernel audit report
+through the hash-bound kernel attestation rather than assuming its filename is
+`audit.json`.
