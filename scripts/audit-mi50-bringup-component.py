@@ -22,11 +22,40 @@ UBOOT_PACKAGE = "linux-u-boot-orangepi5-plus-current"
 FIRMWARE_PACKAGE = "armbian-firmware-full"
 RK3588_DDR_BLOB_KEY = "MI50_RK3588_DDR_BLOB"
 RK3588_BL31_BLOB_KEY = "MI50_RK3588_BL31_BLOB"
+RK3588_IDBLOADER_INIT_DATA_OFFSET = 4 * 512
 ANSI_CSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 def strip_ansi_csi(text: str) -> str:
     """Remove ANSI CSI sequences from a derived terminal-log parsing copy."""
     return ANSI_CSI_ESCAPE.sub("", text)
+
+
+def bootchain_command_log_evidence(command_log_text: str, pins: dict[str, str]) -> dict[str, bool]:
+    """Parse Armbian lifecycle markers from a color-free copy of command.log."""
+    text = strip_ansi_csi(command_log_text)
+    return {
+        "spl_blobs_scenario": bool(re.search(
+            r"\bboots with\s+spl-blobs\s+scenario\b", text, re.IGNORECASE
+        )),
+        "rk3588_bl31_blob": Path(pins[RK3588_BL31_BLOB_KEY]).name in text,
+        "uboot_compile": bool(re.search(r"\bCompiling\s+u-boot\s*\[", text, re.IGNORECASE)),
+        "atf_compile": bool(re.search(r"\bcompile_atf\b", text, re.IGNORECASE)),
+    }
+
+
+def rk3588_idbloader_contains_ddr_blob(idbloader_image: bytes, ddr_blob: bytes) -> bool:
+    """Verify pinned DDR bytes at RK3588's 0x800-byte Rockchip init-data offset.
+
+    The pinned Radxa U-Boot tools/rkcommon.h defines RK_INIT_OFFSET=4 and
+    RK_BLK_SIZE=512; tools/rkcommon.c copies the rksd init file verbatim after
+    the 2 KiB header when constructing the Rockchip IDB loader image.
+    """
+    if not ddr_blob:
+        return False
+    start = RK3588_IDBLOADER_INIT_DATA_OFFSET
+    return idbloader_image[start:start + len(ddr_blob)] == ddr_blob
+
+
 
 
 class Audit:
