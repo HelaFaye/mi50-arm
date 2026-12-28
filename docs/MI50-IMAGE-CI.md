@@ -1060,3 +1060,9 @@ failed audit reports remain preserved; the corrected audit can be run
 against those same artifacts without rebuilding U-Boot. Firmware, final
 image, physical Orange Pi boot, MI50 PCIe/KFD detection, and GPU workload
 qualification remain outstanding.
+
+Armbian's retained `command.log` contains ANSI CSI color sequences inside the
+rkbin fetch, checkout, and installation records. The auditor now removes those
+sequences only from an in-memory parsing copy. It never rewrites or normalizes
+the evidence file itself; the original byte stream and SHA-256 remain the
+values bound by the audit, attestation, and stage-gate verifier.
