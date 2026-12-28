@@ -1,9 +1,10 @@
 # Hardware test plan (Orange Pi 5 Plus + MI50)
 
-Run these in order on the real board. Each phase depends on the previous one,
-so stop at the first failure and send back the output named under **Send back**.
-Nothing here has been run on hardware yet; the expected results come from the
-source audit described in [TESTING.md](../TESTING.md).
+Run these phases in order on the real board. Each phase depends on the previous
+one, so stop at the first failure. The Orange Pi 5 Plus has completed an initial
+physical enumeration boot; the observed BAR allocation failure is recorded in
+[TESTING.md](../TESTING.md). The AMDGPU initialization and runtime gates remain
+open.
 
 Paths assume the repo is checked out at `~/mi50-arm`.
 
@@ -20,76 +21,62 @@ Watch the temperature during every later phase (millidegrees C):
 watch -n2 'cat /sys/class/drm/card*/device/hwmon/hwmon*/temp*_input'
 ```
 
-## Phase 1: The card is on the bus, and its BARs fit
+## Phase 1: Automatic PCIe, BAR, VBIOS and VF diagnostics
 
-```bash
-lspci -nn -d 1002:
-```
+The initial physical boot established the PCIe path and exposed the primary
+allocation failure:
 
-```bash
-sudo ./scripts/check-mi50.sh 2>&1 | tee ~/mi50-phase1.txt
-```
+- RK3588 root port to PCIe switch upstream: **Gen3 x4**.
+- PCIe switch downstream to MI50: **Gen4 x16**. This is the internal switch
+  hop, not the RK3588 host link.
+- MI50 \`0000:03:00.0 [1002:66a1]\`: PCI memory decoding is enabled (\`Mem+\`),
+  bus mastering is disabled (\`BusMaster-\`), and BAR5 is assigned at
+  \`0xf0200000\` (512 KiB).
+- BAR0 requests 16 GiB and BAR2 requests 2 MiB; both fail allocation in the
+  current 1 GiB prefetchable window configured by the pinned RK3588 DTS.
+- The boot then enters a recurring AMDGPU mailbox acknowledgement loop and
+  does not reach the \`[drm] Initialized amdgpu\` completion marker or a
+  registered KFD gfx906 topology node.
 
-**Pass:** a `Vega 20 ... [1002:66a1]` line (66a0–66af also count), the
-**upstream RK3588 link** at Gen3 x4, BAR0/BAR2/BAR5 allocated, and no
-`[FAIL]` lines for PCI memory decoding or BAR assignment. Do not grade the
-RK3588 uplink from an endpoint's own `LnkSta` if the card sits behind a
-PCIe switch.
+The endpoint's reported Gen4 x16 status is correct for its downstream switch
+link. It must not be treated as evidence that the RK3588 uplink trained above
+Gen3. The old endpoint-only warning was a false positive.
 
-Before changing the PCI configuration, capture the read-only inventory:
+**The next boot is designed to collect the missing evidence automatically.**
+The diagnostic headless image on
+[\`fix/rk3588-mi50-firstboot-diagnostics\`](https://github.com/HelaFaye/mi50-arm/tree/fix/rk3588-mi50-firstboot-diagnostics)
+stages the raw Vega20 VF/MCBP kernel diagnostic patch in Armbian's actual
+Linux 6.18.70 patch directory. Its kernel audit verifies the patch SHA,
+reverse-check and compilation of \`amdgpu_virt.o\` and \`amdgpu_device.o\`.
 
-```bash
-GPU=$(lspci -D -nn -d 1002: | awk '/\[1002:66a1\]/ {print $1; exit}')
-sudo lspci -D -s "$GPU" -vvv
-sudo setpci -s "$GPU" COMMAND.w
-sudo cat "/sys/bus/pci/devices/$GPU/resource"
-for BAR in 0 2 5; do
-  test ! -r "/sys/bus/pci/devices/$GPU/resource${BAR}_resize" ||
-    sudo cat "/sys/bus/pci/devices/$GPU/resource${BAR}_resize"
-done
-sudo cat "/sys/bus/pci/devices/$GPU/vbios_version" 2>/dev/null || true
-sudo dmesg | grep -iE 'ffffffff|BAR [0-5]|no space|failed to assign|PSP|VBIOS|xgpu|mailbox|AER'
-```
+At boot, the enabled \`mi50-bringup-collect.service\` saves a report under
+\`/var/log/mi50-bringup/<run-id>/\` and updates
+\`/var/log/mi50-bringup/latest\`. The report automatically includes PCI
+topology, root/upstream link state, PCI_COMMAND (Mem and BusMaster separately),
+BAR0/BAR2/BAR5 start/end/flags, decoded Resizable BAR masks, VBIOS version and
+any readable cached \`amdgpu_vbios\` blob, the kernel's raw VF register value,
+all-ones/VF/IOV bits, the MCBP decision, KFD/AMDGPU completion and mailbox
+state, Vulkan/ROCm probe results, and an optional BAR5 userspace read.
 
-`Control: Mem+` means memory decoding is enabled; `BusMaster-` only says
-bus-master DMA is disabled and is not the same as `Mem-`. BAR5 is the AMDGPU
-register-MMIO aperture, separate from the large VRAM BAR0. On Vega20,
-`mmRCC_IOV_FUNC_IDENTIFIER` register index `0xDE5` is read during VF detection:
-a read returning `0xffffffff` also sets bit 0 and can be misread as VF. Do not
-treat MCBP enablement alone as proof of a real SR-IOV VF; `amdgpu_sriov_vf()`
-forces MCBP on even when `amdgpu.mcbp=0`.
+The register derivation is fixed to the pinned Vega20 headers:
+\`0x0D20 + 0x00C5 = 0x0DE5\` (dword index), or byte offset \`0x3794\` in BAR5.
+Linux's ReBAR capability mask uses bit 0 = 1 MiB, so **bit 8 = 256 MiB**.
+The value written by the resize interface to select 256 MiB is \`8\`; that is
+a size selector, not the capability bit number.
 
-If BAR0 is unassigned, first inspect the resize mask and VBIOS ID; do not
-rebuild the kernel before establishing whether the current BAR0 can be
-resized. The current pinned RK3588 DTS describes a 1 GiB prefetchable outbound
-range; its absolute silicon/ATU ceiling still needs TRM verification.
+The collector publishes and syncs its safe PCI/kernel/VBIOS baseline before
+running GPU userspace checks and before the final isolated BAR5 dword read.
+That probe is restricted to the one VF-detection register. A timeout, signal
+or MMIO access failure is recorded rather than retried. PCI ROM sysfs is never
+enabled or read; no PCI config, BAR resize or VBIOS flash write is performed.
 
-If BAR0 has a ReBAR mask with bit 3 set, 256 MiB is a supported size. Only
-perform the unbind/resize/rebind operation below after confirming the mask and
-accepting that it mutates the live PCI configuration. Otherwise, compare the
-VBIOS ID to [HARDWARE.md](HARDWARE.md#vbios); preserve a read-only backup
-before considering any flash.
+No interactive commands are required to trigger this phase. The next image
+boot will create the report automatically. Retrieve the report directory or
+\`latest\` and provide its summary and structured result for analysis. Do not
+unbind/rebind AMDGPU, resize a BAR or flash a VBIOS before reviewing that
+evidence. The 1 GiB DTS-described range is not proven to be the RK3588's
+absolute silicon/ATU ceiling; TRM verification remains a separate task.
 
-If BAR0 is unassigned, try shrinking it to 256 MiB
-([HARDWARE.md](HARDWARE.md#bar-space)). Replace the address with the one
-`lspci -D` shows:
-
-```bash
-GPU=0004:41:00.0; cat /sys/bus/pci/devices/$GPU/resource0_resize
-```
-
-```bash
-echo 8 | sudo tee /sys/bus/pci/devices/$GPU/resource0_resize
-```
-
-Also look at the root port's own BARs, which can eat the window
-(arm-pcie-gpu-patches `0004` removes them):
-
-```bash
-sudo lspci -vv -s "$(basename "$(dirname "$(readlink -f /sys/bus/pci/devices/$GPU)")")" | grep -E 'Region|Memory behind'
-```
-
-**Send back:** `~/mi50-phase1.txt`.
 
 ## Phase 2: Kernel with the coherency fixes
 
