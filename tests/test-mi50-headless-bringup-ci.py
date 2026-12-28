@@ -446,6 +446,8 @@ checks = {
         and "MI50_RESUME_RUN_DIR" in LOCAL
         and "MI50_RESUME_RUN_ID" in LOCAL
         and "MI50_RESUME_RUN_ATTEMPT" in LOCAL
+        and "RESUME_ARMBIAN_BUILD_ROOT" in LOCAL
+        and "--resume requires MI50_ARMBIAN_BUILD_ROOT" in LOCAL
         and "EXPECTED_RUN_NAME=\"$RUN_ID-$RUN_ATTEMPT-$BUILD_SOURCE_SHA\"" in LOCAL
         and '--stages kernel' in LOCAL
         and "Stage 1/4: reusing the previously built and attested Linux kernel artifact." in LOCAL
