@@ -64,20 +64,31 @@ the driver's forced-MCBP behavior for VFs. The purpose is to distinguish a
 live register value from an inaccessible-MMIO all-ones read and correlate
 that observation with PCI memory decoding and the three relevant BARs.
 
-The register index `0xDE5` is a dword register index used by AMDGPU's
-`RREG32` access path; it is not a byte offset to pass unmodified to a
-userspace MMIO reader. AMDGPU maps BAR5 for register MMIO on Vega20, while
-BAR0 is the VRAM aperture and BAR2 is the doorbell aperture. A set VF bit
-alone is not proof of a real VF when the MMIO transaction may be returning
-all ones.
+The register address is derived from the pinned headers, not guessed:
+`vega20_ip_offset.h` defines `NBIO_BASE__INST0_SEG2 = 0x0D20`, while
+`nbio_7_4_offset.h` defines `mmRCC_IOV_FUNC_IDENTIFIER = 0x00C5` with
+`BASE_IDX 2`. `RREG32_SOC15(NBIO, 0, ...)` therefore resolves to dword
+index `0x0DE5`, or byte offset `0x3794` in BAR5. `0xDE5` is not itself a
+byte offset. AMDGPU maps BAR5 for register MMIO on Vega20, while BAR0 is the
+VRAM aperture and BAR2 is the doorbell aperture. A set VF bit alone is not
+proof of a real VF when the MMIO transaction may be returning all ones.
 
 **Validation boundary:** The patch is pinned to the exact Linux 6.18.70 source
-revision above. The separate diagnostic branch adds ARM64 patch-application
-and object-compilation checks for `amdgpu_virt.o` and
-`amdgpu_device.o`; those checks must pass before the patch is considered
-build-validated. It is not included in the existing headless image or the
-production image-builder path. No physical MMIO read, BAR resize, VBIOS
-operation, or GPU qualification is implied.
+revision above. The diagnostic branch now stages it in the Armbian 6.18
+kernel patch directory. Its kernel-stage audit requires a byte-identical
+canonical/staged patch, a successful reverse-check against the built source,
+a patch-application marker in the raw Armbian command log, and compilation
+markers for `amdgpu_virt.o` and `amdgpu_device.o`. The prior standalone ARM64
+object-compile job passed, but the new integrated image pipeline still needs
+its exact-head CI run and a physical image boot. No physical MMIO read, BAR
+resize, VBIOS flash, or GPU qualification is implied.
+
+The companion `scripts/mi50-bringup-pci.py` helper collects PCI_COMMAND,
+BAR0/BAR2/BAR5 resources, ReBAR masks, VBIOS version and (when mounted) the
+cached AMDGPU debugfs ROM. It stats but never enables/reads the PCI ROM sysfs
+attribute, and its optional BAR5 probe is read-only and restricted to the
+single derived VF-detection dword. The collector syncs its baseline report
+before running this probe.
 
 ## ARM PCIe / external-GPU prior art and reuse assessment
 
