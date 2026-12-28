@@ -22,6 +22,11 @@ UBOOT_PACKAGE = "linux-u-boot-orangepi5-plus-current"
 FIRMWARE_PACKAGE = "armbian-firmware-full"
 RK3588_DDR_BLOB_KEY = "MI50_RK3588_DDR_BLOB"
 RK3588_BL31_BLOB_KEY = "MI50_RK3588_BL31_BLOB"
+ANSI_CSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+def strip_ansi_csi(text: str) -> str:
+    """Remove ANSI CSI sequences from a derived terminal-log parsing copy."""
+    return ANSI_CSI_ESCAPE.sub("", text)
 
 
 class Audit:
@@ -456,7 +461,9 @@ class Audit:
 
         if command_log.is_symlink() or not command_log.is_file():
             raise FileNotFoundError(f"Raw Armbian command log is missing or symlinked: {command_log}")
-        log_text = command_log.read_text(encoding="utf-8", errors="replace")
+        raw_log_text = command_log.read_text(encoding="utf-8", errors="replace")
+        # Parse a color-free copy; the original file remains untouched for hashing/attestation.
+        log_text = strip_ansi_csi(raw_log_text)
         selected_commits = re.findall(
             r"Getting sources from Git\s*\[\s*rkbin-tools\s+([0-9a-f]{40})\s*\]",
             log_text,
