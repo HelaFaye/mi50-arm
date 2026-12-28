@@ -384,7 +384,7 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
         destination.write_bytes(LEGACY_FAMILY_FIXTURE.read_bytes())
         shell = (
             'set -e\n'
-            'fail() { printf "%s\n" "$*" >&2; exit 1; }\n'
+            'fail() { printf "%s\\n" "$*" >&2; exit 1; }\n'
             'log() { :; }\n'
             + stage_function
             + '\nstage_file "$1" "$2" 0644 "$3"\n'
