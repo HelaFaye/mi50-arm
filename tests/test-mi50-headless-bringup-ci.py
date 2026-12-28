@@ -367,6 +367,7 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
         or 'existing_sha256=$(sha256sum "$destination"' not in PREPARE
         or "recognized prior MI50 revision" not in PREPARE
         or "Refusing an existing staged migration temporary" not in PREPARE
+        or "BASHPID" not in PREPARE
     ):
         return False
 
