@@ -145,6 +145,16 @@ def parse_pci_rom(data: bytes) -> dict[str, Any]:
     return result
 
 
+def read_debugfs_blob(stream: Any, max_bytes: int = MAX_VBIOS_BYTES) -> tuple[bytes | None, str]:
+    """Read a debugfs blob by content length; debugfs_create_blob may have i_size == 0."""
+    data = stream.read(max_bytes + 1)
+    if not data:
+        return None, "empty"
+    if len(data) > max_bytes:
+        return None, "oversize"
+    return data, "ok"
+
+
 def ensure_debugfs_readonly(root: Path) -> dict[str, Any]:
     """Mount debugfs read-only on the real target if it is not already mounted."""
     mountpoint = root / "sys/kernel/debug"
@@ -230,24 +240,31 @@ def collect_snapshot(bdf: str, root: Path, output_dir: Path) -> dict[str, Any]:
             card = rom_path.parent.name
             item: dict[str, Any] = {"path": str(rom_path), "card": card}
             try:
-                size = rom_path.stat().st_size
-                item["reported_size_bytes"] = size
-                if size <= 0:
-                    item["status"] = "empty or size unavailable"
-                elif size > MAX_VBIOS_BYTES:
+                try:
+                    inode_size = rom_path.stat().st_size
+                except OSError:
+                    inode_size = None
+                item["reported_inode_size_bytes"] = inode_size
+                # debugfs_create_blob() uses debugfs_create_file_unsafe() and
+                # does not set inode i_size in this pinned kernel. Read the
+                # bounded blob content instead of treating stat().st_size==0
+                # as an empty BIOS.
+                with rom_path.open("rb") as stream:
+                    data, read_status = read_debugfs_blob(stream, MAX_VBIOS_BYTES)
+                item["read_status"] = read_status
+                if read_status == "empty":
+                    item["status"] = "empty cached ROM blob"
+                elif read_status == "oversize":
                     item["status"] = "skipped: cached ROM exceeds size safety limit"
                 else:
-                    data = rom_path.read_bytes()
-                    if len(data) > MAX_VBIOS_BYTES:
-                        item["status"] = "skipped: cached ROM exceeds size safety limit"
-                    else:
-                        filename = f"17-vbios-cache-{re.sub(r'[^A-Za-z0-9_.-]', '_', card)}.rom"
-                        destination = output_dir / filename
-                        destination.write_bytes(data)
-                        destination.chmod(0o600)
-                        item["status"] = "saved read-only cached VBIOS"
-                        item["report_file"] = filename
-                        item["rom"] = parse_pci_rom(data)
+                    item["actual_read_size_bytes"] = len(data)
+                    filename = f"17-vbios-cache-{re.sub(r'[^A-Za-z0-9_.-]', '_', card)}.rom"
+                    destination = output_dir / filename
+                    destination.write_bytes(data)
+                    destination.chmod(0o600)
+                    item["status"] = "saved read-only cached VBIOS"
+                    item["report_file"] = filename
+                    item["rom"] = parse_pci_rom(data)
             except OSError as exc:
                 item["status"] = f"read failed: {exc}"
             cached_roms.append(item)
