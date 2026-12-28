@@ -16,6 +16,13 @@ if SPEC is None or SPEC.loader is None:
 PCI = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PCI)
 
+COLLECTOR_PATH = ROOT / "scripts/mi50-bringup-collect.py"
+COLLECTOR_SPEC = importlib.util.spec_from_file_location("mi50_bringup_collector", COLLECTOR_PATH)
+if COLLECTOR_SPEC is None or COLLECTOR_SPEC.loader is None:
+    raise RuntimeError("could not import mi50-bringup-collect.py")
+COLLECTOR = importlib.util.module_from_spec(COLLECTOR_SPEC)
+COLLECTOR_SPEC.loader.exec_module(COLLECTOR)
+
 BDF = "0000:03:00.0"
 MEMORY_FLAGS = 0x000000000014220C
 BAR5_FLAGS = 0x0000000000040200
@@ -163,8 +170,46 @@ def test_bar5_probe(root: Path, resource5: Path) -> None:
             "BAR5 probe must skip when PCI memory decoding is disabled")
 
 
+def test_kernel_diagnostic_parser_and_summary() -> None:
+    vf_line = (
+        "[    6.2] amdgpu 0000:03:00.0: SR-IOV diagnostic: "
+        "mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]=0xffffffff all_ones=1 VF=1 IOV=1 "
+        "PCI_COMMAND_status=0 PCI_COMMAND=0x0002 Mem=1 BusMaster=0 "
+        "BAR0={start=0x0,end=0x3ffffffff,flags=0x0} "
+        "BAR2={start=0x0,end=0x1fffff,flags=0x0} "
+        "BAR5={start=0xf0200000,end=0xf027ffff,flags=0x40200}"
+    )
+    mcbp_line = (
+        "[    6.3] amdgpu 0000:03:00.0: "
+        "MCBP diagnostic: parameter=-1 detected_vf=1 enabled=1"
+    )
+    parsed = COLLECTOR.parse_kernel_vega20_diagnostics(vf_line + chr(10) + mcbp_line)
+    require(parsed["status"] == "captured", "kernel VF diagnostic line not detected")
+    item = parsed["parsed_register_reads"][0]
+    require(item["value"] == "0xffffffff" and item["all_ones"], "kernel raw all-ones value not parsed")
+    require(item["vf_bit"] and item["iov_bit"], "kernel VF/IOV bits not parsed")
+    require(item["memory_enabled"] and not item["bus_master_enabled"], "PCI_COMMAND bits not independently parsed")
+    require(parsed["mcbp_lines"] == [mcbp_line], "MCBP decision line not preserved")
+    document = {
+        "run_id": "fixture-run", "created_utc": "2026-12-28T00:00:00+00:00",
+        "host": {"hostname": "opi5p", "kernel": "6.18.70", "machine": "aarch64", "device_tree_model": "Orange Pi 5 Plus"},
+        "gpu": {"bdf": BDF, "vendor": "0x1002", "device": "0x66a1"},
+        "pci_diagnostics": {
+            "pci_command": {"hex": "0x0002", "memory_enabled": True, "bus_master_enabled": False},
+            "bars": {"BAR0": {"start": 0, "end": 0, "size_bytes": 0, "flags": 0, "assigned": False}, "BAR2": {"start": 0, "end": 0, "size_bytes": 0, "flags": 0, "assigned": False}, "BAR5": {"start": 0xf0200000, "end": 0xf027ffff, "size_bytes": 0x80000, "flags": 0x40200, "assigned": True}},
+            "resizable_bar": {"resource0_resize": {"raw": "0000000000000100", "supports_256mib": True}},
+            "vbios_version": "113-D1631711-100", "amdgpu_vbios_debugfs": {"cached_roms": [{"report_file": "17-vbios-cache-0.rom"}]},
+        },
+        "kernel_vega20_diagnostics": parsed, "bar5_userspace_probe": {"status": "read", "value": "0xffffffff"},
+        "checks": [{"status": "FAIL", "message": "all-ones register read"}], "counts": {"PASS": 0, "WARN": 0, "FAIL": 1},
+    }
+    summary = COLLECTOR.make_summary(document)
+    for token in ("PCI_COMMAND=0x0002", "BusMaster=False", "BAR0:", "BAR2:", "BAR5:", "resource0_resize=0000000000000100", "VBIOS version=113-D1631711-100", vf_line, mcbp_line, "BAR5 userspace value=0xffffffff"):
+        require(token in summary, f"summary omits {token!r}")
+
 def main() -> None:
     test_resize_mask()
+    test_kernel_diagnostic_parser_and_summary()
     with tempfile.TemporaryDirectory(prefix="mi50-pci-probe-") as tmp:
         root, resource5 = test_snapshot_and_cached_vbios(Path(tmp))
         test_bar5_probe(root, resource5)
@@ -174,7 +219,7 @@ def main() -> None:
     print("PASS: PCI ROM sysfs is metadata-only and no ReBAR/ROM write occurs")
     print("PASS: isolated BAR5 read resolves Vega20 register 0x0DE5 at byte offset 0x3794")
     print("PASS: all-ones and VF/IOV bit interpretation")
-    print("7 diagnostic helper assertions passed")
+    print("8 PCI, BAR5 and report-summary fixture groups passed")
 
 
 if __name__ == "__main__":
