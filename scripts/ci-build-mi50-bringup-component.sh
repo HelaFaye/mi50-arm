@@ -80,7 +80,7 @@ MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 [[ "$MEM_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine available RAM'
 [ "$MEM_KB" -ge $((8 * 1024 * 1024)) ] || fail 'Armbian component build requires at least 8 GiB RAM'
 [ "$(uname -m)" = x86_64 ] || fail "Image-builder runner must be x86_64; found $(uname -m)"
-for cmd in git python3 dpkg-deb sha256sum df awk docker sudo losetup mount umount mountpoint mkfs.ext4 truncate findmnt find sed sort cut tee; do
+for cmd in git python3 sha256sum df awk docker sudo losetup mount umount mountpoint mkfs.ext4 truncate findmnt find sed sort cut tee; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Missing component-builder prerequisite: $cmd"
 done
 docker info >/dev/null 2>&1 || fail 'Docker daemon is unavailable to the runner user'
