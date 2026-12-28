@@ -273,8 +273,12 @@ checks = {
         "output/packages-hashed" in AUDIT
         and "output/debs" in AUDIT
     ),
-    "local and component preflight require dpkg-deb for read-only package inspection": (
-        "dpkg-deb" in LOCAL and "dpkg-deb" in COMPONENT
+    "Debian package inspection runs in Docker without host dpkg-deb prerequisites": (
+        '"docker", "run", "--rm", "--network", "none"' in AUDIT
+        and 'self.docker_image, "dpkg-deb"' in AUDIT
+        and "host_package_tools_required" in AUDIT
+        and "dpkg-deb" not in LOCAL
+        and "for cmd in git python3 dpkg-deb" not in COMPONENT
     ),
     "final image consumes attested kernel audit checks instead of brittle log markers": (
         "KERNEL_AUDIT" in IMAGE
