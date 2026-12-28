@@ -57,6 +57,125 @@ def rk3588_idbloader_contains_ddr_blob(idbloader_image: bytes, ddr_blob: bytes) 
 
 
 
+def firmware_cache_command_log_evidence(
+    command_log_text: str, pins: dict[str, str], original_hash: str
+) -> dict[str, Any]:
+    """Validate Armbian's remote OCI firmware cache provenance from raw command.log."""
+    text = strip_ansi_csi(command_log_text)
+    artifact_ref = f"ghcr.io/armbian/os/armbian-firmware-full:{original_hash}"
+    available_blocks = re.findall(
+        r"Artifact is available in remote cache\s*\[(.*?)\]",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    manifest_block = available_blocks[0] if len(available_blocks) == 1 else ""
+
+    def unique_match(pattern: str, source: str) -> str | None:
+        values = list(dict.fromkeys(re.findall(pattern, source, flags=re.IGNORECASE)))
+        return values[0] if len(values) == 1 else None
+
+    tag_match = re.fullmatch(
+        r"(?P<generation>[0-9]+)-SA(?P<armbian>[0-9a-f]{4})"
+        r"-SM(?P<linux>[0-9a-f]{4})-B(?P<framework>[0-9a-f]{5})"
+        r"-R(?P<release>[A-Za-z0-9]+)",
+        original_hash,
+    )
+    armbian_revision = unique_match(
+        r"Armbian firmware git revision\s*['\"]?\s*([0-9a-f]{40})",
+        manifest_block,
+    )
+    linux_revision = unique_match(
+        r"(?:Mainline|Linux) firmware git revision\s*['\"]?\s*([0-9a-f]{40})",
+        manifest_block,
+    )
+    framework_hash = unique_match(
+        r"framework bash hash\s*['\"]?\s*([0-9a-f]{16,64})",
+        manifest_block,
+    )
+    oras_refs = re.findall(
+        r"ORAS manifest from\s+(ghcr\.io/armbian/os/armbian-firmware-full:[A-Za-z0-9._-]+)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    pulled = bool(re.search(
+        r"Pulled\s+\[registry\]\s+" + re.escape(artifact_ref),
+        text,
+        flags=re.IGNORECASE,
+    ))
+    obtained = bool(re.search(
+        r"artifact\s+obtained\s+from remote cache:\s*armbian-firmware-full\s+"
+        + re.escape(original_hash) + r"\b",
+        text,
+        flags=re.IGNORECASE,
+    ))
+    manifest_digests = list(dict.fromkeys(re.findall(
+        r"(?m)Digest:\s*sha256:([0-9a-f]{64})",
+        text,
+        flags=re.IGNORECASE,
+    )))
+    armbian_commit = pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]
+    linux_commit = pins["MI50_LINUX_FIRMWARE_COMMIT"]
+    linux_ref_name = pins["MI50_LINUX_FIRMWARE_REF"].removeprefix("tag:")
+    armbian_url = pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"].removesuffix(".git")
+    linux_url = pins["MI50_LINUX_FIRMWARE_SOURCE_URL"].removesuffix(".git")
+
+    checks = {
+        "artifact_tag_format": tag_match is not None,
+        "artifact_tag_matches_source_prefixes": bool(
+            tag_match
+            and tag_match.group("armbian") == armbian_commit[:4]
+            and tag_match.group("linux") == linux_commit[:4]
+            and framework_hash
+            and tag_match.group("framework") == framework_hash[:5]
+        ),
+        "oras_manifest_reference": oras_refs == [artifact_ref],
+        "remote_cache_manifest": (
+            len(available_blocks) == 1 and artifact_ref in manifest_block
+        ),
+        "remote_cache_pull": pulled,
+        "remote_cache_obtained": obtained,
+        "manifest_source_revisions": (
+            armbian_revision == armbian_commit
+            and linux_revision == linux_commit
+        ),
+        "framework_bash_hash": bool(
+            framework_hash and tag_match
+            and framework_hash.startswith(tag_match.group("framework"))
+        ),
+        "immutable_source_selection": (
+            f"ARMBIAN_FIRMWARE_BRANCH={pins['MI50_ARMBIAN_FIRMWARE_REF']}" in text
+            and f"MAINLINE_FIRMWARE_BRANCH={pins['MI50_LINUX_FIRMWARE_REF']}" in text
+            and armbian_url in text
+            and linux_url in text
+        ),
+        "source_commit_resolution": (
+            bool(re.search(
+                r"SHA1 of commit\s+['\"]?" + re.escape(armbian_commit) + r"\b",
+                text,
+                flags=re.IGNORECASE,
+            ))
+            and bool(re.search(
+                r"SHA1 of tag\s+" + re.escape(linux_ref_name) + r"\b[^\n]*"
+                + re.escape(linux_commit),
+                text,
+                flags=re.IGNORECASE,
+            ))
+        ),
+        "oci_manifest_digest": len(manifest_digests) == 1,
+    }
+    return {
+        "valid": all(checks.values()),
+        "checks": checks,
+        "artifact_reference": artifact_ref,
+        "artifact_original_hash": original_hash,
+        "armbian_firmware_commit": armbian_revision,
+        "linux_firmware_commit": linux_revision,
+        "framework_bash_hash": framework_hash,
+        "oci_manifest_digest": (
+            f"sha256:{manifest_digests[0]}" if len(manifest_digests) == 1 else None
+        ),
+    }
+
 
 class Audit:
     def __init__(self, stage: str, repo_root: Path, build_root: Path, run_id: str):
@@ -950,50 +1069,119 @@ class Audit:
         }
 
     def audit_firmware(self, pins: dict[str, str], repo_commit: str,
-                       build_log: Path) -> None:
+                       build_log: Path, command_log: Path) -> None:
         self.verify_common(pins, repo_commit)
         self.verify_armbian_firmware_cli_pin(pins, build_log)
+        if command_log.is_symlink() or not command_log.is_file():
+            raise FileNotFoundError(f"Raw Armbian command log is missing or symlinked: {command_log}")
+        raw_command_log_text = command_log.read_text(encoding="utf-8", errors="replace")
+        self.details["command_log_path"] = str(command_log.resolve())
+        self.details["command_log_sha256"] = self.sha256(command_log)
+
         package = self.latest_package("armbian-firmware-full_*.deb")
         self.record_artifact(package, "full-firmware-deb")
-        sources = self.build_root / "cache/sources"
-        firmware_sources = (
-            ("armbian-firmware", pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"], pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]),
-            ("linux-firmware", pins["MI50_LINUX_FIRMWARE_SOURCE_URL"], pins["MI50_LINUX_FIRMWARE_COMMIT"]),
+        control_text = self.dpkg_deb(self.build_root, ["-f", package]).stdout
+        control_fields = {
+            key.lower(): value.strip()
+            for key, value in re.findall(r"(?m)^([A-Za-z0-9-]+):[ \t]*(.*)$", control_text)
+        }
+        package_original_hash = control_fields.get("armbian-original-hash", "")
+        package_identity_ok = (
+            control_fields.get("package") == FIRMWARE_PACKAGE
+            and control_fields.get("architecture") == "all"
         )
-        armbian_path = self.find_git_source(
-            pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
-            pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
-            require_head=False,
-        )
-        head_result = subprocess.run(
-            ["git", "-C", str(armbian_path), "rev-parse", "HEAD"],
-            check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        armbian_head = head_result.stdout.strip() if head_result.returncode == 0 else None
-        self.sources["armbian_firmware"]["checkout"] = str(armbian_path)
-        self.sources["armbian_firmware"]["checkout_head"] = armbian_head
         self.check(
-            "armbian-firmware-commit-object",
-            True,
-            "Exact Armbian firmware archive commit exists in the fetched Git object database",
-            expected=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
-            checkout_head=armbian_head,
-            path=str(armbian_path),
+            "firmware-package-control-metadata",
+            package_identity_ok,
+            "Debian control metadata identifies the full firmware package and architecture",
+            package=control_fields.get("package"),
+            architecture=control_fields.get("architecture"),
+            version=control_fields.get("version"),
+            armbian_original_hash=package_original_hash or None,
         )
+        self.details["firmware_package"] = {
+            "package": control_fields.get("package"),
+            "version": control_fields.get("version"),
+            "architecture": control_fields.get("architecture"),
+            "armbian_original_hash": package_original_hash or None,
+        }
 
-        linux_path = self.find_git_source(
-            pins["MI50_LINUX_FIRMWARE_SOURCE_URL"],
-            pins["MI50_LINUX_FIRMWARE_COMMIT"],
+        source_specs = (
+            ("armbian_firmware", pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
+             pins["MI50_ARMBIAN_FIRMWARE_COMMIT"], False),
+            ("linux_firmware", pins["MI50_LINUX_FIRMWARE_SOURCE_URL"],
+             pins["MI50_LINUX_FIRMWARE_COMMIT"], True),
         )
-        self.sources["linux_firmware"]["checkout"] = str(linux_path)
-        self.check(
-            "linux-firmware-source-commit",
-            self.git_commit(linux_path) == pins["MI50_LINUX_FIRMWARE_COMMIT"],
-            "Linux firmware checkout matches its immutable pin",
-            expected=pins["MI50_LINUX_FIRMWARE_COMMIT"],
-            actual=self.git_commit(linux_path),
-            path=str(linux_path),
-        )
+        source_paths: dict[str, Path | None] = {}
+        missing_sources: list[str] = []
+        for name, repository, commit, require_head in source_specs:
+            try:
+                source_paths[name] = self.find_git_source(
+                    repository, commit, require_head=require_head
+                )
+            except FileNotFoundError:
+                source_paths[name] = None
+                missing_sources.append(name)
+
+        if not missing_sources:
+            armbian_path = source_paths["armbian_firmware"]
+            linux_path = source_paths["linux_firmware"]
+            assert armbian_path is not None and linux_path is not None
+            armbian_head = self.git_commit(armbian_path)
+            self.sources["armbian_firmware"]["checkout"] = str(armbian_path)
+            self.sources["armbian_firmware"]["checkout_head"] = armbian_head
+            self.sources["armbian_firmware"]["provenance"] = "local-source-checkout"
+            self.check(
+                "armbian-firmware-commit-object",
+                True,
+                "Exact Armbian firmware archive commit exists in the fetched Git object database",
+                expected=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+                checkout_head=armbian_head,
+                path=str(armbian_path),
+            )
+            linux_head = self.git_commit(linux_path)
+            self.sources["linux_firmware"]["checkout"] = str(linux_path)
+            self.sources["linux_firmware"]["provenance"] = "local-source-checkout"
+            self.check(
+                "linux-firmware-source-commit",
+                linux_head == pins["MI50_LINUX_FIRMWARE_COMMIT"],
+                "Linux firmware checkout matches its immutable pin",
+                expected=pins["MI50_LINUX_FIRMWARE_COMMIT"],
+                actual=linux_head,
+                path=str(linux_path),
+            )
+            provenance_mode = "local-source-checkout"
+        elif len(missing_sources) == len(source_specs):
+            evidence = firmware_cache_command_log_evidence(
+                raw_command_log_text, pins, package_original_hash
+            )
+            self.details["firmware_cache_provenance"] = evidence
+            for check_name, passed in evidence["checks"].items():
+                self.check(
+                    f"firmware-cache-{check_name.replace('_', '-')}",
+                    passed,
+                    "Remote OCI cache evidence binds the package to immutable firmware inputs",
+                    artifact_reference=evidence["artifact_reference"],
+                    artifact_original_hash=evidence["artifact_original_hash"],
+                    armbian_firmware_commit=evidence["armbian_firmware_commit"],
+                    linux_firmware_commit=evidence["linux_firmware_commit"],
+                    framework_bash_hash=evidence["framework_bash_hash"],
+                    oci_manifest_digest=evidence["oci_manifest_digest"],
+                )
+            if not evidence["valid"]:
+                raise ValueError(
+                    "Remote firmware cache provenance did not satisfy every immutable source and artifact check"
+                )
+            self.sources["armbian_firmware"]["provenance"] = "verified-remote-oci-cache"
+            self.sources["linux_firmware"]["provenance"] = "verified-remote-oci-cache"
+            self.sources["armbian_firmware"]["oci_manifest_digest"] = evidence["oci_manifest_digest"]
+            self.sources["linux_firmware"]["oci_manifest_digest"] = evidence["oci_manifest_digest"]
+            provenance_mode = "verified-remote-oci-cache"
+        else:
+            raise FileNotFoundError(
+                "Firmware source checkout state is partial; refusing to mix local Git evidence "
+                f"with remote-cache evidence (missing: {missing_sources})"
+            )
 
         with tempfile.TemporaryDirectory(prefix="mi50-firmware-audit-") as tmp:
             root = Path(tmp)
@@ -1005,10 +1193,27 @@ class Audit:
                 path for path in firmware_root.glob("vega20_*")
                 if path.is_file() or path.is_symlink()
             ) if firmware_root.is_dir() else []
-            self.check("vega20-firmware-present", bool(blobs),
-                       "Full firmware package contains Vega20 firmware required by AMDGPU",
-                       firmware_directory=str(firmware_root),
-                       files=[path.name for path in blobs])
+            required_blobs = {
+                "vega20_asd.bin", "vega20_ce.bin", "vega20_ip_discovery.bin",
+                "vega20_me.bin", "vega20_mec.bin", "vega20_mec2.bin",
+                "vega20_pfp.bin", "vega20_rlc.bin", "vega20_sdma.bin",
+                "vega20_sdma1.bin", "vega20_smc.bin", "vega20_sos.bin",
+                "vega20_ta.bin", "vega20_uvd.bin", "vega20_vce.bin",
+            }
+            actual_blob_names = {path.name for path in blobs}
+            self.check(
+                "vega20-firmware-present",
+                bool(blobs),
+                "Full firmware package contains Vega20 firmware required by AMDGPU",
+                firmware_directory=str(firmware_root),
+                files=sorted(actual_blob_names),
+            )
+            self.check(
+                "vega20-firmware-required-set",
+                required_blobs.issubset(actual_blob_names),
+                "Full firmware package contains the pinned Vega20 firmware payload set",
+                missing=sorted(required_blobs - actual_blob_names),
+            )
             self.details["vega20_firmware"] = [
                 {
                     "name": path.name,
@@ -1020,29 +1225,38 @@ class Audit:
             ]
 
         log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
-        self.check("firmware-build-log", bool(log_text),
-                   "Armbian firmware build log was retained", log=str(build_log))
-        self.check("firmware-pin-in-build-log",
-                   pins["MI50_ARMBIAN_FIRMWARE_REF"] in log_text
-                   and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text
-                   and pins["MI50_LINUX_FIRMWARE_REF"] in log_text
-                   and pins["MI50_LINUX_FIRMWARE_COMMIT"] in log_text,
-                   "Firmware build log records both selected immutable refs and resolved commits",
-                   armbian_firmware_ref=pins["MI50_ARMBIAN_FIRMWARE_REF"],
-                   armbian_firmware_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
-                   linux_firmware_ref=pins["MI50_LINUX_FIRMWARE_REF"],
-                   linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"])
         self.check(
-            "armbian-firmware-archive-log",
-            "git archive" in log_text and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text,
-            "Armbian build log shows the pinned firmware commit being archived into the package",
-            expected_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+            "firmware-build-log",
+            bool(log_text),
+            "Armbian firmware build log was retained",
+            log=str(build_log),
         )
+        combined_log_text = raw_command_log_text + "\n" + log_text
         self.check(
-            "linux-firmware-install-log",
-            "make DESTDIR=" in log_text and "FIRMWAREDIR=/lib/firmware install" in log_text,
-            "Armbian build log shows make install from the exact checked-out Linux firmware tree",
+            "firmware-pin-in-build-evidence",
+            pins["MI50_ARMBIAN_FIRMWARE_REF"] in combined_log_text
+            and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in combined_log_text
+            and pins["MI50_LINUX_FIRMWARE_REF"] in combined_log_text
+            and pins["MI50_LINUX_FIRMWARE_COMMIT"] in combined_log_text,
+            "Retained firmware command/build logs record both immutable refs and resolved commits",
+            armbian_firmware_ref=pins["MI50_ARMBIAN_FIRMWARE_REF"],
+            armbian_firmware_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+            linux_firmware_ref=pins["MI50_LINUX_FIRMWARE_REF"],
+            linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"],
+            provenance_mode=provenance_mode,
         )
+        if provenance_mode == "local-source-checkout":
+            self.check(
+                "armbian-firmware-archive-log",
+                "git archive" in log_text and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text,
+                "Armbian build log shows the pinned firmware commit being archived into the package",
+                expected_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+            )
+            self.check(
+                "linux-firmware-install-log",
+                "make DESTDIR=" in log_text and "FIRMWAREDIR=/lib/firmware install" in log_text,
+                "Armbian build log shows make install from the exact checked-out Linux firmware tree",
+            )
 
     def as_document(self) -> dict[str, Any]:
         return {
@@ -1104,7 +1318,8 @@ def main() -> int:
             command_log = args.command_log or (args.build_log.parent / "command.log")
             audit.audit_bootchain(pins, args.repo_commit, args.build_log, command_log)
         else:
-            audit.audit_firmware(pins, args.repo_commit, args.build_log)
+            command_log = args.command_log or (args.build_log.parent / "command.log")
+            audit.audit_firmware(pins, args.repo_commit, args.build_log, command_log)
     except Exception as exc:
         audit.check("audit-execution", False, "Component audit raised an exception", error=f"{type(exc).__name__}: {exc}")
 

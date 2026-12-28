@@ -118,17 +118,17 @@ def main() -> int:
 
     command_log_path: Path | None = None
     command_log_sha256: str | None = None
-    if stage == "bootchain":
+    if stage in {"bootchain", "firmware"}:
         command_log_value = details.get("command_log_path")
         command_log_digest = details.get("command_log_sha256")
         if not isinstance(command_log_value, str) or not isinstance(command_log_digest, str) or not full_sha256(command_log_digest):
-            raise SystemExit("bootchain audit report does not contain a valid command-log path and SHA-256")
+            raise SystemExit(f"{stage} audit report does not contain a valid command-log path and SHA-256")
         command_log_path = Path(command_log_value)
         if command_log_path.is_symlink() or not command_log_path.is_file() or not contained(command_log_path, stage_dir):
-            raise SystemExit("bootchain command log is missing, symlinked, or outside its stage directory")
+            raise SystemExit(f"{stage} command log is missing, symlinked, or outside its stage directory")
         command_log_sha256 = sha256(command_log_path)
         if command_log_sha256 != command_log_digest:
-            raise SystemExit("bootchain command log changed since the component audit")
+            raise SystemExit(f"{stage} command log changed since the component audit")
 
     machine_id_path = Path("/etc/machine-id")
     machine_id = machine_id_path.read_text(encoding="ascii").strip()

@@ -88,6 +88,26 @@ the headless image includes no ROCm userspace payload. Its HSACO and
 bitsandbytes compile results apply to the separate ROCm development path, not
 to this diagnostic image.
 
+### Firmware artifact provenance: source build vs remote OCI cache
+
+Armbian's `firmware-full` target may obtain its Debian package from the pinned
+GHCR OCI artifact cache. A cache hit is a completed artifact retrieval, not a
+claim that the local run compiled the two firmware source repositories. The
+firmware audit therefore uses two separate provenance paths:
+
+- A source-build path still requires both exact local Git source checkouts and
+  the retained archive/install evidence.
+- A remote-cache path is accepted only when the raw Armbian `command.log`
+  records the exact ORAS artifact reference, cache hit and retrieval, both
+  full firmware source revisions, the framework packaging-script hash, and
+  the OCI manifest digest. The source-ref-derived artifact tag must agree with
+  the Debian package's `Armbian-Original-Hash` control field.
+
+Both paths unpack the package and hash its Vega 20 firmware payload. The raw
+`command.log` is retained unchanged and its SHA-256 is bound into the firmware
+audit, attestation and stage gate. A partial source-checkout state is rejected;
+the auditor will not combine incomplete Git evidence with cache metadata.
+
 ### Run the local build
 
 The bootstrap script can be downloaded without cloning the repository
@@ -1116,3 +1136,38 @@ provenance already recorded in the audit. At the latest check, standard CI
 and optional gfx906 compile checks for the fix commit were queued. This fix
 does not constitute firmware, final-image, physical-board, or MI50 runtime
 qualification.
+
+
+## 2026-12-28 — firmware OCI-cache provenance audit correction
+
+The firmware component command completed and Armbian retrieved
+`armbian-firmware-full` from its remote OCI cache. The retained package is
+780,099,676 bytes with SHA-256
+`c7314603091b01ee2e4a59fd7f700df8a61215e05863805285a6bad9771e252c`.
+Its Debian control metadata identifies package `armbian-firmware-full`,
+architecture `all`, and original artifact key
+`1-SA0fd4-SM6569-Bfc71-R448a`. Package inspection found the Vega 20 firmware
+set, including the engine, SDMA, security, video and IP-discovery blobs.
+
+The first firmware audit stopped because Armbian did not materialize local
+Git checkouts for either firmware repository on this cache-hit route. That is
+a source-discovery mismatch, not a package-build failure. The saved raw
+`command.log` records the Armbian firmware commit
+`0fd4fb898218bca0624868aedefa4c1ed87570d3`, Linux firmware tag
+`20261224` resolved to
+`6569e83cfaab540272bc7ae4a28957a00e9f8d1a`, the remote-cache retrieval,
+and OCI manifest digest
+`sha256:4d2f92dc922c5f4af72a0c0cbacd2971e03c986414968bb4a9fa7164765f954f`.
+The framework packaging hash recorded in the cache descriptor is
+`fc71753d4eee560a`.
+
+The auditor now distinguishes verified remote-cache retrieval from local
+source compilation. Cache-backed acceptance requires the full manifest source
+revisions and packaging hash, the artifact tag's source/hash prefixes, the
+matching Debian `Armbian-Original-Hash`, the cache retrieval markers, and
+the manifest digest. The source-checkout path remains strict and unchanged. Both
+paths inspect and hash the package's Vega 20 payload. Firmware `command.log`
+is additionally hash-bound through the audit, attestation and stage-gate
+verifier. The existing package and logs are reused; this correction does not
+rerun the firmware build. No final image, physical Orange Pi boot, MI50 PCIe/KFD
+detection, or GPU workload qualification is implied.

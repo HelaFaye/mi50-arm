@@ -799,6 +799,67 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
 PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED = prior_family_override_migration_is_hash_pinned()
 
 
+def firmware_cache_evidence_regressions_pass() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_firmware_cache_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load firmware cache audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    armbian_commit = "0fd4fb898218bca0624868aedefa4c1ed87570d3"
+    linux_commit = "6569e83cfaab540272bc7ae4a28957a00e9f8d1a"
+    framework_hash = "fc71753d4eee560a"
+    artifact_tag = "1-SA0fd4-SM6569-Bfc71-R448a"
+    pins = {
+        "MI50_ARMBIAN_FIRMWARE_COMMIT": armbian_commit,
+        "MI50_ARMBIAN_FIRMWARE_REF": f"commit:{armbian_commit}",
+        "MI50_ARMBIAN_FIRMWARE_SOURCE_URL": "https://github.com/armbian/firmware.git",
+        "MI50_LINUX_FIRMWARE_COMMIT": linux_commit,
+        "MI50_LINUX_FIRMWARE_REF": "tag:20261224",
+        "MI50_LINUX_FIRMWARE_SOURCE_URL": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git",
+    }
+    digest = "4d2f92dc922c5f4af72a0c0cbacd2971e03c986414968bb4a9fa7164765f954f"
+    log = f"""
+ARMBIAN_FIRMWARE_BRANCH=commit:{armbian_commit}
+MAINLINE_FIRMWARE_BRANCH=tag:20261224
+Fetching SHA1 of 'commit' '{armbian_commit}' [https://github.com/armbian/firmware]
+SHA1 of commit {armbian_commit}
+SHA1 of tag 20261224 [ '{linux_commit}' from {pins["MI50_LINUX_FIRMWARE_SOURCE_URL"]} ]
+Getting ORAS manifest [ ORAS manifest from ghcr.io/armbian/os/armbian-firmware-full:{artifact_tag} ]
+Artifact is available in remote cache [ ghcr.io/armbian/os/armbian-firmware-full:{artifact_tag} - 'armbian-firmware-full - {artifact_tag} - Armbian firmware git revision "{armbian_commit}" - Mainline firmware git revision "{linux_commit}" - framework bash hash "{framework_hash}" - type: deb' ]
+Pulled [registry] ghcr.io/armbian/os/armbian-firmware-full:{artifact_tag}
+Digest: sha256:{digest}
+artifact obtained from remote cache: armbian-firmware-full {artifact_tag}
+"""
+    valid = module.firmware_cache_command_log_evidence(log, pins, artifact_tag)
+    wrong_sha = "f" * 40
+    bad_revision = log.replace(
+        f'Mainline firmware git revision "{linux_commit}"',
+        f'Mainline firmware git revision "{wrong_sha}"',
+    )
+    invalid = module.firmware_cache_command_log_evidence(bad_revision, pins, artifact_tag)
+    wrong_tag = module.firmware_cache_command_log_evidence(
+        log, pins, "1-SA0000-SM0000-B00000-R448a"
+    )
+    missing_cache = module.firmware_cache_command_log_evidence(
+        log.replace("Artifact is available in remote cache", "Artifact is unavailable in remote cache"),
+        pins,
+        artifact_tag,
+    )
+    return (
+        valid["valid"]
+        and valid["oci_manifest_digest"] == f"sha256:{digest}"
+        and not invalid["valid"]
+        and not wrong_tag["valid"]
+        and not missing_cache["valid"]
+    )
+
+
+FIRMWARE_CACHE_EVIDENCE_PASSES = firmware_cache_evidence_regressions_pass()
+
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -964,6 +1025,24 @@ checks = {
     "firmware audit checks the exact archive and Linux firmware install commands": (
         '"git archive" in log_text' in AUDIT
         and '"make DESTDIR=" in log_text' in AUDIT
+    ),
+    "firmware remote-cache provenance validates source commits, framework hash, artifact tag and OCI digest": (
+        FIRMWARE_CACHE_EVIDENCE_PASSES
+        and "firmware_cache_command_log_evidence" in AUDIT
+        and "firmware-cache-manifest-source-revisions" in AUDIT
+        and "firmware-cache-oci-manifest-digest" in AUDIT
+    ),
+    "firmware command.log is bound by audit, attestation and stage gate": (
+        'self.details["command_log_path"]' in AUDIT
+        and 'self.details["command_log_sha256"]' in AUDIT
+        and 'if stage in {"bootchain", "firmware"}:' in ATTEST
+        and 'if stage in {"bootchain", "firmware"}:' in GATES
+    ),
+    "firmware cache and source-checkout provenance paths remain distinct and fail closed": (
+        "verified-remote-oci-cache" in AUDIT
+        and "local-source-checkout" in AUDIT
+        and "source checkout state is partial" in AUDIT
+        and "Armbian firmware archive commit exists in the fetched Git object database" in AUDIT
     ),
     'source lookup recursively searches .git worktrees': 'rglob(".git")' in AUDIT,
     "kernel bootchain and firmware stages each run their own audit": (
