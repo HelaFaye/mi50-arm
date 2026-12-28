@@ -100,6 +100,11 @@ def main() -> int:
             raise SystemExit(f"{stage}: component audit is not PASS")
         if audit.get("details", {}).get("build_threads") != build_threads:
             raise SystemExit(f"{stage}: audit/attestation build thread count mismatch")
+        builder_commit = attestation.get("builder_commit")
+        if not isinstance(builder_commit, str) or len(builder_commit) != 40 or any(ch not in "0123456789abcdef" for ch in builder_commit):
+            raise SystemExit(f"{stage}: builder_commit must be a full 40-character commit SHA")
+        if audit.get("details", {}).get("builder_commit") != builder_commit:
+            raise SystemExit(f"{stage}: audit/attestation builder commit mismatch")
         if audit.get("repo_commit") != args.repo_commit or audit.get("armbian_commit") != args.armbian_commit:
             raise SystemExit(f"{stage}: audit report source commit mismatch")
         if str(audit.get("run_id")) != str(args.run_id):
