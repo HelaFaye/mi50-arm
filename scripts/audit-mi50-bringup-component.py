@@ -352,6 +352,139 @@ class Audit:
         }
         return checkout
 
+    def armbian_rkbin_checkout_from_command_log(
+        self, command_log: Path, expected_commit: str, expected_repository: str
+    ) -> Path:
+        # Unlike kernel and U-Boot, this pinned Armbian framework keeps
+        # rkbin-tools as a normal checkout (a .git directory) without an origin
+        # remote. Bind that one canonical cache path to Armbian's raw fetch and
+        # install messages instead of weakening generic source discovery.
+        source_root = (self.build_root / "cache/sources").resolve()
+        unresolved_checkout = self.build_root / "cache/sources/rkbin-tools"
+        if unresolved_checkout.is_symlink():
+            raise ValueError(f"Armbian rkbin-tools checkout is a symlink: {unresolved_checkout}")
+        checkout = unresolved_checkout.resolve()
+        if (
+            source_root not in checkout.parents
+            or checkout != source_root / "rkbin-tools"
+            or not checkout.is_dir()
+        ):
+            raise FileNotFoundError(
+                f"Canonical Armbian rkbin-tools checkout is missing or outside cache/sources: {checkout}"
+            )
+
+        git_marker = checkout / ".git"
+        if git_marker.is_symlink() or not git_marker.is_dir():
+            raise ValueError(
+                f"Expected rkbin-tools to be a standalone Git checkout with a .git directory: {git_marker}"
+            )
+
+        actual_head = self.git_commit(checkout)
+        self.check(
+            "rkbin-build-source-head",
+            actual_head == expected_commit,
+            "Canonical Armbian rkbin-tools checkout HEAD matches the immutable commit pin",
+            expected=expected_commit,
+            actual=actual_head,
+            checkout=str(checkout),
+        )
+        if actual_head != expected_commit:
+            raise ValueError(
+                f"Armbian rkbin-tools HEAD mismatch: expected {expected_commit}, found {actual_head}"
+            )
+
+        common_dir = Path(self.git_at(
+            checkout, ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ).stdout.strip()).resolve()
+        common_dir_ok = common_dir == git_marker.resolve()
+        self.check(
+            "rkbin-source-checkout-layout",
+            common_dir_ok,
+            "Armbian rkbin-tools uses its own in-tree Git database, not an unbound external worktree",
+            checkout=str(checkout),
+            git_common_dir=str(common_dir),
+            expected_git_dir=str(git_marker.resolve()),
+        )
+        if not common_dir_ok:
+            raise ValueError(
+                f"rkbin-tools Git common directory is not its canonical .git directory: {common_dir}"
+            )
+
+        patch_path = self.repo_root / "armbian/patches/0002-armbian-rkbin-explicit-commit-ref.patch"
+        patch_text = patch_path.read_text(encoding="utf-8") if patch_path.is_file() else ""
+        default_url = expected_repository.removesuffix(".git").rstrip("/")
+        expected_fetch = (
+            f'fetch_from_repo "${{RKBIN_GIT_URL:-"{default_url}"}}" '
+            '"rkbin-tools" "${rkbin_git_ref}"'
+        )
+        source_contract_ok = (
+            'local rkbin_git_ref="${RKBIN_GIT_REF:-}"' in patch_text
+            and expected_fetch in patch_text
+        )
+        self.check(
+            "rkbin-source-url-contract",
+            source_contract_ok,
+            "The committed Armbian rkbin patch preserves the pinned repository default and explicit-ref fetch",
+            expected_repository=expected_repository,
+            expected_patch_line=expected_fetch,
+            patch=str(patch_path),
+        )
+        if not source_contract_ok:
+            raise ValueError(
+                "Committed Armbian rkbin patch does not preserve the pinned repository URL and ref contract"
+            )
+
+        if command_log.is_symlink() or not command_log.is_file():
+            raise FileNotFoundError(f"Raw Armbian command log is missing or symlinked: {command_log}")
+        log_text = command_log.read_text(encoding="utf-8", errors="replace")
+        selected_commits = re.findall(
+            r"Getting sources from Git\\s*\\[\\s*rkbin-tools\\s+([0-9a-f]{40})\\s*\\]",
+            log_text,
+            flags=re.IGNORECASE,
+        )
+        checked_out_commits = re.findall(
+            r"Git commit/sha1 already checked out\\s*\\[\\s*rkbin-tools\\s+commit:([0-9a-f]{40})\\s*\\]",
+            log_text,
+            flags=re.IGNORECASE,
+        )
+        install_logged = bool(re.search(
+            r"Installing\\s*\\[\\s*rkbin-tools\\s*\\]",
+            log_text,
+            flags=re.IGNORECASE,
+        ))
+        selection_ok = (
+            selected_commits == [expected_commit]
+            and checked_out_commits == [expected_commit]
+            and install_logged
+        )
+        self.check(
+            "rkbin-build-source-selection",
+            selection_ok,
+            "Raw Armbian command log binds rkbin-tools fetch, exact commit checkout, and host-tool installation",
+            expected_commit=expected_commit,
+            selected_commits=selected_commits,
+            checked_out_commits=checked_out_commits,
+            install_logged=install_logged,
+            command_log=str(command_log),
+        )
+        if not selection_ok:
+            raise ValueError(
+                "Armbian command log does not uniquely bind rkbin-tools to the pinned commit and installation"
+            )
+
+        self.details["rkbin_source_selection"] = {
+            "repository": expected_repository,
+            "ref": f"commit:{expected_commit}",
+            "checkout": str(checkout),
+            "git_common_dir": str(common_dir),
+            "head": actual_head,
+            "selected_commits": selected_commits,
+            "checked_out_commits": checked_out_commits,
+            "install_logged": install_logged,
+            "source_url_basis": "pinned Armbian framework plus committed rkbin-tools extension patch",
+        }
+        return checkout
+
 
     def package_tar_members(self, package_tar: Path, target: Path) -> list[Path]:
         extracted: list[Path] = []
@@ -684,7 +817,9 @@ class Audit:
             allow_armbian_worktree=True,
             expected_checkout=selected_u_boot_checkout,
         )
-        rkbin_root = self.find_git_source(pins["MI50_RKBIN_SOURCE_URL"], pins["MI50_RKBIN_COMMIT"])
+        rkbin_root = self.armbian_rkbin_checkout_from_command_log(
+            command_log, pins["MI50_RKBIN_COMMIT"], pins["MI50_RKBIN_SOURCE_URL"]
+        )
         self.sources["u_boot"]["checkout"] = str(u_boot_root)
         self.sources["rkbin"]["checkout"] = str(rkbin_root)
         commit_id = (rkbin_root / ".commit_id").read_text(encoding="utf-8").strip() if (rkbin_root / ".commit_id").is_file() else "missing"
