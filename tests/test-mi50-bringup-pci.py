@@ -88,51 +88,50 @@ def test_resize_mask() -> None:
             "bit 3 is 8MiB, not 256MiB")
 
 
-def test_snapshot_and_cached_vbios() -> tuple[Path, Path]:
-    with tempfile.TemporaryDirectory(prefix="mi50-pci-snapshot-") as tmp:
-        root = Path(tmp) / "root"
-        root.mkdir()
-        device, resource5 = make_device(root)
-        output = Path(tmp) / "report"
-        before_resize = (device / "resource0_resize").read_bytes()
-        before_rom = (device / "rom").read_bytes()
+def test_snapshot_and_cached_vbios(tmp: Path) -> tuple[Path, Path]:
+    root = tmp / "root"
+    root.mkdir()
+    device, resource5 = make_device(root)
+    output = tmp / "report"
+    before_resize = (device / "resource0_resize").read_bytes()
+    before_rom = (device / "rom").read_bytes()
 
-        result = PCI.collect_snapshot(BDF, root, output)
-        require(result["pci_command"]["available"], "PCI_COMMAND config read missing")
-        require(result["pci_command"]["memory_enabled"], "PCI Mem+ not decoded")
-        require(not result["pci_command"]["bus_master_enabled"],
-                "BusMaster- must remain distinct from Mem+")
-        require(result["bars"]["BAR0"]["assigned"], "BAR0 allocation not captured")
-        require(result["bars"]["BAR2"]["size_bytes"] == 2 * 1024 * 1024,
-                "BAR2 size must be 2MiB")
-        require(result["bars"]["BAR5"]["size_bytes"] == 512 * 1024,
-                "BAR5 size must be 512KiB")
-        require(result["resizable_bar"]["resource0_resize"]["supports_256mib"],
-                "BAR0 ReBAR 256MiB support was not detected")
-        require(result["resizable_bar"]["resource2_resize"]["sizes"][0]["mib"] == 8,
-                "BAR2 mask bit 3 should decode as 8MiB")
-        require(result["vbios_version"] == "113-D1631711-100",
-                "VBIOS version sysfs metadata missing")
-        require(result["pci_rom_sysfs"]["present"], "PCI ROM sysfs presence not captured")
-        require(result["pci_rom_sysfs"]["read"] is False,
-                "PCI ROM sysfs must be metadata-only")
-        cached = result["amdgpu_vbios_debugfs"]["cached_roms"]
-        require(len(cached) == 1 and cached[0]["status"] == "saved read-only cached VBIOS",
-                "cached amdgpu_vbios blob was not saved")
-        rom = cached[0]["rom"]
-        require(rom["pcir"]["vendor_id"] == "0x1002", "cached VBIOS PCIR vendor mismatch")
-        require(rom["pcir"]["device_id"] == "0x66a1", "cached VBIOS PCIR device mismatch")
-        require("113-D1631711-100" in rom["board_part_numbers"],
-                "cached VBIOS board-part number not extracted")
-        saved = output / cached[0]["report_file"]
-        require(saved.read_bytes() == option_rom_fixture(), "cached ROM artifact differs from source")
-        require((device / "resource0_resize").read_bytes() == before_resize,
-                "snapshot must not write the ReBAR resize attribute")
-        require((device / "rom").read_bytes() == before_rom,
-                "snapshot must not modify PCI ROM attribute")
-        require((output / "16-pci-vbios.json").is_file(),
-                "structured PCI/VBIOS snapshot file missing")
-        return root, resource5
+    result = PCI.collect_snapshot(BDF, root, output)
+    require(result["pci_command"]["available"], "PCI_COMMAND config read missing")
+    require(result["pci_command"]["memory_enabled"], "PCI Mem+ not decoded")
+    require(not result["pci_command"]["bus_master_enabled"],
+            "BusMaster- must remain distinct from Mem+")
+    require(result["bars"]["BAR0"]["assigned"], "BAR0 allocation not captured")
+    require(result["bars"]["BAR2"]["size_bytes"] == 2 * 1024 * 1024,
+            "BAR2 size must be 2MiB")
+    require(result["bars"]["BAR5"]["size_bytes"] == 512 * 1024,
+            "BAR5 size must be 512KiB")
+    require(result["resizable_bar"]["resource0_resize"]["supports_256mib"],
+            "BAR0 ReBAR 256MiB support was not detected")
+    require(result["resizable_bar"]["resource2_resize"]["sizes"][0]["mib"] == 8,
+            "BAR2 mask bit 3 should decode as 8MiB")
+    require(result["vbios_version"] == "113-D1631711-100",
+            "VBIOS version sysfs metadata missing")
+    require(result["pci_rom_sysfs"]["present"], "PCI ROM sysfs presence not captured")
+    require(result["pci_rom_sysfs"]["read"] is False,
+            "PCI ROM sysfs must be metadata-only")
+    cached = result["amdgpu_vbios_debugfs"]["cached_roms"]
+    require(len(cached) == 1 and cached[0]["status"] == "saved read-only cached VBIOS",
+            "cached amdgpu_vbios blob was not saved")
+    rom = cached[0]["rom"]
+    require(rom["pcir"]["vendor_id"] == "0x1002", "cached VBIOS PCIR vendor mismatch")
+    require(rom["pcir"]["device_id"] == "0x66a1", "cached VBIOS PCIR device mismatch")
+    require("113-D1631711-100" in rom["board_part_numbers"],
+            "cached VBIOS board-part number not extracted")
+    saved = output / cached[0]["report_file"]
+    require(saved.read_bytes() == option_rom_fixture(), "cached ROM artifact differs from source")
+    require((device / "resource0_resize").read_bytes() == before_resize,
+            "snapshot must not write the ReBAR resize attribute")
+    require((device / "rom").read_bytes() == before_rom,
+            "snapshot must not modify PCI ROM attribute")
+    require((output / "16-pci-vbios.json").is_file(),
+            "structured PCI/VBIOS snapshot file missing")
+    return root, resource5
 
 
 def test_bar5_probe(root: Path, resource5: Path) -> None:
@@ -166,8 +165,9 @@ def test_bar5_probe(root: Path, resource5: Path) -> None:
 
 def main() -> None:
     test_resize_mask()
-    root, resource5 = test_snapshot_and_cached_vbios()
-    test_bar5_probe(root, resource5)
+    with tempfile.TemporaryDirectory(prefix="mi50-pci-probe-") as tmp:
+        root, resource5 = test_snapshot_and_cached_vbios(Path(tmp))
+        test_bar5_probe(root, resource5)
     print("PASS: ReBAR mask uses bit 8 for 256MiB, not bit 3")
     print("PASS: PCI_COMMAND Mem and BusMaster bits are decoded independently")
     print("PASS: BAR0/BAR2/BAR5, VBIOS version and cached ROM metadata captured")
