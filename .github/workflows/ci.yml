@@ -26,7 +26,7 @@ jobs:
           bash -n scripts/run-mi50-headless-bringup-local.sh
           python3 tests/test-mi50-headless-bringup-ci.py
           python3 tests/test-mi50-headless-ci-evidence.py
-          python3 -m py_compile scripts/audit-mi50-bringup-component.py scripts/verify-mi50-bringup-stage-gates.py scripts/verify-mi50-headless-ci-evidence.py tests/test-mi50-headless-bringup-ci.py tests/test-mi50-headless-ci-evidence.py
+          python3 -m py_compile scripts/audit-mi50-bringup-component.py scripts/attest-mi50-bringup-component.py scripts/verify-mi50-bringup-stage-gates.py scripts/verify-mi50-headless-ci-evidence.py tests/test-mi50-headless-bringup-ci.py tests/test-mi50-headless-ci-evidence.py
       - name: ROCm ARM64 cross-build regression suites
         run: |
           python3 tests/test-rocm-arm64-cross.py
