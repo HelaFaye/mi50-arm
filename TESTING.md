@@ -501,8 +501,10 @@ The corrections are committed on `feat/local-headless-bringup`:
 `d28f991c67c49c91e93ce61fa2514d74466da785`, and migration regression commit
 `93754c3642417d25543f86e611bd6ab9dfe51fce`,
 `63aed414de3f793df0a3e7cebdb6b6c38b870ecb`,
-`5cf52a01665c4fc8510e450ae80dccf189fcdb50`, and
-`c367179044593994afe697dd88be76e6c8d1f2ae`. The hook regression models
+`5cf52a01665c4fc8510e450ae80dccf189fcdb50`,
+`c367179044593994afe697dd88be76e6c8d1f2ae`,
+`2b882b408af4e7bee8436f1e311008ddc44efa7c`, and
+`3dbbf09e01990618bb162da528906d025c532f11`. The hook regression models
 the board hook before the late MI50 hook and checks that Radxa source pins,
 the SPL artifact target pair, and the restored writer functions are effective.
 The staging-helper regression executes the actual extracted shell function:
