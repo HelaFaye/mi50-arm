@@ -18,30 +18,25 @@ Commit: faea3d7bf80f735e5d82e7aff9702cf9001fdb07
 
 ---
  drivers/gpu/drm/amd/amdgpu/amdgpu_device.c |  5 +++++
- drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c   | 22 ++++++++++++++++++++++
- 2 files changed, 27 insertions(+)
+ drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c   | 23 +++++++++++++++++++++++
+ 2 files changed, 28 insertions(+)
 
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
 index 000000000000..000000000000 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c
-@@ -21,6 +21,7 @@
-  */
- 
+@@ -24,1 +24,2 @@
  #include <linux/module.h>
 +#include <linux/pci.h>
- 
- #ifdef CONFIG_X86
- #include <asm/hypervisor.h>
-@@ -743,6 +744,28 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
+@@ -743,5 +743,7 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
  {
  	uint32_t reg;
 +	u16 pci_command = 0;
 +	int pci_command_status;
  
  	switch (adev->asic_type) {
- 	case CHIP_TONGA:
-@@ -764,6 +787,27 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
+@@ -763,5 +765,25 @@ static u32 amdgpu_virt_init_detect_asic(struct amdgpu_device *adev)
+ 		reg = 0;
  		break;
  	}
  
@@ -73,7 +68,7 @@ diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/am
 index 000000000000..000000000000 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
-@@ -4479,6 +4479,11 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
+@@ -4486,5 +4486,10 @@ static void amdgpu_device_set_mcbp(struct amdgpu_device *adev)
  	if (amdgpu_sriov_vf(adev))
  		adev->gfx.mcbp = true;
  
@@ -84,4 +79,3 @@ index 000000000000..000000000000 100644
 +
  	if (adev->gfx.mcbp)
  		dev_info(adev->dev, "MCBP is enabled\n");
- }
