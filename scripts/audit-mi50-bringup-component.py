@@ -737,13 +737,17 @@ def main() -> int:
     parser.add_argument("--repo-commit", required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--build-threads", type=int, required=True)
+    parser.add_argument("--builder-commit", required=True)
     args = parser.parse_args()
     if args.build_threads < 1:
         parser.error("--build-threads must be a positive integer")
+    if not re.fullmatch(r"[0-9a-f]{40}", args.builder_commit):
+        parser.error("--builder-commit must be a full 40-character commit SHA")
 
     audit = Audit(args.stage, args.repo_root.resolve(), args.build_root.resolve(), args.run_id)
     audit.repo_commit = args.repo_commit
     audit.details["build_threads"] = args.build_threads
+    audit.details["builder_commit"] = args.builder_commit
     try:
         pins = audit.load_pins()
         if args.stage == "kernel":
