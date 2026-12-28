@@ -268,9 +268,12 @@ checks = {
         and '--builder-commit "$REPO_SHA"' in COMPONENT
         and '"build_threads": int(os.environ["MI50_BUILD_THREADS"])' in COMPONENT
         and '"builder_commit": os.environ["MI50_BUILDER_COMMIT"]' in COMPONENT
+        and '"auditor_commit": auditor_commit' in COMPONENT
+        and 'audit.details["auditor_commit"] = audit.git_commit(audit.repo_root)' in AUDIT
         and "minimum_threads = 4 if stage == \"kernel\" else 6" in GATES
         and 'audit.get("details", {}).get("build_threads") != build_threads' in GATES
         and 'audit.get("details", {}).get("builder_commit") != builder_commit' in GATES
+        and 'audit.get("details", {}).get("auditor_commit") != auditor_commit' in GATES
     ),
     "resumed stages separate platform source identity from current runner commit": (
         "MI50_BUILD_SOURCE_COMMIT" in LOCAL
