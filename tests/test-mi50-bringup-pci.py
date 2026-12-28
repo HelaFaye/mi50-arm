@@ -122,6 +122,8 @@ def test_snapshot_and_cached_vbios(tmp: Path) -> tuple[Path, Path]:
     require(result["pci_rom_sysfs"]["present"], "PCI ROM sysfs presence not captured")
     require(result["pci_rom_sysfs"]["read"] is False,
             "PCI ROM sysfs must be metadata-only")
+    require(result["amdgpu_vbios_debugfs"]["mount"]["status"] == "fixture-root; mount not attempted",
+            "synthetic root must not trigger a real debugfs mount")
     cached = result["amdgpu_vbios_debugfs"]["cached_roms"]
     require(len(cached) == 1 and cached[0]["status"] == "saved read-only cached VBIOS",
             "cached amdgpu_vbios blob was not saved")
