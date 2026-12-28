@@ -64,6 +64,11 @@ Linux's ReBAR capability mask uses bit 0 = 1 MiB, so **bit 8 = 256 MiB**.
 The value written by the resize interface to select 256 MiB is \`8\`; that is
 a size selector, not the capability bit number.
 
+If debugfs is not mounted, the collector attempts a read-only debugfs mount;
+it records the mount result and does not fall back to a writable mount. If
+another debugfs mount already exists, it records its read-only state and only
+reads the cached `amdgpu_vbios` blob.
+
 The collector publishes and syncs its safe PCI/kernel/VBIOS baseline before
 running GPU userspace checks and before the final isolated BAR5 dword read.
 That probe is restricted to the one VF-detection register. A timeout, signal

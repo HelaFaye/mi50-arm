@@ -84,10 +84,12 @@ its exact-head CI run and a physical image boot. No physical MMIO read, BAR
 resize, VBIOS flash, or GPU qualification is implied.
 
 The companion `scripts/mi50-bringup-pci.py` helper collects PCI_COMMAND,
-BAR0/BAR2/BAR5 resources, ReBAR masks, VBIOS version and (when mounted) the
-cached AMDGPU debugfs ROM. It stats but never enables/reads the PCI ROM sysfs
-attribute, and its optional BAR5 probe is read-only and restricted to the
-single derived VF-detection dword. The collector syncs its baseline report
+BAR0/BAR2/BAR5 resources, ReBAR masks, VBIOS version and the cached AMDGPU
+debugfs ROM. If debugfs is unmounted it attempts a read-only mount and does
+not fall back to a writable mount; an existing mount is left untouched and
+its read-only state is recorded. It stats but never enables/reads the PCI ROM
+sysfs attribute, and its optional BAR5 probe is read-only and restricted to
+the single derived VF-detection dword. The collector syncs its baseline report
 before running this probe.
 
 ## ARM PCIe / external-GPU prior art and reuse assessment

@@ -82,7 +82,9 @@ now:
   `amdgpu_virt.o` plus `amdgpu_device.o` compile markers;
 - installs `scripts/mi50-bringup-pci.py` in the target rootfs; it captures
   PCI_COMMAND, BAR resources, ReBAR masks, VBIOS sysfs version, PCI ROM
-  presence metadata, and any already-cached `amdgpu_vbios` debugfs ROM;
+  presence metadata, and the cached `amdgpu_vbios` debugfs ROM. If debugfs is
+  unmounted it attempts a read-only mount, records mount state, and never
+  falls back to a writable mount;
 - parses the kernel's raw SR-IOV and MCBP diagnostics and writes a protected
   `/var/log/mi50-bringup/<run-id>/` report automatically from systemd;
 - fsyncs the PCI/kernel/VBIOS baseline before `check-mi50.sh`, Vulkan/ROCm
@@ -106,8 +108,13 @@ Validation history:
   `amdgpu_device.o`.
 - New synthetic tests in `tests/test-mi50-bringup-pci.py` cover ReBAR bit
   decoding, PCI_COMMAND bits, BAR inventory, cached VBIOS parsing, read-only
-  ROM policy, and isolated BAR5 live/all-ones reads. They are now wired into
-  x86 checks and ARM64 QEMU; current-head CI has not yet run.
+  ROM policy, and isolated BAR5 live/all-ones reads. They are wired into x86
+  checks and ARM64 QEMU. The first integrated run's PCI helper fixture passed;
+  one static string assertion failed and was corrected in a later commit.
+- Latest branch head at this update is `01c1ea7e5a4c3395bcfcbf5659f7d2e2d039075a`;
+  exact-head standard CI run [52265488341](https://github.com/HelaFaye/mi50-arm/actions/runs/52265488341)
+  and gfx906 compile run [52265488505](https://github.com/HelaFaye/mi50-arm/actions/runs/52265488505)
+  have been created and are queued. Earlier in-progress runs are left untouched.
 
 Current state: no new Armbian kernel/image build has been started, no BAR
 resize or VBIOS operation has been performed, and no post-change image has

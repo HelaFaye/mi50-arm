@@ -123,6 +123,11 @@ Linux encodes the ReBAR capability mask with bit 0 = 1 MiB, so bit 8 denotes
 value `8`; that selector is not the capability-mask bit. The helper decodes
 this distinction and does not write it.
 
+If debugfs is not mounted, the collector attempts to mount it read-only and
+records the result/read-only state. An existing mount is left untouched; no
+read/write mount fallback is attempted. The cached `amdgpu_vbios` file is only
+opened for reading.
+
 The collector publishes and fsyncs the PCI/kernel/VBIOS baseline before
 running `check-mi50.sh`, `vulkaninfo`, `rocminfo`, or the optional userspace
 BAR5 probe. The final probe is an isolated child process that reads only
