@@ -2,11 +2,14 @@
 """Static contract tests for the staged MI50 headless image pipeline."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import os
 import re
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +28,7 @@ IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
 LOCAL = (ROOT / "scripts/run-mi50-headless-bringup-local.sh").read_text()
 LOCAL_COMPACT = " ".join(LOCAL.split())
+ATTEST = (ROOT / "scripts/attest-mi50-bringup-component.py").read_text()
 CI_EVIDENCE = (ROOT / "scripts/verify-mi50-headless-ci-evidence.py").read_text()
 CI_WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text()
 DOCS = (ROOT / "docs/MI50-IMAGE-CI.md").read_text()
@@ -190,6 +194,70 @@ def docker_tmp_patch_applies_and_reverses() -> bool:
 DOCKER_TMP_PATCH_ROUNDTRIP = docker_tmp_patch_applies_and_reverses()
 
 
+def recovered_attestation_is_fail_closed() -> bool:
+    with tempfile.TemporaryDirectory(prefix="mi50-recovered-attestation-test-") as temp:
+        stage_dir = Path(temp) / "kernel"
+        stage_dir.mkdir()
+        build_log = stage_dir / "armbian-build.log"
+        build_log.write_text("retained component build log\\n", encoding="utf-8")
+        artifact = Path(temp) / "kernel-package.tar"
+        artifact.write_bytes(b"synthetic kernel package archive")
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        repo_commit, builder_commit, armbian_commit, auditor_commit = (
+            "a" * 40, "b" * 40, "c" * 40, "d" * 40
+        )
+        report = {
+            "schema": "mi50-bringup-component-audit-v2",
+            "stage": "kernel",
+            "run_id": "local-attestation-test",
+            "component_status": "PASS",
+            "repo_commit": repo_commit,
+            "armbian_commit": armbian_commit,
+            "details": {
+                "build_threads": 4,
+                "builder_commit": builder_commit,
+                "auditor_commit": auditor_commit,
+            },
+            "checks": [{"id": "synthetic-pass", "status": "PASS"}],
+            "artifacts": [{
+                "kind": "kernel-deb-tar",
+                "path": str(artifact),
+                "size_bytes": artifact.stat().st_size,
+                "sha256": digest(artifact),
+            }],
+        }
+        report_path = stage_dir / "audit-recovered.json"
+        report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        command = [
+            sys.executable, str(ROOT / "scripts/attest-mi50-bringup-component.py"),
+            "--stage-dir", str(stage_dir), "--audit-report", report_path.name,
+            "--build-log", build_log.name, "--repo-commit", repo_commit,
+            "--builder-commit", builder_commit, "--armbian-commit", armbian_commit,
+            "--run-id", "local-attestation-test", "--run-attempt", "1",
+            "--runner-name", "local-test", "--build-threads", "4",
+        ]
+        created = subprocess.run(command, check=False, capture_output=True, text=True)
+        if created.returncode != 0:
+            return False
+        attestation_path = stage_dir / "attestation.json"
+        attestation = json.loads(attestation_path.read_text(encoding="utf-8"))
+        if (
+            attestation.get("status") != "PASS"
+            or attestation.get("mi50_arm_commit") != repo_commit
+            or attestation.get("builder_commit") != builder_commit
+            or attestation.get("auditor_commit") != auditor_commit
+            or attestation.get("build_threads") != 4
+            or attestation.get("audit_report_sha256") != digest(report_path)
+            or len(attestation.get("artifacts", [])) != 1
+        ):
+            return False
+        before = attestation_path.read_bytes()
+        second = subprocess.run(command, check=False, capture_output=True, text=True)
+        return second.returncode != 0 and attestation_path.read_bytes() == before
+
+
+RECOVERED_ATTESTATION_IS_FAIL_CLOSED = recovered_attestation_is_fail_closed()
+
 
 def family_override_preserves_early_readonly_armbian_firmware_pin() -> bool:
     fixture = ROOT / "tests/fixtures/mi50-headless/armbian-readonly-firmware-branch-at-3342199060c4d79079e2bca39b31ef089697429a.sh"
@@ -281,6 +349,13 @@ checks = {
         and "BUILD_SOURCE_SHA" in IMAGE
         and '"builder_commit": os.environ["REPO_SHA"]' in IMAGE
         and 'attestation.get("audit_report", "")' in IMAGE
+    ),
+    "recovered component attestation helper hashes evidence and refuses overwrite": (
+        RECOVERED_ATTESTATION_IS_FAIL_CLOSED
+        and "auditor_commit" in ATTEST
+        and "O_EXCL" in ATTEST
+        and "--build-threads" in COMPONENT
+        and "attest-mi50-bringup-component.py" in COMPONENT
     ),
     "component auditor verifies the readonly firmware pin from Armbian's CLI log": (
         AUDIT.count("self.verify_armbian_firmware_cli_pin(pins, build_log)") == 3
