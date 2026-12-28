@@ -244,9 +244,28 @@ checks = {
     "kernel bootchain and firmware commands pass readonly Armbian firmware pin as CLI parameter": (
         COMPONENT.count('ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"') == 3
     ),
-    "final image command passes readonly Armbian firmware pin as CLI parameter": (
+    "final image command passes readonly Armbian firmware pin and validated thread budget": (
         'ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF"' in IMAGE
-        and "CPUTHREADS=4 ./compile.sh mi50-bringup" in IMAGE
+        and 'CPUTHREADS="$BUILD_THREADS" ./compile.sh mi50-bringup' in IMAGE
+        and "BUILD_THREADS=6" in IMAGE
+        and "MI50_BUILD_THREADS" in IMAGE
+        and "build_threads" in IMAGE
+    ),
+    "component and image builds enforce at least six available logical CPUs": (
+        COMPONENT.count('CPUTHREADS="$BUILD_THREADS" ./compile.sh') == 3
+        and "BUILD_THREADS=6" in COMPONENT
+        and '"$BUILD_THREADS" -ge 6' in COMPONENT
+        and 'getconf _NPROCESSORS_ONLN' in COMPONENT
+        and 'CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT' in COMPONENT
+        and 'CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT' in IMAGE
+    ),
+    "component audit and attestation bind the selected build thread count": (
+        '"--build-threads", type=int, required=True' in AUDIT
+        and 'audit.details["build_threads"] = args.build_threads' in AUDIT
+        and '--build-threads "$BUILD_THREADS"' in COMPONENT
+        and '"build_threads": int(os.environ["MI50_BUILD_THREADS"])' in COMPONENT
+        and "minimum_threads = 4 if stage == \"kernel\" else 6" in GATES
+        and 'audit.get("details", {}).get("build_threads") != build_threads' in GATES
     ),
     "component auditor verifies the readonly firmware pin from Armbian's CLI log": (
         AUDIT.count("self.verify_armbian_firmware_cli_pin(pins, build_log)") == 3
