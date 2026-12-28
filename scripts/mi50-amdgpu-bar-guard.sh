@@ -63,7 +63,7 @@ mib() { echo "$(( $1 / 1048576 )) MiB"; }
 
 blocked=0
 for dev in "$SYSFS"/bus/pci/devices/*; do
-  [ -r "$dev/vendor" ] && [ -r "$dev/device" ] || continue
+  if [ ! -r "$dev/vendor" ] || [ ! -r "$dev/device" ]; then continue; fi
   [ "$(cat "$dev/vendor")" = 0x1002 ] || continue
   case "$(cat "$dev/device")" in
     0x66a0|0x66a1|0x66a2|0x66a3|0x66a7|0x66af) ;;
