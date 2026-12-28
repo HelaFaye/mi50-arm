@@ -31,130 +31,222 @@ when Docker Engine is available. See the
 [official Armbian build requirements](https://docs.armbian.com/build-framework/getting-started/)
 and [Docker build instructions](https://docs.armbian.com/build-framework/building-with-docker/).
 
-## Headless MI50 bring-up: staged CI pipeline
+## Headless MI50 bring-up: one-shot local build
 
-The headless diagnostic image has a separate manual-only workflow named
-**MI50 headless bring-up image**. It is independent of the KDE desktop image
-and does not build or install the ROCm userspace payload. It uses the
-dedicated self-hosted mi50-image-builder runner and persistent builder root
-at /mnt/mi50-builder.
+The headless diagnostic image is separate from the KDE desktop image and
+intentionally excludes ROCm userspace. The part that cannot be completed by
+the free GitHub-hosted CI runners is the actual Armbian artifact/image build:
+the pinned ARM64 kernel package, RK3588 U-Boot/rkbin boot chain, firmware
+packages, final headless Resolute image, and their audits.
 
-The pipeline is deliberately sequential because all component jobs reuse
-one pinned Armbian checkout, its source/package caches, and the same Docker
-temporary workspace:
+The former **MI50 headless bring-up image** Actions workflow was retired from
+this branch. It required a repository self-hosted runner that was not
+configured, so run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
+remained queued after its validation job. No kernel/component build began and
+no image was produced. Do not register a runner or dispatch that retired
+workflow again.
 
-1. **Kernel:** runs Armbian's kernel artifact command with the MI50 AMDGPU
-   extension and audits the kernel package, config, module, source checkout,
-   and non-coherent GTT patch evidence.
-2. **Boot chain:** runs Armbian's uboot artifact command and audits the
-   Radxa U-Boot package/metadata, the pinned Armbian rkbin checkout, the
-   RK3588 DDR and BL31 blobs, and the spl-blobs boot scenario. Armbian uses
-   the pinned rkbin BL31 blob here; a separate TF-A build is not implied.
-3. **Firmware:** runs firmware-full and audits the selected Armbian
-   firmware commit object (Armbian archives it by SHA without checking it
-   out), the exact Linux firmware checkout, both selected refs and resolved
-   commits, the full firmware package, and Vega20 firmware files. This
-   command uses Armbian's no-board artifact path, so both firmware refs are
-   passed explicitly instead of relying on the board profile.
-4. **Image:** verifies all three prior stage attestations, builds the
-   headless Resolute image using the retained Armbian artifact cache, and
-   runs the read-only rootfs/image-integrity verifier.
+Use `scripts/run-mi50-headless-bringup-local.sh` for the remaining build. It
+does not require GitHub-hosted runner upgrades, a self-hosted runner, a third
+party Actions app, `gh`, or paid compute. The script:
 
-Every component stage retains its Armbian log, structured audit report,
-package digest, and an attestation containing the MI50 commit, Armbian
-framework commit, source-pin manifest digest, run ID/attempt, and a hashed
-runner-machine identity. These are SHA-256-bound attestations, not
-cryptographic signatures. The next stage rejects missing, failed, stale, or
-mismatched evidence. The final image job repeats those checks before
-assembly. Runner name and machine fingerprint must match across all jobs;
-if GitHub schedules a job on another machine, the pipeline fails closed
-rather than silently using a different workspace.
+1. Resolves the selected Git branch (default `main`) to an exact commit SHA,
+   then fetches a clean detached source snapshot into
+   `$MI50_BUILDER_ROOT/source/mi50-arm-<commit>`. It does not modify the
+   checkout from which the script was launched.
+2. Reads the immutable source pins from
+   `armbian/config/mi50-bringup-source-pins.env` in that snapshot and checks
+   each repository commit/ref relationship before any Armbian build begins.
+3. Requires the standard `ci.yml` run for that exact commit and verifies
+   these jobs are completed successfully: `checks`, ARM64 QEMU discovery/KFD,
+   ARM64 AMDGPU TTM object compilation, and the native ARM64 Resolute
+   customizer. Their run and job IDs are written to `ci-evidence.json`.
+4. Runs the audited kernel, boot-chain, firmware, and final-image
+   build helpers sequentially on the same local host. Each component produces
+   its own log, audit report, package hashes and SHA-256-bound attestation;
+   later stages reject missing, failed, stale or mismatched evidence.
+5. Uses at least six Armbian build threads by default for component and image
+   stages. Set `MI50_BUILD_THREADS` to a higher integer when the host has that
+   many online logical CPUs; values below six or above the available CPU count
+   are rejected. The original retained kernel stage was built with four
+   threads and is not rebuilt just to change this setting.
+6. Adds the exact-commit free-CI evidence and its SHA-256 to the final image
+   manifest. Raw image, compressed image, checksums, manifest, evidence,
+   component attestations and logs remain in the local builder root.
 
-The workflow is manual-only, serializes use of the image-builder pool, and
-has read-only repository permissions. It does not publish a GitHub release
-or prerelease. The raw and compressed image, checksums, and manifest remain
-on the persistent builder; compact stage reports and logs are also uploaded
-as workflow artifacts. No physical Orange Pi/MI50 test is performed by
-these CI jobs.
+### What is reused from free CI
 
-**Dispatch and runner status (2026-12-27):** PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30)
-merged the workflow to the default branch `main` at commit
-[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
-GitHub reports the **MI50 headless bring-up image** workflow as active.
-Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
-was dispatched with `main` selected at source commit
-`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed.
-The kernel job [161105906820](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078/job/161105906820)
-is still queued with labels `self-hosted`, `linux`, `x64`, and
-`mi50-image-builder`; GitHub reports `runner_id: 0` and an empty
-`runner_name`.
+The standard CI workflow is the source of reusable *validation results*,
+not prebuilt image components. The workflow currently uploads no reusable
+kernel, boot-chain, firmware or image binaries. The ARM64 `amdgpu_ttm.o`
+object is a compile check against the pinned Linux source; it is not a
+substitute for the Armbian-configured kernel package and is not injected into
+the image. The local Armbian build still creates and audits the actual package.
 
-The repository's **Settings → Actions → Runners** page was inspected
-read-only on 2026-12-27 and displayed **“There are no runners configured.”**
-This confirms that the repository has no registered self-hosted runner for
-the job to use. The blocker is runner provisioning/registration, not a slow
-kernel build, the workflow's validation, or the current standard CI. No
-component build or component audit has started, and no image has been
-assembled or published.
+The gfx906 compile workflow is deliberately not a prerequisite here because
+the headless image includes no ROCm userspace payload. Its HSACO and
+bitsandbytes compile results apply to the separate ROCm development path, not
+to this diagnostic image.
 
-To dispatch manually, select `main` as the workflow dispatch ref.
-The maintainer has rejected operating a self-hosted runner. Do not provision
-or register one, and do not dispatch another run using this current workflow:
-run #3 cannot progress without a runner that the maintainer does not intend
-to host. The image CI path is blocked pending migration to a managed,
-ephemeral runner service. This does not require building or publishing the
-desktop KDE image.
+### Firmware artifact provenance: source build vs remote OCI cache
 
-### Managed ephemeral runner evaluation — 2026-12-27
+Armbian's `firmware-full` target may obtain its Debian package from the pinned
+GHCR OCI artifact cache. A cache hit is a completed artifact retrieval, not a
+claim that the local run compiled the two firmware source repositories. The
+firmware audit therefore uses two separate provenance paths:
 
-Ubicloud is a candidate managed GitHub Actions runner provider; it is not yet
-approved or integrated. Its documented `ubicloud-standard-16` runner is
-Ubuntu 24.04 x64 with 16 vCPUs, 64 GiB RAM, and 300 GiB disk, exceeding this
-pipeline's documented 24 GiB RAM and 120 GiB persistent-workspace requirements.
-Ubicloud provisions a clean ephemeral VM for each job and deletes the VM and
-its block storage after the job. It does not require the maintainer to operate
-a runner host.
+- A source-build path still requires both exact local Git source checkouts and
+  the retained archive/install evidence.
+- A remote-cache path is accepted only when the raw Armbian `command.log`
+  records the exact ORAS artifact reference, cache hit and retrieval, both
+  full firmware source revisions, the framework packaging-script hash, and
+  the OCI manifest digest. The source-ref-derived artifact tag must agree with
+  the Debian package's `Armbian-Original-Hash` control field.
 
-A safe first migration would put kernel, boot-chain, firmware, and image
-build/audit commands into sequential steps of one job on that ephemeral VM.
-This preserves the current shared Armbian checkout, artifact cache, run
-directory, runner identity, and component attestations. The job timeout is
-360 minutes; the combined four-stage duration is unknown because no stage has
-ever started. Do not claim this architecture fits the timeout until the first
-measured run. If it exceeds six hours, design and verify explicit durable
-inter-stage storage before splitting work across ephemeral jobs.
+Both paths unpack the package and hash its Vega 20 firmware payload. The raw
+`command.log` is retained unchanged and its SHA-256 is bound into the firmware
+audit, attestation and stage gate. A partial source-checkout state is rejected;
+the auditor will not combine incomplete Git evidence with cache metadata.
 
-Ubicloud requires installing its GitHub App and adding a valid payment card.
-It documents a $2.50 monthly credit; the 16-vCPU standard runner is
-$0.010/minute (approximately 250 minutes against an unused monthly credit).
-Premium 16-vCPU capacity is $0.016/minute and is enabled by default for new
-accounts; premium must be disabled to constrain the selected rate. Actual
-usage beyond the credit is billable. No provider account, app installation,
-payment method, or workflow migration has been created or authorized.
+### Run the local build
 
-Output retention also needs a deliberate decision. The final image step copies
-the compressed `.img.zst`, checksums, manifest, and logs into the uploaded
-workflow artifact. GitHub Free includes 500 MiB of shared Actions artifact /
-Packages storage. Measure the compressed image before relying on that
-destination; any overage may incur storage charges. Do not silently publish a
-public GitHub Release or send the image to an external bucket. Preserve the
-current no-publication policy until the user explicitly authorizes a transfer
-destination and its access model.
+The bootstrap script can be downloaded without cloning the repository
+manually; it fetches the exact current source branch itself:
 
-The current manual run #3 remains queued on the absent self-hosted label set.
-Do not duplicate it or change the workflow to a third-party provider until
-that provider and its billing / access terms are approved.
+```bash
+curl -fsSLo run-mi50-headless-bringup-local.sh \
+  https://raw.githubusercontent.com/HelaFaye/mi50-arm/main/scripts/run-mi50-headless-bringup-local.sh
 
-The first component stage requires at least 50 GiB free in the builder root;
-subsequent component stages require 20 GiB. The final image builder still
-requires 50 GiB free at image-stage entry. Consequently 50 GiB is not a
-claim about the full pipeline's total capacity: retained Armbian sources,
-packages, and stage caches consume additional space. The first successful
-run must measure actual peak usage before a smaller capacity requirement is
-documented. Reserve at least 8 GiB RAM; 24 GiB or more remains preferable
-for kernel compilation.
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  bash ./run-mi50-headless-bringup-local.sh --check-only
 
-## Preferred build path: run locally
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  bash ./run-mi50-headless-bringup-local.sh
+```
+
+### Resume a preserved kernel build
+
+Use `--resume` when a kernel stage already exists and has passed its recovered
+audit. This mode still requires successful exact-head standard CI before it
+starts any new Armbian build. It verifies the old run ID, source identity,
+machine fingerprint, kernel audit, build log and artifact hashes; it refuses
+to overwrite an existing boot-chain, firmware or image stage.
+
+The preparation helper migrates only exact, hash-pinned prior MI50 family
+configuration revisions. This includes the file recorded by the original
+four-thread kernel builder commit `8081d83bccc947a0bece035b031ba8da0fc3ae9c`
+(SHA-256 `8ace0a06c74627596fc8cfffc5826770ea2412e3eee7f7da75297f7989a1f4c7`).
+It atomically replaces that exact known revision with the current committed
+family configuration. Unrecognized local modifications remain rejected; do
+not manually overwrite the staged file to bypass this check.
+
+For the December 27, 2026 retained kernel run, its original platform/build
+identity is `cc82aff216c9cce86785b89d571647857ef26104`, run ID
+`local-20261227T195950Z-1619137`, attempt `1`, and pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a`. The kernel used four threads.
+First pull the current exact branch snapshot. This preflight will stop before
+any build while standard CI is queued, but it leaves the immutable source
+snapshot available for the recovery audit:
+
+```bash
+export MI50_SOURCE_REF=feat/local-headless-bringup
+bash ./run-mi50-headless-bringup-local.sh --check-only
+```
+
+Then generate a fresh report and recovered attestation without rebuilding the
+kernel:
+
+```bash
+PLATFORM_COMMIT=cc82aff216c9cce86785b89d571647857ef26104
+ARMBIAN_COMMIT=3342199060c4d79079e2bca39b31ef089697429a
+RUN_ID=local-20261227T195950Z-1619137
+RUN_DIR="$MI50_BUILDER_ROOT/mi50-bringup-runs/$RUN_ID-1-$PLATFORM_COMMIT"
+ARMBIAN_BUILD="$MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-bringup-$PLATFORM_COMMIT-$ARMBIAN_COMMIT"
+RUNNER_SHA=$(git ls-remote https://github.com/HelaFaye/mi50-arm.git refs/heads/feat/local-headless-bringup | awk '{print $1}')
+SOURCE_REPO="$MI50_BUILDER_ROOT/source/mi50-arm-$RUNNER_SHA"
+
+python3 "$SOURCE_REPO/scripts/audit-mi50-bringup-component.py" \
+  --stage kernel --repo-root "$SOURCE_REPO" --build-root "$ARMBIAN_BUILD" \
+  --build-log "$RUN_DIR/kernel/armbian-build.log" \
+  --command-log "$RUN_DIR/kernel/command.log" \
+  --report "$RUN_DIR/kernel/audit-recovered-v4.json" \
+  --repo-commit "$PLATFORM_COMMIT" --builder-commit "$PLATFORM_COMMIT" \
+  --run-id "$RUN_ID" --build-threads 4
+
+python3 "$SOURCE_REPO/scripts/attest-mi50-bringup-component.py" \
+  --stage-dir "$RUN_DIR/kernel" --audit-report audit-recovered-v4.json \
+  --build-log armbian-build.log --repo-commit "$PLATFORM_COMMIT" \
+  --builder-commit "$PLATFORM_COMMIT" --armbian-commit "$ARMBIAN_COMMIT" \
+  --run-id "$RUN_ID" --run-attempt 1 \
+  --runner-name "local-$(hostname -s)" --build-threads 4
+
+python3 "$SOURCE_REPO/scripts/verify-mi50-bringup-stage-gates.py" \
+  --run-dir "$RUN_DIR" --stages kernel --repo-commit "$PLATFORM_COMMIT" \
+  --armbian-commit "$ARMBIAN_COMMIT" --run-id "$RUN_ID" \
+  --run-attempt 1 --runner-name "local-$(hostname -s)"
+```
+
+Once the current branch's four required CI jobs pass, resume with:
+
+```bash
+export MI50_SOURCE_REF=feat/local-headless-bringup
+export MI50_BUILD_SOURCE_COMMIT="$PLATFORM_COMMIT"
+export MI50_RESUME_RUN_DIR="$RUN_DIR"
+export MI50_RESUME_RUN_ID="$RUN_ID"
+export MI50_RESUME_RUN_ATTEMPT=1
+export MI50_ARMBIAN_BUILD_ROOT="$ARMBIAN_BUILD"
+export MI50_BUILD_THREADS=6
+
+bash ./run-mi50-headless-bringup-local.sh --resume --check-only
+bash ./run-mi50-headless-bringup-local.sh --resume
+```
+
+The first command is a preflight only. The second reuses the attested kernel and
+runs the U-Boot/rkbin, firmware and image stages with six or more threads. Keep
+the existing run directory and Armbian checkout intact.
+
+Set `MI50_SOURCE_REF` to another pushed branch when needed; it defaults to
+`main`. Build helpers default to six threads; `MI50_BUILD_THREADS` may raise
+that count but cannot lower it or exceed the host's online logical CPUs.
+`MI50_ARMBIAN_BUILD_ROOT` can point to an existing
+`ArmbianOPi5P/build-mi50-bringup-*` checkout inside the builder's
+`ArmbianOPi5P` directory to resume component work without duplicating the
+pinned Armbian checkout. When resuming a run created by an older MI50 source
+revision, set `MI50_BUILD_SOURCE_COMMIT` to that run's original 40-character
+MI50 source SHA; the newer runner and auditor revisions are recorded separately
+as `builder_commit`. For a new run, leave this unset so it defaults to the
+current source snapshot. Set `GH_TOKEN` or `GITHUB_TOKEN` only if the public
+GitHub API rate limit requires authentication. No GitHub CLI is used and no
+token is written to the repository.
+
+### Local build host requirements
+
+- Linux x86-64 with at least 24 GiB RAM.
+- At least 120 GiB free on the selected persistent builder filesystem.
+- Docker Engine with at least 50 GiB free on its image/snapshot store when it
+  is separate from the builder filesystem. If the containerd image store has
+  a separate root, set `MI50_CONTAINERD_ROOT`; the storage helper separately
+  checks its free space and Docker's metadata root.
+- Git, curl, Python 3, Zstandard, ext4/loop/mount utilities and the other
+  commands checked by the script. Docker must work for the invoking user.
+- Sudo access for loop-device attachment and mounting the isolated Armbian
+  `.tmp` scratch filesystem. The script requests authorization once and
+  refreshes its sudo timestamp during the long build; it does not install host
+  packages, change boot settings, repartition disks, or change global mount
+  flags.
+
+Arch Linux is supported because the pinned Armbian build runs inside its
+Debian Trixie Docker environment. The script has a `--check-only` mode; it
+pulls the source snapshot and verifies CI/resource prerequisites but does not
+download Armbian source trees or start component/image builds.
+
+The build is local-only: no release, public artifact upload, or external image
+transfer is performed. Physical Orange Pi
+5 Plus boot and MI50 PCIe/AMDGPU/KFD/HIP testing remain separate qualification
+gates. The image manifest must continue to say `hardware_validation: not_tested`
+until the exact image SHA is tested on the physical target.
+
+## Full KDE/ROCm image: preferred local build path
 
 A permanent GitHub self-hosted runner is **not required**. The preferred path
 for the first image is a one-shot build on a maintainer's own x86-64 Linux
@@ -216,9 +308,12 @@ The pinned Armbian Docker launcher normally maps `.tmp` from an anonymous
 Docker volume. On hosts where Docker's data-root inherits restrictive
 `nodev` or `noexec` flags from an external filesystem, that volume fails
 Armbian's temporary-directory safety check. The MI50 builder applies a small,
-version-checked patch to the isolated Armbian checkout so Linux bind-mounts
-`.tmp` from a dedicated host workspace mounted with `dev,exec,nosuid`. The
-external filesystem and Docker data-root retain their original mount flags.
+version-checked, context-anchored patch to the isolated Armbian checkout so
+Linux bind-mounts `.tmp` from a dedicated host workspace mounted with
+`dev,exec,nosuid`. The patch applies with ordinary `git apply` (without the
+zero-context override) and is regression-tested against an excerpt from the
+exact pinned Armbian framework commit. The external filesystem and Docker
+data-root retain their original mount flags.
 The workspace is unmounted after the Armbian stage. Interactive local
 builds refresh sudo before image assembly and keep the sudo timestamp
 alive through long Docker/kernel/rootfs operations; noninteractive
@@ -370,7 +465,13 @@ before the core family configuration changes `LINUXFAMILY` to
 override loaded for this board. Image validation requires the build log to
 show the correct userpatches family file being sourced and the exact
 `KERNELBRANCH` commit value. The final image manifest records the kernel
-source ref and the family override SHA-256.
+source ref and the family override SHA-256. Armbian declares
+`ARMBIAN_FIRMWARE_BRANCH` readonly in `do_main_configuration()` before it
+sources the userpatch family file, so the exact Armbian firmware commit is
+passed as an early `compile.sh` `KEY=value` argument for kernel, boot-chain,
+firmware, and final-image commands. Do not redeclare this variable from the
+family override; the component audit checks the selected value in Armbian's
+CLI log.
 
 ### Kernel and framework pin (December 24, 2026)
 
@@ -489,111 +590,21 @@ with device-node and execution support when the persistent builder filesystem
 is mounted `nodev` or `noexec`. The build script recursively cleans these
 temporary views without changing the original builder-volume mount options.
 
-## Optional GitHub self-hosted runner
+## Legacy manual Actions workflow for the full KDE/ROCm image
 
-A permanent GitHub self-hosted runner is an alternative for maintainers who
-want Actions to execute the image build automatically. It is not needed for
-the one-shot local process above.
+`.github/workflows/mi50-resolute-image.yml` is a separate, manual-only
+workflow for the full KDE/ROCm desktop image. Its existing jobs still require
+the `mi50-image-builder` self-hosted runner and its persistent Armbian cache.
+That workflow is not used by the one-shot headless build described above.
 
-Register one dedicated repository-level self-hosted runner with all of these
-labels:
+The supported no-runner paths are:
+- `scripts/run-mi50-headless-bringup-local.sh` for the headless diagnostic image;
+- `scripts/run-mi50-resolute-image-local.sh` for the full KDE/ROCm image.
 
-- `self-hosted`
-- `linux`
-- `x64`
-- `mi50-image-builder`
-
-The pipeline assumes exactly one online runner has the `mi50-image-builder`
-label. The ROCm prefix is kept on persistent local storage between the
-`rebuild_rocm` and `rebuild_image` jobs. Do not register multiple machines with
-this label unless the workspace is moved to a shared, safely locked filesystem.
-
-Use any Docker-capable x86-64 Linux host as the builder host; Ubuntu 24.04 is
-a convenient reference. It needs at least 24 GiB RAM, 120 GiB free on the
-builder filesystem, and a working Docker daemon. If Docker's data-root is on
-a separate filesystem, leave at least 50 GiB free there for the Armbian image
-and named cache volumes. When Docker's containerd image store has its own
-root, require 50 GiB free on that root and 10 GiB on a distinct Docker
-data-root; set `MI50_CONTAINERD_ROOT` to the active root after switching the
-Docker profile. The runner must have Docker access plus non-interactive
-sudo permission for host-side loop-device attachment and `mount`/`umount`
-operations used by the read-only image audit.
-
-Standard GitHub-hosted public Linux runners currently provide 16 GiB RAM and
-14 GiB SSD, so they cannot run this full image builder: they fall short of both
-the documented memory and persistent-storage requirements. The dedicated image-builder runner may use Arch or another Docker-capable
-Linux distribution; the Armbian build itself runs inside its Debian Trixie
-container. Ordinary GitHub
-Actions CI still runs the source, static, native ARM64 customizer, gfx906
-code-generation, and patched-kernel-object checks. The full rootfs/image
-assembly and prerelease publication remain gated on the dedicated persistent
-builder. See [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
-
-Install the host prerequisites once:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y --no-install-recommends \
-  build-essential cmake ninja-build clang llvm lld gfortran-aarch64-linux-gnu \
-  mmdebstrap qemu-user-static binfmt-support \
-  python3 python3-venv python3-dev pkg-config \
-  git curl wget rsync patch zstd xz-utils \
-  libdrm-dev libelf-dev libnuma-dev libzstd-dev zlib1g-dev \
-  libxml2-dev libedit-dev libncurses-dev libffi-dev libssl-dev \
-  libtinfo-dev libpciaccess-dev liblzma-dev \
-  fdisk e2fsprogs util-linux file jq gh docker.io docker-buildx
-```
-
-Docker Engine and Buildx are required for the image stage. Start the Docker
-daemon and confirm the runner account can run `docker info` without sudo.
-The workflow checks Docker access and the configured Docker/containerd
-storage capacity before building. The host's Clang/LLVM, `mmdebstrap` or `debootstrap`, and
-`qemu-aarch64-static` or `qemu-aarch64` remain necessary for the separate
-ROCm cross-build; the Armbian image-stage host dependencies live in the
-Debian Trixie build container.
-
-Mount a dedicated persistent filesystem at the builder path; a directory
-on the system root filesystem is not sufficient because the cross-build
-requires an external writable mount. Confirm `findmnt -T` reports that
-dedicated mount, then grant ownership to the runner account:
-
-```bash
-sudo mkdir -p /mnt/mi50-builder
-sudo chown RUNNER_USER:RUNNER_USER /mnt/mi50-builder
-```
-
-The default path is `/mnt/mi50-builder`. To use another mount point, create the
-repository Actions variable `MI50_BUILDER_ROOT` with that absolute path. Keep
-this workspace dedicated to this repository and this runner; do not point it
-at a directory containing unrelated Armbian work.
-
-Because this runner executes repository build scripts, has access to the
-Docker daemon (effectively root-equivalent), and uses sudo for loop-mount
-operations, keep it dedicated to trusted maintainers and do not accept
-untrusted pull-request workloads on it.
-
-## Optional Actions rebuild
-
-The manual Actions workflow requires one dedicated self-hosted runner with
-the `mi50-image-builder` label and the persistent builder filesystem
-described above. It is not a prerequisite for local builds. Open
-**Actions → MI50 Resolute image rebuild → Run workflow** only after that runner
-is online.
-
-- `rebuild_rocm = true` rebuilds the pinned ROCm 6.3.3 ARM64 runtime and BLAS
-  prefix, then builds the Armbian image.
-- `rebuild_rocm = false` reuses the existing
-  `$MI50_BUILDER_ROOT/ArmbianOPi5P/build/cache/mi50-arm64-cross/target-rocm`
-  prefix and rebuilds only the Armbian kernel/rootfs/image.
-- `armbian_ref` defaults to Armbian framework commit `3342199` (December 24,
-  2026), adopted with Linux 6.18.70; see "Kernel and framework pin" below.
-  Changing it is an explicit framework update; the
-  kernel patch directory and supported kernel branch must be reviewed when
-  moving to a different Armbian/kernel baseline.
-
-The build is split into separate jobs because GitHub Actions caps a job at
-360 minutes. Both jobs use the one labelled self-hosted runner and its
-persistent build directory.
+Do not register a runner solely to execute the headless build. The full-image
+Actions workflow is retained for compatibility but is not required by either
+local build script. Its manual workflow does not change the local-only,
+no-publication default.
 
 ## Outputs and verification
 
@@ -802,3 +813,361 @@ This change edits `scripts/build-rocm-arm64-cross.sh`, which is a
 contains this change, and image mode will refuse it as intended. Rebuild the
 prefix with the `rocm` (or `all`) mode from the new pin; the new manifest uses
 the v2 digest. No physical MI50/RK3588 result is implied by this change.
+
+
+## 2026-12-27 — Armbian linked-worktree source audit correction
+
+The first full local headless build on MI50 source commit
+`cc82aff216c9cce86785b89d571647857ef26104` completed Armbian's Linux
+6.18.70 kernel compilation and package creation. Its component audit stopped
+before recording an artifact or issuing a stage attestation: source discovery
+reported that it could not find the pinned Linux checkout.
+
+Inspection of the generated source tree showed that Armbian uses a linked
+worktree at
+`cache/sources/linux-kernel-worktree/6.18__rockchip64__arm64`; its
+`.git` file points into the shared `cache/git-bare/kernel/.git/worktrees`
+repository. Docker created that worktree as root, so audit Git commands run as
+the host user were rejected by Git's dubious-ownership protection. The prior
+auditor also required an `origin` remote, which Armbian's direct-URL fetch
+path does not guarantee.
+
+The component auditor now scopes `safe.directory` to each individual Git
+command (no global Git configuration change) and recognizes Armbian linked
+worktrees only when their exact `HEAD` matches the immutable source pin and
+their common Git directory is contained in the dedicated
+`cache/git-bare` tree. The selected source URL/ref must still be corroborated
+by the kernel build log or U-Boot package metadata. A regression constructs
+an Armbian-style bare cache and detached worktree with no `origin`, and
+checks both the exact commit and common-directory boundary.
+
+The failed run's kernel build output, source checkout, logs, and audit report
+are preserved. The kernel component must be re-audited and attested from those
+existing outputs before the boot-chain stage can start. No kernel rebuild,
+boot-chain build, firmware build, image assembly, or physical hardware
+qualification is implied by this audit correction.
+
+## 2026-12-27 — kernel audit evidence and artifact-path correction
+
+The first Linux 6.18.70 build completed and produced the expected kernel
+package archive, but the recovery audit exposed assumptions that did not
+match the pinned Armbian framework's actual output layout. These were audit
+failures, not evidence that kernel compilation had failed.
+
+The current Armbian archive is written to
+`output/packages-hashed/kernel-rockchip64-current_*.tar`; individual Debian
+packages are under `output/debs/`. The auditor now searches those output
+locations first and retains `cache/packages-hashed/` only as a compatibility
+fallback.
+
+Armbian's kernel worktree is linked to `cache/git-bare/kernel/.git` and
+does not retain an `origin` URL. Kernel source provenance is therefore
+checked using the exact kernel worktree HEAD, the immutable
+`KERNELBRANCH=commit:<sha>` in the RK3588 family override, the pinned
+framework's `common.conf` mainline-source fallback, and its
+`MAINLINE_KERNEL_SOURCE` stable-tree default. The audit no longer expects an
+exact fetch URL string in a console log that does not emit one.
+
+The GTT patch is independently verified by reverse-checking the exact
+repository patch against the built kernel worktree. The raw component
+`command.log` must also record patch application and compilation of
+`amdgpu_ttm.o`. The final image stage consumes these passing checks from the
+hash-bound kernel audit report instead of repeating brittle grep checks
+against the sanitized Armbian build log.
+
+Package inspection uses `dpkg-deb` inside a small Debian Trixie
+Docker container. The package file is mounted read-only and the temporary
+extraction directory is mounted read-write; the container runs as the host
+UID/GID. No `dpkg` or `dpkg-deb` package is required on the Arch host. The
+audit container is tooling only and does not install the generated ARM64
+kernel package into either the host or the build environment.
+
+The retained kernel output should be re-audited with the corrected source
+revision and the original raw `command.log`. Do not repeat the 72-minute
+kernel build unless a source, patch, package, configuration, or compile check
+fails on its merits. No boot-chain, firmware, final image, or physical
+RK3588/MI50 validation is implied until those later gates pass.
+
+
+## 2026-12-27 — RK3588 U-Boot source-selection audit failure and correction
+
+The first local boot-chain command completed its Armbian/Docker U-Boot build
+and package step, but the component audit correctly rejected the result
+(8/14 checks passed). The package metadata identified upstream
+`https://github.com/u-boot/u-boot.git`, revision
+`127a42c7257a6ffbbd1575ed1cbaa8f5408a44b3`, tag `v2026.01`, while the
+immutable MI50 pin requires Radxa U-Boot
+`https://github.com/radxa/u-boot.git` at
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`. The package also lacked the
+`idbloader.img` and `u-boot.itb` artifacts required by the RK3588
+`spl-blobs` profile. The optional missing `tee-os` Binman blob was not the
+cause: U-Boot explicitly reported that those images remained functional.
+
+The pinned Armbian framework explains the mismatch. Its
+`orangepi5-plus_use_mainline_uboot` board hook runs after family
+configuration and changes current-branch builds to upstream U-Boot
+`v2026.01`, switches away from the `spl-blobs` scenario, and removes the
+core Rockchip SPL image-writer functions. The earlier MI50 family-file
+assignment therefore did not control the effective build.
+
+The correction initially added a numerically late
+`post_family_config__900_mi50_restore_pinned_radxa_uboot()` hook. The first
+follow-on local attempt showed that re-sourcing the full core RK3588 family
+file from this late hook is invalid: that file calls
+`enable_extension "rkbin-tools"`, but Armbian has already finalized extension
+initialization. The build stopped during main configuration with
+`Extension problem: already initialized -- too late to add 'rkbin-tools'`;
+U-Boot compilation and package creation did not begin.
+
+The corrected design snapshots the three required core function definitions
+(`uboot_custom_postprocess`, `write_uboot_platform`, and
+`write_uboot_platform_mtd`) when the userpatch family file is first sourced,
+after the core include defines them but before the Orange Pi board hook
+unsets them. The late MI50 hook restores those saved definitions directly,
+without re-sourcing the core family file or re-entering extension
+initialization. It then selects the exact Radxa repository/commit and the
+`spl-blobs` scenario and regenerates the target map. The preparation script
+and component auditor require the snapshots and each restore operation. The
+regression models extension initialization, the Orange Pi board override,
+and the MI50 restore in their actual order; it verifies that the original
+core postprocessor and both writers are restored and that the extension
+manager is not invoked a second time.
+
+Source corrections on `feat/local-headless-bringup`:
+- `90f97da6b5f27c4c011e47da635286b801aecc21` — restore pinned Radxa U-Boot
+  after the Orange Pi board hook;
+- `1341345d2f372c8418c2d281257a6b29e3c097f4` — audit the effective late
+  source-selection contract;
+- `8db75a3997bb977de99a603a40be086bf4da0509` — fail preparation when the
+  late override contract is missing;
+- `79a36fe389699a1797cbf1cd28bbaf3ab89f4971` — add a regression for hook
+  ordering and restoration;
+- `06865e793ba177dce94cfb62a0ac6644667eaf46` — allow the staging helper to
+  migrate only the exact prior family override, identified by SHA-256
+  `87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92`;
+- `d28f991c67c49c91e93ce61fa2514d74466da785` — preserve that prior file as
+  a byte-exact migration fixture;
+- `93754c3642417d25543f86e611bd6ab9dfe51fce` — add the migration
+  contract to the regression suite;
+- `63aed414de3f793df0a3e7cebdb6b6c38b870ecb` — execute the actual extracted
+  staging function in a fixture, proving the known prior file migrates and
+  unrecognized content remains unchanged and rejected;
+- `5cf52a01665c4fc8510e450ae80dccf189fcdb50` and
+  `c367179044593994afe697dd88be76e6c8d1f2ae` — correct and refine the
+  regression's shell-string handling;
+- `2b882b408af4e7bee8436f1e311008ddc44efa7c` — give the migration
+  temporary a process-unique `${BASHPID}` suffix;
+- `3dbbf09e01990618bb162da528906d025c532f11` — assert that unique suffix
+  in the migration regression.
+
+The staged-profile helper previously rejected every mismatch, which would
+have blocked recovery because the existing Armbian checkout still contains
+the earlier family override. It now upgrades that one exact known file
+atomically after verifying its SHA-256. Unknown, manually changed, symlinked,
+or non-regular staged files remain fail-closed; no general overwrite option
+was added.
+
+The failed boot-chain evidence remains preserved under
+`mi50-bringup-runs/local-20261227T195950Z-1619137-1-cc82aff216c9cce86785b89d571647857ef26104/bootchain`.
+Do not overwrite or delete it. The next source snapshot was pulled and validated locally on the x86-64
+Arch builder. Snapshot `bc5e45020af0a11f574bc3cdbe093b2fc2399625` was clean;
+`bash -n scripts/prepare-mi50-bringup-image.sh`,
+`tests/test-mi50-headless-bringup-ci.py`, and
+`tests/test-mi50-headless-ci-evidence.py` all passed. The staged family
+override's SHA-256 matched the exact legacy fixture and was migrated
+successfully. The preparation helper then completed profile and provenance
+staging in the retained pinned Armbian checkout. No new Armbian component build
+has yet started.
+
+The next action is to create a new run directory, copy the preserved kernel
+build logs into its kernel evidence directory, re-run the kernel audit with
+the new builder/auditor commit but original platform source commit and
+four-thread build provenance, issue a new hash-bound kernel attestation, and
+verify the new run's kernel gate. Only then may the boot-chain stage start,
+using at least six threads. The previous failed boot-chain report/logs remain
+untouched. No new U-Boot package, firmware package, final image, physical
+board boot, MI50 PCIe/KFD, or GPU runtime validation has been completed.
+
+
+## 2026-12-28 — RK3588 U-Boot late-hook extension-order correction
+
+The first bootchain attempt under run
+`local-20261228T014417Z-1711599` preserved the new run's logs and failed
+during Armbian main configuration. The late MI50 hook selected the pinned
+Radxa source and commit, but re-sourcing the whole core RK3588 family file
+attempted to enable `rkbin-tools` after extension initialization had
+completed. Armbian rejected that second initialization and exited before
+U-Boot compilation; no U-Boot package or bootchain attestation was produced.
+The earlier failed bootchain evidence and the re-attested kernel gate remain
+preserved.
+
+The family override now snapshots the three core U-Boot function definitions
+while they are available before the Orange Pi board hook unsets them. The
+late hook restores those definitions directly, then recalculates the
+`spl-blobs` target map. This avoids sourcing the family file twice and
+keeps extension initialization single-shot. Static audit and staging checks
+verify every snapshot/restore marker, and the regression executes the
+initialization, board override, and MI50 restore sequence while asserting
+that no second extension initialization occurs. The corrected source
+snapshot must pass all local tests and the kernel/bootchain stage gates again
+before the U-Boot build is retried. Preserve the failed attempt; do not
+overwrite its logs or reports. The bootchain build must still use at least
+six threads. No physical Orange Pi or MI50 qualification is implied.
+
+
+## 2026-12-28 — Radxa U-Boot duplicate-worktree audit disambiguation
+
+The corrected RK3588 late hook completed the local U-Boot build and produced
+the pinned Radxa package
+`linux-u-boot-orangepi5-plus-current_27.02.0-trunk_arm64__2017.09-S39cd-Pe940-H8535-V9196-B4b06-R448a.deb`.
+The package contains `idbloader.img`, `u-boot.itb`, and the SPI loader.
+Package metadata records the exact Radxa source URL, commit
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`, and pinned ref. The first
+post-build audit passed 23 of 24 checks; its only failure was source
+discovery reporting two U-Boot worktrees at the same commit.
+
+Inspection showed that both
+`cache/sources/u-boot-worktree/u-boot-orangepi5-plus/39cd993e...` and
+`.../v2026.01` are linked to the same bare U-Boot cache and both report the
+pinned Radxa commit as HEAD. Armbian's worktree registry lists both paths as
+prunable and associates the same branch with each. The raw component
+`command.log`, however, records the commit-named directory in
+`BOOTSOURCEDIR` and in the actual `Compiling u-boot` path. This is an
+audit-discovery ambiguity, not a U-Boot compile or package failure.
+
+The auditor now requires those two command-log path records to agree, maps
+the exact selected relative path into the pinned Armbian `cache/sources`
+tree, verifies its exact HEAD, and passes that path as the only eligible
+linked worktree to source discovery. The duplicate directory remains
+untouched; the audit does not delete worktrees or select based on directory
+sort order. A regression constructs two detached linked worktrees sharing a
+bare cache at the same commit, proves unfiltered discovery still fails
+closed, and proves the path recorded by Armbian's build log selects only the
+worktree actually compiled.
+
+The bootchain audit report now records the raw `command.log` path and
+SHA-256. The attestor and stage-gate verifier independently check that
+command-log digest and require the file to remain inside the stage evidence
+directory. This binds the source-selection evidence to the passing
+bootchain attestation. The existing U-Boot package and failed audit remain
+preserved; the corrected audit can be rerun against that package without
+rebuilding U-Boot. No firmware build, final image, physical board boot, or
+MI50 PCIe/KFD qualification is implied by this correction.
+
+
+## 2026-12-28 — Armbian standalone rkbin cache audit correction
+
+The corrected Radxa U-Boot build and package passed every package, metadata,
+binary, and selected-U-Boot-source check. The next audit stopped at source
+discovery for the pinned Armbian rkbin repository; it did not report a
+bootloader compilation or package failure.
+
+The retained cache uses a different layout from the kernel and U-Boot
+sources. Armbian stores rkbin-tools at the canonical
+cache/sources/rkbin-tools path as a standalone Git checkout with a
+.git directory, not a linked worktree. It has no configured origin
+remote. Inspection confirmed that its HEAD and Armbian .commit_id marker
+both equal the immutable rkbin pin
+4c487a6693403c13d852281edd6a4b883185bebc. The raw component command log
+records Armbian fetching that exact rkbin-tools commit, confirming the
+checked-out commit, and installing the host tools. The same log records
+U-Boot consuming the pinned RK3588 BL31 blob from that checkout.
+
+The auditor now treats this as a distinct, narrowly scoped source layout. It
+requires the exact non-symlinked canonical cache path, a self-contained
+.git directory, exact pinned HEAD, the installed .commit_id marker,
+and unique raw-log evidence for the exact fetched and checked-out commit and
+host-tool installation. It also verifies that the committed Armbian
+extension patch preserves the pinned rkbin repository default while passing
+the immutable ref. Generic source discovery remains fail-closed; no arbitrary
+remote-less checkout is accepted. The raw command log is already hash-bound
+by the bootchain audit, attestation, and stage-gate verifier.
+
+This is an audit-discovery correction. The existing U-Boot package and all
+failed audit reports remain preserved; the corrected audit can be run
+against those same artifacts without rebuilding U-Boot. Firmware, final
+image, physical Orange Pi boot, MI50 PCIe/KFD detection, and GPU workload
+qualification remain outstanding.
+
+Armbian's retained `command.log` contains ANSI CSI color sequences inside the
+rkbin fetch, checkout, and installation records. The auditor now removes those
+sequences only from an in-memory parsing copy. It never rewrites or normalizes
+the evidence file itself; the original byte stream and SHA-256 remain the
+values bound by the audit, attestation, and stage-gate verifier.
+
+## 2026-12-28 — boot-chain log and DDR payload evidence
+
+The boot-chain audit distinguishes the short Armbian build-wrapper log from
+the raw `command.log` captured by `tee`. Runtime selection of the
+`spl-blobs` scenario, the U-Boot compile-stage marker, and the pinned BL31
+input are checked in the ANSI-normalized parsing copy of `command.log`; the
+original bytes remain unchanged and hash-bound.
+
+Armbian's pinned RK3588 family configuration supplies the DDR blob default.
+For the pinned Radxa U-Boot revision
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`, `tools/rkcommon.h` defines the
+Rockchip init-data offset as four 512-byte sectors (2048 bytes), and
+`tools/rkcommon.c` copies the rksd init input verbatim after that header.
+The audit now verifies that the exact pinned rkbin DDR blob bytes occur at
+that offset in the packaged `idbloader.img`. This is artifact-level evidence
+of the selected DDR input, not an inference from the presence of the package
+or a log filename. No U-Boot rebuild is needed to re-run this audit against
+the preserved package.
+
+## Bootchain attestation digest validator correction
+
+The bootchain audit now passes all 38 checks against the preserved U-Boot
+package and raw Armbian command log. The first attestation attempt exposed a
+validator bug: the helper used the 40-hex Git commit-ID predicate for a
+64-hex SHA-256 command-log digest. The attestor now keeps those formats
+separate and validates the command-log digest with an exact 64-hex check.
+A synthetic bootchain-attestation regression verifies that the helper accepts
+the valid digest and records the same command-log path and hash.
+
+This is an attestation-helper correction only. The bootchain package, passing
+audit report, and raw logs remain unchanged; there is no reason to rebuild
+U-Boot or rerun the bootchain audit. Resume with the corrected attestor from
+the new source snapshot, but pass the original builder commit recorded in
+the audit report (ce0bbc45cf51c8503e145743a92b00462433efde) to
+--builder-commit. The validator-fix commit is
+c48ff70e4a749d6b2f7b5ac298c0f01c14b63c78; it is the source containing the
+corrected attestor and regression test, not a replacement for the build
+provenance already recorded in the audit. At the latest check, standard CI
+and optional gfx906 compile checks for the fix commit were queued. This fix
+does not constitute firmware, final-image, physical-board, or MI50 runtime
+qualification.
+
+
+## 2026-12-28 — firmware OCI-cache provenance audit correction
+
+The firmware component command completed and Armbian retrieved
+`armbian-firmware-full` from its remote OCI cache. The retained package is
+780,099,676 bytes with SHA-256
+`c7314603091b01ee2e4a59fd7f700df8a61215e05863805285a6bad9771e252c`.
+Its Debian control metadata identifies package `armbian-firmware-full`,
+architecture `all`, and original artifact key
+`1-SA0fd4-SM6569-Bfc71-R448a`. Package inspection found the Vega 20 firmware
+set, including the engine, SDMA, security, video and IP-discovery blobs.
+
+The first firmware audit stopped because Armbian did not materialize local
+Git checkouts for either firmware repository on this cache-hit route. That is
+a source-discovery mismatch, not a package-build failure. The saved raw
+`command.log` records the Armbian firmware commit
+`0fd4fb898218bca0624868aedefa4c1ed87570d3`, Linux firmware tag
+`20261224` resolved to
+`6569e83cfaab540272bc7ae4a28957a00e9f8d1a`, the remote-cache retrieval,
+and OCI manifest digest
+`sha256:4d2f92dc922c5f4af72a0c0cbacd2971e03c986414968bb4a9fa7164765f954f`.
+The framework packaging hash recorded in the cache descriptor is
+`fc71753d4eee560a`.
+
+The auditor now distinguishes verified remote-cache retrieval from local
+source compilation. Cache-backed acceptance requires the full manifest source
+revisions and packaging hash, the artifact tag's source/hash prefixes, the
+matching Debian `Armbian-Original-Hash`, the cache retrieval markers, and
+the manifest digest. The source-checkout path remains strict and unchanged. Both
+paths inspect and hash the package's Vega 20 payload. Firmware `command.log`
+is additionally hash-bound through the audit, attestation and stage-gate
+verifier. The existing package and logs are reused; this correction does not
+rerun the firmware build. No final image, physical Orange Pi boot, MI50 PCIe/KFD
+detection, or GPU workload qualification is implied.

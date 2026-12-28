@@ -65,12 +65,36 @@ mkdir -p \
 # This checkout is a dedicated generated build tree. Each staged file is
 # replaced only when it is the regular file owned by this bring-up profile.
 stage_file() {
-  local source=$1 destination=$2 mode=$3
+  local source=$1 destination=$2 mode=$3 existing_sha256 legacy_sha256 recognized_legacy
+  shift 3
   if [ -e "$destination" ] || [ -L "$destination" ]; then
     if [ ! -f "$destination" ] || [ -L "$destination" ]; then
       fail "Refusing non-regular staged path: $destination"
     fi
-    cmp -s "$source" "$destination" || fail "Existing staged file differs from the pinned source: $destination"
+    if ! cmp -s "$source" "$destination"; then
+      existing_sha256=$(sha256sum "$destination" | awk '{print $1}')
+      recognized_legacy=0
+      for legacy_sha256 in "$@"; do
+        if [ "$existing_sha256" = "$legacy_sha256" ]; then
+          recognized_legacy=1
+          break
+        fi
+      done
+      if [ "$recognized_legacy" -ne 1 ]; then
+        fail "Existing staged file differs from the pinned source and is not a recognized prior MI50 revision: $destination"
+      fi
+      local temporary="${destination}.mi50-migration.${BASHPID}"
+      if [ -e "$temporary" ] || [ -L "$temporary" ]; then
+        fail "Refusing an existing staged migration temporary: $temporary"
+      fi
+      log "Migrating the exact prior MI50 family override at $destination."
+      install -m "$mode" "$source" "$temporary"
+      if ! cmp -s "$source" "$temporary"; then
+        rm -f -- "$temporary"
+        fail "Migrated staged file differs from source: $destination"
+      fi
+      mv -- "$temporary" "$destination"
+    fi
     chmod "$mode" "$destination"
     return 0
   fi
@@ -82,17 +106,42 @@ log "Staging MI50 kernel config, firmware integration, and pinned coherency patc
 stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" "$USERPATCHES/extensions/mi50-amdgpu.sh" 0644
 stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
   "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" 0644
-stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644
+# Migrate only exact family overrides emitted by known MI50 builder revisions.
+# The exact family config at builder commit
+# 8081d83bccc947a0bece035b031ba8da0fc3ae9c is recorded by the retained
+# four-thread kernel-stage attestation; arbitrary differences still fail closed.
+stage_file "$FAMILY_SOURCE" "$FAMILY_TARGET" 0644 87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92 10dd912d007ddce7e21e471829f378276093df4c5cca23a86a4d1ff13dfda40d 8ace0a06c74627596fc8cfffc5826770ea2412e3eee7f7da75297f7989a1f4c7
 grep -Fqx "    declare -g KERNELBRANCH=\"$KERNEL_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin $KERNEL_SOURCE_REF"
 grep -Fqx "    declare -g BOOTBRANCH=\"$UBOOT_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin Radxa U-Boot $UBOOT_SOURCE_REF"
+grep -Fqx "    declare -g BOOTSOURCE=\"$MI50_UBOOT_SOURCE_URL\"" "$FAMILY_TARGET" \
+  || fail "RK3588 family config does not select pinned Radxa U-Boot source $MI50_UBOOT_SOURCE_URL"
+grep -Fq 'function post_family_config__900_mi50_restore_pinned_radxa_uboot()' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config is missing the late MI50 U-Boot override hook'
+grep -Fq 'declare -g BOOT_SCENARIO="spl-blobs"' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the spl-blobs boot scenario'
+grep -Fq "MI50_RK3588_CORE_UBOOT_CUSTOM_POSTPROCESS=\"\$(declare -f uboot_custom_postprocess)\"" "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not snapshot the core U-Boot postprocessor'
+grep -Fq "MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM=\"\$(declare -f write_uboot_platform)\"" "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not snapshot the core U-Boot platform writer'
+grep -Fq "MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM_MTD=\"\$(declare -f write_uboot_platform_mtd)\"" "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not snapshot the core U-Boot MTD writer'
+grep -Fq 'function mi50_restore_rk3588_core_uboot_hooks()' "$FAMILY_TARGET" \
+  || fail 'RK3588 family config is missing its safe core-hook restore helper'
+grep -Fq "eval \"\$MI50_RK3588_CORE_UBOOT_CUSTOM_POSTPROCESS\"" "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the core U-Boot postprocessor'
+grep -Fq "eval \"\$MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM\"" "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the core U-Boot platform writer'
+grep -Fq "eval \"\$MI50_RK3588_CORE_WRITE_UBOOT_PLATFORM_MTD\"" "$FAMILY_TARGET" \
+  || fail 'RK3588 family config does not restore the core U-Boot MTD writer'
 grep -Fqx "    declare -g RKBIN_GIT_REF=\"$RKBIN_SOURCE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin rkbin $RKBIN_SOURCE_REF"
 grep -Fqx "    declare -g MAINLINE_FIRMWARE_BRANCH=\"$MI50_LINUX_FIRMWARE_REF\"" "$FAMILY_TARGET" \
   || fail "RK3588 family config does not pin linux-firmware $MI50_LINUX_FIRMWARE_REF"
-grep -Fqx "    declare -g ARMBIAN_FIRMWARE_BRANCH=\"$MI50_ARMBIAN_FIRMWARE_REF\"" "$FAMILY_TARGET" \
-  || fail "RK3588 family config does not pin Armbian firmware $MI50_ARMBIAN_FIRMWARE_REF"
+if grep -Eq '^[[:space:]]*(declare[[:space:]].*|export[[:space:]]+)?ARMBIAN_FIRMWARE_BRANCH=' "$FAMILY_TARGET"; then
+  fail "ARMBIAN_FIRMWARE_BRANCH is readonly before the userpatch family config is sourced; pass its pin through compile.sh CLI arguments"
+fi
 mi50_retire_kernel_userpatches "$CLEAN" "$KERNEL_USERPATCH_DIR"
 
 log 'Writing a dedicated headless Armbian profile.'

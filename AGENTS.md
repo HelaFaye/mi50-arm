@@ -59,7 +59,7 @@ Applies to forks and to copied/vendored code, submodules, patches, generated cod
 
 This repository targets AMD Instinct MI50/gfx906 acceleration from ARM64 hosts, especially RK3588/Orange Pi 5 Plus, through kernel, ROCm, Vulkan, and llama.cpp integration.
 
-- Do not make a maintainer-operated persistent self-hosted GitHub Actions runner a prerequisite for image CI. Prefer managed ephemeral compute when its RAM, disk, timeout, workspace continuity, artifact retention, and cost are explicitly validated. Keep the local one-shot builder documented. Do not install a third-party GitHub App, authorize external repository access, enable paid compute, or add an external image-upload destination without explicit user authorization.
+- For image work that exceeds free GitHub-hosted CI resources, prefer a one-shot local build orchestrator that snapshots immutable source pins, requires successful free-CI evidence for the exact source SHA, reuses those CI results as validation gates, and produces the audited artifacts locally. Do not make a maintainer-operated persistent self-hosted runner, third-party runner App, paid compute, or external image-upload destination a prerequisite without explicit user authorization.
 
 - Read the current `README.md`, branch-specific plan/testing notes, build scripts, overlay manifests, and source patch provenance before changing compatibility code. Record the exact kernel, distro/toolchain, ROCm, Mesa, llama.cpp, GPU and host revisions.
 - Keep ARM64 cross-compilation, x86-64 host tests, QEMU guest tests, and real RK3588+MI50 execution as separate evidence categories. QEMU can test generic ARM64 userspace/kernel paths; it cannot emulate the gfx906 GPU, its VRAM, PCIe behavior, KFD, or ROCm execution.
@@ -115,6 +115,13 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   `rockchip64.conf`. Keep the Linux 6.18.70 commit pin explicit and verify
   that the Armbian build log records the userpatches family file and selected
   `KERNELBRANCH`.
+- Armbian's `ARMBIAN_FIRMWARE_BRANCH` is declared readonly in
+  `do_main_configuration()` before the userpatch family file is sourced.
+  Pin it with `ARMBIAN_FIRMWARE_BRANCH=commit:<sha>` as an early
+  `compile.sh` key/value argument on every command that sources Armbian
+  configuration; the CLI carries that argument into the Docker relaunch.
+  Never redeclare it in a family override. Verify the selected ref in the
+  Armbian build log and component audit.
 - New ROCm prefixes must use path-independent
   `PREFIX_INPUTS_SHA_VERSION=2` input digests. Reuse an unversioned legacy
   prefix only through the validated Carbide adapter, with the exact original

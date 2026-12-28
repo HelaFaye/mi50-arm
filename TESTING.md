@@ -206,83 +206,336 @@ The immediately preceding exact-image QEMU run [#50524359016](https://github.com
 Keep the image alpha/hardware-untested. The physical 3/3 Orange Pi cold-boot gate, MI50 PCIe/BAR allocation, AMDGPU/KFD, HIP parity and inference remain outstanding and separate.
 
 
-## 2026-12-27 — staged headless MI50 bring-up pipeline
+## 2026-12-27 — local headless MI50 build orchestration
 
-A separate manual-only workflow defines four serial stages: kernel, boot
-chain, full firmware, and final headless image. Each component stage runs the
-pinned Armbian artifact command, retains its build log, and requires its own
-component audit to pass before writing a SHA-256-bound attestation.
-Downstream stages validate prior reports, package hashes, MI50 and Armbian
-source commits, source-pin manifest digest, run ID/attempt, and hashed runner
-identity. The firmware stage explicitly supplies both firmware refs because
-Armbian's firmware-full artifact path does not load the board profile. Its
-Armbian firmware source is fetched without checking out the selected revision;
-the audit verifies the pinned commit object and exact `git archive`
-invocation. Linux firmware is checked out at its pinned SHA.
+The former `.github/workflows/mi50-headless-bringup.yml` was retired because
+its four build stages required a repository self-hosted runner and the
+repository had none configured. Manual run
+[#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078) was pinned
+to `6fa1dfe51b107de60c3aadbc65df94ae3a27462b`: its input-validation job passed,
+but kernel job 161105906820 remained queued with `runner_id: 0`. The
+Settings → Actions → Runners page explicitly showed “There are no runners
+configured.” No component build, component audit, image build, or publication
+occurred.
 
-PR [#30](https://github.com/HelaFaye/mi50-arm/pull/30) merged to `main` on
-2026-12-27 as
-[`9774a18138f35c9d14da9d0838f98688ae65f287`](https://github.com/HelaFaye/mi50-arm/commit/9774a18138f35c9d14da9d0838f98688ae65f287).
-The workflow is active on the default branch (workflow ID `470198282`).
-To dispatch manually, select `main` as the workflow dispatch ref.
-Manual run [#3](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078)
-was dispatched with `main` selected at source commit
-`6fa1dfe51b107de60c3aadbc65df94ae3a27462b`. Its input-validation job passed.
-The kernel job [161105906820](https://github.com/HelaFaye/mi50-arm/actions/runs/52102294078/job/161105906820)
-remains queued with the exact labels `self-hosted`, `linux`, `x64`, and
-`mi50-image-builder`; GitHub reports `runner_id: 0` and an empty
-`runner_name`. On 2026-12-27, the repository **Settings → Actions → Runners**
-page was inspected and explicitly displayed **“There are no runners configured.”**
-The confirmed blocker is that no repository self-hosted runner is registered,
-not that a kernel build is taking an unusually long time. No component build,
-component audit, final image build, or image publication has started.
+The replacement is `scripts/run-mi50-headless-bringup-local.sh`. It resolves
+the latest commit of the selected branch (default `main`), creates/reuses a
+clean detached source snapshot under the builder root, reads that snapshot's
+immutable `armbian/config/mi50-bringup-source-pins.env`, and verifies the
+standard `ci.yml` workflow passed for the exact source SHA. It then runs the
+existing Armbian kernel, boot-chain, firmware, and image helpers sequentially
+on one local host. No self-hosted Actions runner, third-party Actions app, or
+paid compute is required.
 
-The maintainer has rejected operating a self-hosted runner. Do not
-provision/register one or dispatch another run using this workflow. Run #3
-cannot progress under its current `self-hosted` labels. A candidate
-replacement is the managed Ubicloud `ubicloud-standard-16` runner
-(16 vCPUs, 64 GiB RAM, 300 GiB disk), with all four stages sequenced as steps
-in one ephemeral job to preserve the Armbian checkout and attestation identity.
-This requires approval to install the provider's GitHub App and use billable
-compute; its 16-vCPU standard rate is $0.010/minute with a $2.50 monthly
-credit, while premium runners are enabled by default at a higher rate. No
-provider integration has been authorized or made. See
-[docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md) for the resource, timeout,
-and artifact-storage analysis. Do not weaken build gates, publish an image,
-or upload it to an external destination without explicit authorization.
+The local CI-evidence gate requires successful exact-commit results for:
+- `checks` (including shell/static contracts and the headless build tests);
+- ARM64 QEMU discovery/KFD ABI and Resolute support tests;
+- ARM64 AMDGPU TTM object compilation against Linux v6.18;
+- the native ARM64 Resolute image customizer test.
 
-Standard CI first failed at commit
-`e1854d01e1e36bd433f8d66849ca32157fdbc96d` in run
-[52102569735](https://github.com/HelaFaye/mi50-arm/actions/runs/52102569735)
-because the documentation assertion no longer matched the escaped Markdown
-code spans. The first correction, commit
-`6414205e167f6f893a9e00135a11bd1ed400bbe0`, removed those escapes but run
-[52142123010](https://github.com/HelaFaye/mi50-arm/actions/runs/52142123010)
-still failed the same assertion because the wording used “selecting” rather
-than the exact documented instruction “select `main` as the workflow dispatch
-ref.” This update aligns the procedure with that assertion.
-In run 52142123010, the native ARM64 Resolute customizer job passed; the QEMU
-discovery/KFD and AMDGPU TTM jobs were still in progress at the latest
-inspection. The docs assertion is the only failing step reported in the
-`checks` job.
+The gfx906 compile workflow is not a prerequisite because the headless image
+contains no ROCm userspace. Inspection of the successful standard CI and gfx906
+runs found no uploaded reusable workflow artifacts. Their results are
+pass/fail evidence, not downloadable kernel/boot-chain/image payloads. The
+standalone `amdgpu_ttm.o` compile result is not reused as an Armbian kernel
+package: the actual package must be built with the pinned Armbian profile,
+configuration, and patch stack. The CI run and required job IDs are written
+to `ci-evidence.json`, hashed into the final image manifest, and included in
+the local report.
 
-The gfx906 workflow for commit `6414205`,
-[run 52142122985](https://github.com/HelaFaye/mi50-arm/actions/runs/52142122985),
-had both x86_64 and ARM64 libdrm builds pass; gfx906 HSACO and bitsandbytes
-HIP compilation was still in progress. The full self-hosted MI50
-ROCm/PyTorch/bitsandbytes job was skipped. These checks do not prove physical
-GPU execution.
+The local launcher preflights x86-64 Linux, at least 24 GiB RAM, 120 GiB free
+builder storage, Docker/containerd storage, and loop-mount/sudo access. It has
+a `--check-only` mode. The build remains local-only: it does not create a
+GitHub Release or send artifacts to an external destination. Its first
+successful run will measure actual peak storage and stage timings; those
+measurements remain unknown until the user runs it.
 
-The earlier merge-commit standard CI attempt encountered repeated HTTP 503
-responses while retrieving the pinned Armbian `mountpoints.sh` for an
-existing policy check. `tests/test-mi50-resolute-ci.py` now retries only
-transient HTTP 500/502/503/504 responses with bounded backoff and has a
-regression test confirming HTTP 404 is rejected immediately. That corrected
-policy check passed in the standard CI run on `6fa1dfe`.
+Free-CI baseline used when designing the gate:
+- Standard CI [#52148247913](https://github.com/HelaFaye/mi50-arm/actions/runs/52148247913)
+  on `09bff6e6610f0e03902c9ef9564196005a321129`: completed successfully,
+  including the four required jobs.
+- gfx906 compile [#52148247953](https://github.com/HelaFaye/mi50-arm/actions/runs/52148247953)
+  on the same commit: completed successfully. It is informational for this
+  headless image and is not a gate.
+- The first local run was started on 2026-12-27 using builder root
+  `/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7/mi50-builder`.
+  The exact-source CI-evidence gate passed, and the component helper cloned
+  Armbian at `3342199060c4d79079e2bca39b31ef089697429a` and staged the
+  headless profile. It stopped before invoking the kernel build because plain
+  `git apply --check` rejected the zero-context Docker `.tmp` patch. No
+  kernel, boot-chain, firmware package, or image was built. The user's existing
+  source snapshot and staged Armbian checkout are preserved; do not delete or
+  clean them to recover from this pre-build failure.
+- The zero-context patch was fixed in commit
+  `a193b3ee1e448be2e973ae240483fdebfb8884ac`. Standard CI run
+  [#52158494372](https://github.com/HelaFaye/mi50-arm/actions/runs/52158494372)
+  passed all four required jobs, including the regression that exercises
+  normal apply/check/reverse against an exact excerpt from the pinned Armbian
+  source.
+- No physical Orange Pi 5 Plus boot or MI50 GPU qualification is implied.
 
-`tests/test-mi50-headless-bringup-ci.py` checks immutable source pins,
-stage gates, workflow sequencing, documentation, and non-publication
-contracts. The manual headless run remains the first real component build
-attempt; component outputs and audits, final image, peak disk consumption,
-and stage timings remain unmeasured. No physical Orange Pi 5 Plus or MI50
-qualification is implied.
+The standard `ci.yml` workflow now runs
+`tests/test-mi50-headless-ci-evidence.py` to cover successful evidence,
+wrong-SHA rejection, pending/failed jobs, mismatched job SHAs, and refusal to
+overwrite prior evidence. `tests/test-mi50-headless-bringup-ci.py` validates
+the local orchestration, immutable pins, sequential component audits, and
+manifest/evidence binding.
+
+
+### 2026-12-27 — first local build attempt: patch-application blocker
+
+The local preflight passed on source commit `e974f24de0e050d130b8ac3c98c296206d11502d`
+with 30 GiB RAM and 125 GiB free builder storage. Standard CI run
+[#52153978137](https://github.com/HelaFaye/mi50-arm/actions/runs/52153978137)
+passed all four required jobs and its exact-SHA evidence was written locally.
+
+The first local component stage cloned the pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a`, staged the headless profile,
+then stopped at the Docker `.tmp` compatibility patch's
+`git apply --check`. The target source line was identical to the patch's
+old line; the hunk had zero context, which ordinary `git apply` rejects by
+default. No component compilation or image assembly began.
+
+The fix adds the surrounding lines from the pinned Armbian
+`lib/functions/host/mountpoints.sh` excerpt and a regression that initializes
+a temporary Git checkout, checks/applies/reverse-checks the patch using
+ordinary `git apply`, then verifies the original fixture is restored. The
+regression is part of standard `ci.yml`; it must pass on the revised PR head
+before the local build is retried. The previous source snapshot and generated
+Armbian checkout under the builder root are retained and must not be removed
+as a cleanup shortcut.
+
+
+### 2026-12-27 — second local build attempt: readonly firmware pin blocker
+
+The corrected source revision `a193b3ee1e448be2e973ae240483fdebfb8884ac`
+passed `--check-only` with 30 GiB RAM and 194 GiB free builder storage.
+Standard CI run
+[#52158494372](https://github.com/HelaFaye/mi50-arm/actions/runs/52158494372)
+passed all four required jobs and its exact-source evidence was accepted.
+
+The local kernel-stage invocation successfully applied the context-anchored
+Armbian `.tmp` patch, mounted its dedicated scratch filesystem, entered the
+Armbian Docker build, and staged the headless profile. Armbian then stopped
+while sourcing `userpatches/config/sources/families/rockchip-rk3588.conf`:
+`ARMBIAN_FIRMWARE_BRANCH` had already been declared readonly by
+`do_main_configuration()` in the pinned framework before userpatch family
+configuration was sourced. The family override's attempt to redeclare that
+variable caused the shell to exit before kernel compilation began. No kernel
+package, boot-chain artifact, firmware package, or image was produced.
+
+The correction removes `ARMBIAN_FIRMWARE_BRANCH` from the family override
+and passes its immutable `commit:<sha>` value as an early `compile.sh` CLI
+parameter for kernel, U-Boot, firmware, and final-image commands. Armbian's
+pinned CLI parses and applies key/value parameters before the readonly
+declaration and carries those parameters into its Docker relaunch. The
+component auditor now verifies the selected pin in each Armbian build log.
+A regression sources an exact fixture of the pinned readonly declaration
+followed by the real family override, proving that the early value survives
+without a readonly-variable error.
+
+The failed run's source snapshot, Armbian checkout, staged files, logs, and CI
+evidence are retained under the builder root. Do not delete or clean them as
+a recovery shortcut. The next MI50 source SHA receives its own isolated
+Armbian checkout. No physical board/GPU qualification is implied.
+
+
+### 2026-12-27 — first kernel build and linked-worktree audit failure
+
+The exact-source preflight passed for MI50 source commit
+`cc82aff216c9cce86785b89d571647857ef26104`, with 30 GiB RAM and 193 GiB
+free storage. Standard CI run
+[#52160481115](https://github.com/HelaFaye/mi50-arm/actions/runs/52160481115)
+passed all four required jobs.
+
+The local Armbian kernel build then completed in approximately 72 minutes,
+producing the Linux 6.18.70 kernel package set, including the RK3588 DTB and
+headers. The component audit recorded seven successful preliminary checks,
+then stopped in source discovery with:
+`FileNotFoundError: Expected exactly one checkout for
+https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git@faea3d7...`.
+It failed before package auditing, artifact recording, and stage attestation.
+No boot-chain, firmware, or image stage started.
+
+The source marker inspection confirmed an Armbian linked worktree whose
+`.git` file points to `cache/git-bare/kernel/.git/worktrees`. The checkout
+is root-owned because Armbian ran inside Docker; Git refused host-user
+inspection under its dubious-ownership protection. The auditor has been
+corrected to use invocation-scoped `safe.directory`, verify the pinned
+`HEAD`, and constrain linked-worktree common directories to Armbian's
+`cache/git-bare` tree. Kernel/U-Boot source URLs remain independently tied to
+the recorded build log or package metadata. A synthetic regression covers a
+bare-cache worktree without an `origin` remote.
+
+Preserve the failed run and all generated artifacts. The next action is to
+run the corrected audit against the retained kernel build output, then create
+the kernel attestation only after every source, configuration, and package
+check passes. Do not rerun the kernel build merely to work around an audit
+discovery error. This result is a software build only; physical Orange Pi 5
+Plus boot and MI50 qualification remain untested.
+
+### 2026-12-27 — kernel audit recovery: output paths and evidence sources
+
+The retained first kernel build produced the Linux 6.18.70 package archive at
+`output/packages-hashed/kernel-rockchip64-current_*.tar`, with individual
+Debian packages in `output/debs/`. The previous auditor incorrectly searched
+`cache/packages-hashed/`. The corrected auditor searches the output paths
+first and keeps the cache path only for older layouts.
+
+The kernel worktree is an Armbian linked worktree backed by
+`cache/git-bare/kernel/.git` and has no `origin` remote. The exact source
+commit is verified from its worktree HEAD. The pinned Armbian framework's
+source-selection code, the RK3588 family's immutable
+`KERNELBRANCH=commit:<sha>`, and the framework's stable-tree URL default
+bind that checkout to the declared source pin; the audit no longer requires
+a URL string that is absent from Armbian's console log.
+
+The exact GTT patch must reverse-check cleanly against the kernel worktree.
+The preserved raw `kernel/command.log` must record both application of the
+GTT patch and compilation of `amdgpu_ttm.o`. The final image gate reads these
+results from the stage-gated, hash-bound kernel audit report.
+
+The auditor inspects ARM64 Debian packages by invoking `dpkg-deb` inside
+a Debian Trixie Docker container. It mounts the package input read-only and
+the temporary extraction directory read-write, running as the host UID/GID.
+The Arch host does not need `dpkg` or `dpkg-deb` installed.
+
+Recovery must use the preserved kernel artifacts and logs, write a new audit
+report, and leave the original failed reports untouched. Only create a kernel
+stage attestation after all source, patch, package metadata, configuration,
+and AMDGPU module checks pass. The boot-chain stage remains blocked until
+that attestation is validated.
+
+### 2026-12-27 — retained kernel audit passes; six-thread policy for remaining stages
+
+The preserved Linux 6.18.70 kernel build completed in approximately 72 minutes.
+After correcting the GTT patch path in the auditor, the new report
+`kernel/audit-recovered-v3.json` passed all 21 checks. The canonical patch in
+`patches/` and Armbian's staged `userpatches/kernel/archive/` copy have matching
+SHA-256 hashes, and the staged patch reverse-checks cleanly against the built
+kernel source. The original reports and build output remain preserved.
+
+The initial kernel compile used four threads. From the boot-chain and firmware
+stages onward, the component runner and final-image runner default to six
+threads and reject a lower setting or a request above the host's online logical
+CPU count. `MI50_BUILD_THREADS` can raise the count. The selected thread count
+is recorded in each component audit and attestation; the stage gate preserves
+the already-completed four-thread kernel but requires at least six for
+boot-chain and firmware. The final image manifest records its thread count.
+
+`MI50_ARMBIAN_BUILD_ROOT` allows the later stages to reuse the existing pinned
+Armbian checkout under `ArmbianOPi5P/` rather than creating a duplicate checkout
+for a newer MI50 orchestration-script commit. Both component and image runners
+still verify the Armbian origin, exact framework commit, and tracked-file state.
+
+The exact-head standard CI gate was queued while the GTT audit correction was
+being checked. No boot-chain, firmware, or image stage should start until the
+latest source head's four required standard-CI jobs have passed and the kernel
+stage has a valid attestation. Physical Orange Pi 5 Plus and MI50 qualification
+remain untested.
+
+The staged attestation now separates `mi50_arm_commit` (the original platform
+source identity) from `builder_commit` (the exact runner revision that built the
+component). This permits a preserved kernel built from the earlier commit to
+remain in the same audited run while boot-chain and firmware use the corrected
+six-thread builder revision. The image stage resolves the kernel audit report
+through the hash-bound kernel attestation rather than assuming its filename is
+`audit.json`.
+
+### 2026-12-28 — guarded local resume of the retained kernel build
+
+The recovered kernel audit at `kernel/audit-recovered-v3.json` passed 21/21
+checks, including byte-identical canonical/staged GTT patch hashes and a clean
+reverse-check against the built Linux source. The kernel artifacts remain the
+original Linux 6.18.70 output; no kernel rebuild was started.
+
+Added `attest-mi50-bringup-component.py` to create a stage attestation from an
+already completed passing report. It binds the source, builder and auditor
+commits separately; the run and runner identity; source-pin hash; thread count;
+and SHA-256/size of the audit report, build log and every package artifact.
+It refuses failed reports, changed artifacts and an existing attestation. A
+regression test exercises successful creation and verifies that a second
+attempt cannot overwrite the attestation.
+
+The local launcher now supports `--resume`. It still gates on successful
+standard CI for the current exact branch head, requires the original run ID,
+platform source SHA, existing run directory and existing pinned Armbian
+checkout, and validates the retained kernel attestation before resuming. It
+refuses existing boot-chain, firmware or image stage data. Component stage
+directories are created only after resource, thread-count and prior-attestation
+preflight checks succeed. Boot-chain, firmware and image builds default to six
+threads and record that selection in their audit/attestation or image manifest.
+
+The current branch head's standard CI is still queued. No new local component
+build has started. Once its required four jobs pass, use the documented
+`--resume --check-only` preflight followed by `--resume`; the kernel stage will
+be verified and reused, while only boot-chain, firmware and image are built.
+Physical Orange Pi 5 Plus and MI50 qualification remain untested.
+
+### 2026-12-27 — first boot-chain build: effective U-Boot source mismatch
+
+The local boot-chain Armbian/Docker command successfully compiled and packaged
+U-Boot, but its audit failed 6 of 14 checks. The packaged metadata reported
+upstream `u-boot/u-boot` revision
+`127a42c7257a6ffbbd1575ed1cbaa8f5408a44b3` at `tag:v2026.01`, not the
+required Radxa U-Boot commit
+`39cd993e5d6296635438e84f4576b3a9bf76f86e`. The package also lacked
+`idbloader.img` and `u-boot.itb`. The missing optional `tee-os` Binman
+blob was a warning only and was not the audit cause.
+
+Inspection of pinned Armbian commit
+`3342199060c4d79079e2bca39b31ef089697429a` established that the
+Orange Pi 5 Plus board's `post_family_config` hook changes current builds
+to upstream U-Boot `v2026.01` after the MI50 family override is first read.
+It also replaces the expected boot scenario and unsets the family SPL
+post-processors. A late MI50 hook now runs after that board hook, restores
+the core RK3588 family configuration and SPL post-processing functions, and
+reselects the pinned Radxa source/ref plus `spl-blobs` scenario.
+
+The corrections are committed on `feat/local-headless-bringup`:
+`90f97da6b5f27c4c011e47da635286b801aecc21`,
+`1341345d2f372c8418c2d281257a6b29e3c097f4`,
+`8db75a3997bb977de99a603a40be086bf4da0509`, and regression commit
+`79a36fe389699a1797cbf1cd28bbaf3ab89f4971`, migration commit
+`06865e793ba177dce94cfb62a0ac6644667eaf46`, legacy fixture commit
+`d28f991c67c49c91e93ce61fa2514d74466da785`, and migration regression commit
+`93754c3642417d25543f86e611bd6ab9dfe51fce`,
+`63aed414de3f793df0a3e7cebdb6b6c38b870ecb`,
+`5cf52a01665c4fc8510e450ae80dccf189fcdb50`,
+`c367179044593994afe697dd88be76e6c8d1f2ae`,
+`2b882b408af4e7bee8436f1e311008ddc44efa7c`, and
+`3dbbf09e01990618bb162da528906d025c532f11`. The hook regression models
+the board hook before the late MI50 hook and checks that Radxa source pins,
+the SPL artifact target pair, and the restored writer functions are effective.
+The staging-helper regression executes the actual extracted shell function:
+the exact prior family file is upgraded, while unknown or locally modified
+staged content is rejected and remains unchanged. The legacy fixture's
+SHA-256 is `87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92`.
+
+Local validation on the x86-64 Arch builder then completed successfully:
+the exact branch snapshot `bc5e45020af0a11f574bc3cdbe093b2fc2399625` was
+clean, the shell syntax check passed, and both
+`tests/test-mi50-headless-bringup-ci.py` and
+`tests/test-mi50-headless-ci-evidence.py` passed all checks. The preparation
+helper migrated the already-staged family override after its SHA-256 matched
+the exact legacy fixture, and successfully restaged the headless profile and
+image provenance. This was staging and regression validation only; no new
+Armbian component build was started. The first next step is to re-audit the
+retained kernel package/logs in a fresh run directory using the new builder
+commit, create a new kernel attestation, and verify the kernel stage gate
+before starting the six-thread boot-chain build.
+
+
+
+Failed run evidence is retained at
+`mi50-bringup-runs/local-20261227T195950Z-1619137-1-cc82aff216c9cce86785b89d571647857ef26104/bootchain`.
+Preserve it unchanged. Start the corrected attempt under a new immutable
+source snapshot and new run ID/run directory. Re-audit and re-attest the
+already-built kernel output against the new builder commit; do not spend
+another kernel build unless the audit establishes a real kernel issue. Only
+after the new boot-chain audit and attestation pass may firmware and image
+stages proceed. User authorized bypassing the failed exact-head CI gate for
+this local build; that authorization does not waive component audits,
+attestations, provenance checks, or physical-hardware qualification. No
+firmware package, final image, physical RK3588 boot, or MI50 GPU runtime
+qualification has yet passed.

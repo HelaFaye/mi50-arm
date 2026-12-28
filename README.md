@@ -106,6 +106,8 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `experiments/therock/` | Immutable TheRock source pin, upstream capability audit, feature allowlist, build procedure, and migration gates |
 | `docs/PATCH-PROVENANCE.md` | Project patch sources, authorship, upstream references, and validation limits |
 | `scripts/run-mi50-resolute-image-local.sh` | Local-first Resolute Orange Pi 5 Plus core-image builder with resource preflight, rootfs audit, hashes and alpha manifest |
+| `scripts/run-mi50-headless-bringup-local.sh` | Pulls an exact source snapshot, gates on passing free-CI evidence, then builds/audits the headless kernel, RK3588 boot chain, firmware and image locally |
+| `scripts/verify-mi50-headless-ci-evidence.py` | Verifies exact-commit standard CI jobs and writes the provenance record included in the headless image manifest |
 | `scripts/rocm-env.sh` | Environment for the self-built ROCm (includes the non-coherent-host setting) |
 | `patches/0001-…` | Experimental amdgpu patch: write-combined GTT on non-coherent hosts |
 | `armbian/extensions/mi50-amdgpu.sh` | Armbian build extension that enables amdgpu + KFD (stock Armbian kernels have neither) |
@@ -170,6 +172,41 @@ the Carbide inference engine or OmniCortex Studio. The first audited image is
 an alpha pre-release (70/100) with physical board and GPU gates explicitly
 marked untested. See [docs/RELEASE-READINESS.md](docs/RELEASE-READINESS.md).
 
+
+## Build the headless Orange Pi 5 Plus bring-up image
+
+The headless diagnostic image excludes ROCm userspace and is built locally;
+it does not require a persistent GitHub Actions runner. The one-shot launcher
+fetches the selected `mi50-arm` branch (default `main`), reads the committed
+immutable source pins, verifies the required standard-CI jobs for that exact
+commit, then runs the four Armbian build/audit stages locally. It records the
+CI run and required job IDs in the image manifest. The current free-CI
+workflows do not upload reusable kernel/image binaries, so CI results are
+reused as validation evidence rather than pretending a compile-test object is
+a complete Armbian kernel package.
+
+Download the launcher and preflight:
+
+```bash
+curl -fsSLo run-mi50-headless-bringup-local.sh \
+  https://raw.githubusercontent.com/HelaFaye/mi50-arm/main/scripts/run-mi50-headless-bringup-local.sh
+
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  bash ./run-mi50-headless-bringup-local.sh --check-only
+```
+
+Run the build after preflight passes:
+
+```bash
+MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
+  bash ./run-mi50-headless-bringup-local.sh
+```
+
+The host needs Linux x86-64, 24 GiB RAM, at least 120 GiB free builder storage,
+Docker storage capacity, and sudo access for the temporary loop-mounted
+Armbian workspace. Arch Linux is supported via Armbian's Debian Trixie Docker
+build path. The image and audit outputs remain local; there is no release or
+external upload step. See [docs/MI50-IMAGE-CI.md](docs/MI50-IMAGE-CI.md).
 
 ## Experimental native ARM64 TheRock track
 
