@@ -79,6 +79,15 @@ def main() -> int:
             if actual != wanted:
                 raise SystemExit(f"{stage}: {key} mismatch: expected {wanted!r}, found {actual!r}")
 
+        # The already-completed initial kernel build is retained at four
+        # threads; all subsequent local component builds require six or more.
+        build_threads = attestation.get("build_threads")
+        minimum_threads = 4 if stage == "kernel" else 6
+        if isinstance(build_threads, bool) or not isinstance(build_threads, int) or build_threads < minimum_threads:
+            raise SystemExit(
+                f"{stage}: build_threads must be an integer >= {minimum_threads}; found {build_threads!r}"
+            )
+
         audit_path = Path(attestation.get("audit_report", ""))
         if not audit_path.is_file() or not inside(audit_path, stage_dir):
             raise SystemExit(f"{stage}: audit report missing or outside its stage directory")
@@ -89,6 +98,8 @@ def main() -> int:
             raise SystemExit(f"{stage}: audit report schema/stage mismatch")
         if audit.get("component_status") != "PASS":
             raise SystemExit(f"{stage}: component audit is not PASS")
+        if audit.get("details", {}).get("build_threads") != build_threads:
+            raise SystemExit(f"{stage}: audit/attestation build thread count mismatch")
         if audit.get("repo_commit") != args.repo_commit or audit.get("armbian_commit") != args.armbian_commit:
             raise SystemExit(f"{stage}: audit report source commit mismatch")
         if str(audit.get("run_id")) != str(args.run_id):
