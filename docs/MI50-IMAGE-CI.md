@@ -116,8 +116,17 @@ For the December 27, 2026 retained kernel run, its original platform/build
 identity is `cc82aff216c9cce86785b89d571647857ef26104`, run ID
 `local-20261227T195950Z-1619137`, attempt `1`, and pinned Armbian framework
 `3342199060c4d79079e2bca39b31ef089697429a`. The kernel used four threads.
-After pulling the current branch snapshot, generate a fresh report and recovered
-attestation without rebuilding it:
+First pull the current exact branch snapshot. This preflight will stop before
+any build while standard CI is queued, but it leaves the immutable source
+snapshot available for the recovery audit:
+
+```bash
+export MI50_SOURCE_REF=feat/local-headless-bringup
+bash ./run-mi50-headless-bringup-local.sh --check-only
+```
+
+Then generate a fresh report and recovered attestation without rebuilding the
+kernel:
 
 ```bash
 PLATFORM_COMMIT=cc82aff216c9cce86785b89d571647857ef26104
