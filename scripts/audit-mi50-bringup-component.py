@@ -76,7 +76,7 @@ def firmware_cache_command_log_evidence(
 
     tag_match = re.fullmatch(
         r"(?P<generation>[0-9]+)-SA(?P<armbian>[0-9a-f]{4})"
-        r"-SM(?P<linux>[0-9a-f]{4})-B(?P<framework>[0-9a-f]{5})"
+        r"-SM(?P<linux>[0-9a-f]{4})-B(?P<framework>[0-9a-f]{4})"
         r"-R(?P<release>[A-Za-z0-9]+)",
         original_hash,
     )
