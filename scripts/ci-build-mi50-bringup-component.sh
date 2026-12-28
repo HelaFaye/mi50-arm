@@ -12,6 +12,9 @@ esac
 
 REPO_ROOT=$(git -C "$(dirname -- "$0")/.." rev-parse --show-toplevel)
 REPO_SHA=$(git -C "$REPO_ROOT" rev-parse HEAD)
+BUILD_SOURCE_SHA=$(printenv MI50_BUILD_SOURCE_COMMIT 2>/dev/null || true)
+[ -n "$BUILD_SOURCE_SHA" ] || BUILD_SOURCE_SHA=$REPO_SHA
+[[ "$BUILD_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "MI50_BUILD_SOURCE_COMMIT must be a full 40-character SHA: $BUILD_SOURCE_SHA"
 [ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || fail 'mi50-arm checkout must be clean and committed'
 EXPECTED_SHA=$(printenv GITHUB_SHA 2>/dev/null || true)
 [ -n "$EXPECTED_SHA" ] || EXPECTED_SHA=$REPO_SHA
@@ -74,7 +77,7 @@ esac
 if [ -n "$REQUIRED_STAGES" ]; then
   python3 "$REPO_ROOT/scripts/verify-mi50-bringup-stage-gates.py" \
     --run-dir "$RUN_ROOT" --stages "$REQUIRED_STAGES" \
-    --repo-commit "$REPO_SHA" --armbian-commit "$ARMBIAN_REF" \
+    --repo-commit "$BUILD_SOURCE_SHA" --armbian-commit "$ARMBIAN_REF" \
     --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --runner-name "$RUNNER_NAME"
 fi
 
@@ -260,11 +263,11 @@ python3 "$REPO_ROOT/scripts/audit-mi50-bringup-component.py" \
   --stage "$STAGE" --repo-root "$REPO_ROOT" --build-root "$CLEAN" \
   --build-log "$STAGE_DIR/armbian-build.log" --command-log "$STAGE_DIR/command.log" \
   --report "$STAGE_DIR/audit.json" --build-threads "$BUILD_THREADS" \
-  --repo-commit "$REPO_SHA" --run-id "$RUN_ID"
+  --repo-commit "$BUILD_SOURCE_SHA" --builder-commit "$REPO_SHA" --run-id "$RUN_ID"
 
 export MI50_STAGE="$STAGE" MI50_STAGE_DIR="$STAGE_DIR" MI50_RUN_ROOT="$RUN_ROOT"
 export MI50_RUN_ID="$RUN_ID" MI50_RUN_ATTEMPT="$RUN_ATTEMPT"
-export MI50_REPO_SHA="$REPO_SHA" MI50_ARMBIAN_REF="$ARMBIAN_REF"
+export MI50_REPO_SHA="$BUILD_SOURCE_SHA" MI50_BUILDER_COMMIT="$REPO_SHA" MI50_ARMBIAN_REF="$ARMBIAN_REF"
 export MI50_RUNNER_NAME="$RUNNER_NAME" MI50_RUNNER_FINGERPRINT="$RUNNER_FINGERPRINT"
 export MI50_PINS_SHA256="$PINS_SHA256" MI50_BUILD_THREADS="$BUILD_THREADS"
 python3 - <<'PY'
@@ -312,6 +315,7 @@ attestation = {
     "runner_name": os.environ["MI50_RUNNER_NAME"],
     "runner_fingerprint_sha256": os.environ["MI50_RUNNER_FINGERPRINT"],
     "mi50_arm_commit": os.environ["MI50_REPO_SHA"],
+    "builder_commit": os.environ["MI50_BUILDER_COMMIT"],
     "armbian_commit": os.environ["MI50_ARMBIAN_REF"],
     "source_pins_sha256": os.environ["MI50_PINS_SHA256"],
     "build_threads": int(os.environ["MI50_BUILD_THREADS"]),
