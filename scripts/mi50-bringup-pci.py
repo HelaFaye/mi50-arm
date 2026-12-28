@@ -145,6 +145,51 @@ def parse_pci_rom(data: bytes) -> dict[str, Any]:
     return result
 
 
+def ensure_debugfs_readonly(root: Path) -> dict[str, Any]:
+    """Mount debugfs read-only on the real target if it is not already mounted."""
+    mountpoint = root / "sys/kernel/debug"
+    if root != Path("/"):
+        return {"status": "fixture-root; mount not attempted"}
+    try:
+        if not mountpoint.is_dir():
+            return {"status": "unavailable", "reason": "debugfs mountpoint directory is absent"}
+        if os.path.ismount(mountpoint):
+            return {"status": "already-mounted", "mount_readonly": None}
+        result = subprocess.run(
+            ["mount", "-t", "debugfs", "-o", "ro", "debugfs", str(mountpoint)],
+            text=True, errors="replace", capture_output=True, timeout=10, check=False,
+        )
+        if result.returncode != 0:
+            return {
+                "status": "mount-failed",
+                "returncode": result.returncode,
+                "stderr": result.stderr.strip()[-1000:],
+                "note": "No read/write mount fallback is attempted.",
+            }
+        return {
+            "status": "mounted-read-only" if os.path.ismount(mountpoint) else "mount-command-returned-but-not-mounted",
+            "mount_readonly": True,
+        }
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "mount-failed", "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def debugfs_mount_readonly(root: Path) -> bool | None:
+    if root != Path("/"):
+        return None
+    try:
+        for line in (root / "proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+            fields = line.split()
+            if len(fields) < 10 or fields[4] != "/sys/kernel/debug" or "-" not in fields:
+                continue
+            separator = fields.index("-")
+            if separator + 1 < len(fields) and fields[separator + 1] == "debugfs":
+                return "ro" in fields[5].split(",")
+    except OSError:
+        return None
+    return None
+
+
 def collect_snapshot(bdf: str, root: Path, output_dir: Path) -> dict[str, Any]:
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     device = root / "sys/bus/pci/devices" / bdf
@@ -176,8 +221,10 @@ def collect_snapshot(bdf: str, root: Path, output_dir: Path) -> dict[str, Any]:
             "note": "PCI ROM sysfs attribute is not exposed.",
         }
 
-    cached_roms: list[dict[str, Any]] = []
+    debugfs_mount = ensure_debugfs_readonly(root)
     debugfs_root = root / "sys/kernel/debug/dri"
+    debugfs_mount["mount_readonly"] = debugfs_mount_readonly(root) if debugfs_mount.get("status") in {"already-mounted", "mounted-read-only"} else debugfs_mount.get("mount_readonly")
+    cached_roms: list[dict[str, Any]] = []
     if debugfs_root.is_dir():
         for rom_path in sorted(debugfs_root.glob("*/amdgpu_vbios")):
             card = rom_path.parent.name
@@ -217,6 +264,7 @@ def collect_snapshot(bdf: str, root: Path, output_dir: Path) -> dict[str, Any]:
         "vbios_version": vbios_version,
         "pci_rom_sysfs": rom_metadata,
         "amdgpu_vbios_debugfs": {
+            "mount": debugfs_mount,
             "directory_present": debugfs_root.is_dir(),
             "cached_roms": cached_roms,
         },
