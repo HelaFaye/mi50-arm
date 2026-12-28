@@ -527,6 +527,10 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
         )
         return rejected.returncode != 0 and unknown.read_bytes() == unknown_bytes
 
+
+PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED = prior_family_override_migration_is_hash_pinned()
+
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
