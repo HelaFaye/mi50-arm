@@ -38,60 +38,85 @@ apply idempotently to fresh `rocm-6.3.3` checkouts. An earlier version of this
 file called the host-dependent code "ordinary portable C++"; that was wrong.
 Building on real arm64 hardware is still worth doing once; see below.
 
-## 2026-12-28 — RK3588 first-boot BAR and Vega20 VF diagnostics
+## 2026-12-28 — first physical OPi5Plus/MI50 boot and next-image diagnostics
 
-The first physical bring-up report captured the MI50 endpoint as
-`0000:03:00.0 [1002:66a1]`, with PCI `Mem+` but `BusMaster-`, BAR5 assigned
-at `f0200000` (512 KiB), recurring `xgpu_ai_mailbox_trans_msg` activity, and
-no successful AMDGPU initialization or KFD GPU-registration marker in the
-reported dmesg filter. The operator's subsequent analysis identified a
-16 GiB BAR0 and unallocated BAR2 as the primary allocation issue. The raw
-`0xDE5` register read was not present in that first report, so an all-ones
-MMIO return remains a hypothesis, not an observed value.
+The first physical boot enumerated MI50/Vega20 at `0000:03:00.0 [1002:66a1]`
+behind an AMD PCIe switch. The topology report resolves the original link
+warning: the RK3588 root port and the switch's upstream port both negotiated
+Gen3 x4 (8 GT/s x4); the switch's downstream port and GPU endpoint negotiated
+Gen4 x16 (16 GT/s x16). The endpoint link is not the RK3588 uplink.
 
-The pinned Linux 6.18.70 source
-(`faea3d7bf80f735e5d82e7aff9702cf9001fdb07`) confirms the coupling:
-Vega20 VF detection sets the VF capability when bit 0 of
-`mmRCC_IOV_FUNC_IDENTIFIER` is set; a raw `0xffffffff` value also has that
-bit set. `amdgpu_device_set_mcbp()` then forces MCBP on for a detected VF,
-even if `amdgpu.mcbp=0` was selected. Therefore the parameter is not a
-workaround for a false-positive VF classification. PCI `BusMaster-` is
-distinct from `Mem-`; neither it nor an assigned BAR5 resource alone proves
-that the BAR5 register read is returning live device data.
+The same boot report showed:
+- PCI_COMMAND `Mem+` and `BusMaster-` (separate bits; BusMaster- alone is
+  not evidence that CPU MMIO reads are inaccessible);
+- BAR5 assigned at `0xf0200000`, 512 KiB, while BAR0 requested 16 GiB and
+  BAR2 requested 2 MiB and both failed allocation;
+- a 1 GiB prefetchable outbound window in the pinned RK3588 DTS. This is the
+  configured window, not a proven absolute silicon/ATU maximum;
+- AMDGPU entered VEGA20 KMS probe and mapped BAR5, then reported MCBP enabled
+  and recurring `trn=2 ACK should not assert! wait again !` / mailbox
+  callbacks. No `[drm] Initialized amdgpu` completion or KFD gfx906 topology
+  node was present in the supplied report filter (the `/dev/kfd` node existed);
+- VBIOS identity and `resource0_resize` capability mask were not captured;
+  the first report did not contain the raw `mmRCC_IOV_FUNC_IDENTIFIER` value.
+
+The pinned Linux 6.18.70 source confirms the VF/MCBP coupling: a set bit 0 in
+`mmRCC_IOV_FUNC_IDENTIFIER` marks a VF, and `0xffffffff` also sets bit 0;
+`amdgpu_device_set_mcbp()` then forces MCBP on for a detected VF, even if
+`amdgpu.mcbp=0` was selected. No all-ones register read has yet been observed.
+
+The exact Vega20 address is now verified against the pinned headers:
+`NBIO_BASE__INST0_SEG2 = 0x0D20`, plus `mmRCC_IOV_FUNC_IDENTIFIER = 0x00C5`
+(`BASE_IDX 2`) gives dword register index `0x0DE5`, byte offset `0x3794` in
+BAR5. Linux's ReBAR capability mask uses bit 0 = 1 MiB; **bit 8 = 256 MiB**.
+The numeric value written to the sysfs size selector for 256 MiB is `8`,
+which is distinct from the capability-mask bit.
 
 The diagnostic branch
 [`fix/rk3588-mi50-firstboot-diagnostics`](https://github.com/HelaFaye/mi50-arm/tree/fix/rk3588-mi50-firstboot-diagnostics)
-adds:
-- a read-only userspace inventory for PCI Command, BAR0/BAR2/BAR5 resources,
-  Resizable BAR masks, endpoint capability and upstream root-port link state;
-- explicit checker failures for disabled PCI memory decoding, BAR5 unassigned,
-  kernel BAR allocation errors even when sysfs resource flags are zero,
-  missing AMDGPU initialization, missing KFD gfx906 topology, and stuck
-  SR-IOV mailbox acknowledgements;
-- diagnostic-only kernel logging of the raw Vega20 VF register, its
-  all-ones state, PCI Command, and BAR0/BAR2/BAR5 start/end/flags, with no
-  change to VF or MCBP policy.
+now:
+- stages `0002-amdgpu-log-vega20-sriov-detection.patch` beside the existing
+  GTT coherency patch in Armbian's actual `rockchip64-6.18` kernel archive;
+- audits the diagnostic patch's canonical/staged SHA-256, reverse-check
+  against the built kernel source, Armbian patch-application log marker, and
+  `amdgpu_virt.o` plus `amdgpu_device.o` compile markers;
+- installs `scripts/mi50-bringup-pci.py` in the target rootfs; it captures
+  PCI_COMMAND, BAR resources, ReBAR masks, VBIOS sysfs version, PCI ROM
+  presence metadata, and any already-cached `amdgpu_vbios` debugfs ROM;
+- parses the kernel's raw SR-IOV and MCBP diagnostics and writes a protected
+  `/var/log/mi50-bringup/<run-id>/` report automatically from systemd;
+- fsyncs the PCI/kernel/VBIOS baseline before `check-mi50.sh`, Vulkan/ROCm
+  runtime commands and the final isolated BAR5 userspace read;
+- restricts the optional userspace MMIO probe to the derived BAR5 offset
+  `0x3794` and records timeout/signal/all-ones/live-value outcomes without
+  retrying.
 
-Validation:
-- Standard CI exact head `52ac65b`, run
-  [52258099235](https://github.com/HelaFaye/mi50-arm/actions/runs/52258099235):
-  checks passed, including 23/23 `check-mi50.sh` fixtures and 9/9 for each
-  CPU/thread test group. The ARM64 QEMU job was still running at the time of
-  this note.
-- Parent code head `ec6417402eb15c8848b4e0e6c9b3f6fd8ec99612`, run
-  [52258014477](https://github.com/HelaFaye/mi50-arm/actions/runs/52258014477):
-  exact Linux 6.18.70 source patch application and ARM64 compilation passed
-  for `amdgpu_ttm.o`, `amdgpu_virt.o` and `amdgpu_device.o`; standard
-  checks and the Resolute ARM64 customizer passed.
-- These are source/build/fixture checks only. No further local Armbian kernel
-  or image build, physical raw MMIO register read, BAR resize, VBIOS backup
-  or flash, or physical MI50 runtime test has been performed.
+The collection path does not enable or read the PCI ROM sysfs attribute,
+write PCI config, resize a BAR, or flash a VBIOS. Cached debugfs BIOS reads
+are read-only and limited to 2 MiB. No interactive command is required on
+the board to trigger the collection.
 
-Next action is to inspect the preserved first-boot report's
-`13-check-mi50.txt`, `04-pci-inventory.txt`, `06-dmesg.txt`, and
-`05-pcie-tree.txt` before deciding whether a separate diagnostic image is
-needed. Do not rebuild the kernel or alter the VBIOS before the VBIOS ID,
-BAR0/2/5 resource state, ReBAR mask and PCI Command state are established.
+Validation history:
+- Earlier exact-head run `52258418224` completed successfully for standard
+  checks, ARM64 QEMU discovery, the Linux 6.18.70 ARM64 AMDGPU object compile
+  and the Resolute ARM64 customizer. This run predates the integrated image
+  staging/collector additions below; it is not evidence for the current head.
+- Standalone pinned-source ARM64 patch-application/object compile run
+  `52258014477` passed for `amdgpu_ttm.o`, `amdgpu_virt.o` and
+  `amdgpu_device.o`.
+- New synthetic tests in `tests/test-mi50-bringup-pci.py` cover ReBAR bit
+  decoding, PCI_COMMAND bits, BAR inventory, cached VBIOS parsing, read-only
+  ROM policy, and isolated BAR5 live/all-ones reads. They are now wired into
+  x86 checks and ARM64 QEMU; current-head CI has not yet run.
+
+Current state: no new Armbian kernel/image build has been started, no BAR
+resize or VBIOS operation has been performed, and no post-change image has
+been booted on the physical board. PR #31 remains untouched. The next gate is
+exact-head CI on `fix/rk3588-mi50-firstboot-diagnostics`. Only after all
+required jobs pass should the diagnostic kernel/image be built locally using
+the documented six-thread minimum and its retained audit/attestation path.
+Physical evidence must then establish the register value, VBIOS/ReBAR state,
+AMDGPU initialization completion and KFD gfx906 registration.
 
 ## Bugs found by this testing (all fixed)
 
