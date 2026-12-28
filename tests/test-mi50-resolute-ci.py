@@ -284,8 +284,13 @@ for token in (
 for token in (
     "mi50-kernel-object:",
     "ubuntu-24.04-arm",
-    "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz",
+    "https://github.com/gregkh/linux/archive/faea3d7bf80f735e5d82e7aff9702cf9001fdb07.tar.gz",
+    "SUBLEVEL = 70",
+    "patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch",
+    "patches/0002-amdgpu-log-vega20-sriov-detection.patch",
     "amdgpu_ttm.o",
+    "amdgpu_virt.o",
+    "amdgpu_device.o",
     "resolute-arm64-customizer:",
 ):
     if token not in ci_workflow:
