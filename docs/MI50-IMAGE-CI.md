@@ -61,11 +61,16 @@ party Actions app, `gh`, or paid compute. The script:
    these jobs are completed successfully: `checks`, ARM64 QEMU discovery/KFD,
    ARM64 AMDGPU TTM object compilation, and the native ARM64 Resolute
    customizer. Their run and job IDs are written to `ci-evidence.json`.
-4. Runs the existing audited kernel, boot-chain, firmware, and final-image
+4. Runs the audited kernel, boot-chain, firmware, and final-image
    build helpers sequentially on the same local host. Each component produces
    its own log, audit report, package hashes and SHA-256-bound attestation;
    later stages reject missing, failed, stale or mismatched evidence.
-5. Adds the exact-commit free-CI evidence and its SHA-256 to the final image
+5. Uses at least six Armbian build threads by default for component and image
+   stages. Set `MI50_BUILD_THREADS` to a higher integer when the host has that
+   many online logical CPUs; values below six or above the available CPU count
+   are rejected. The original retained kernel stage was built with four
+   threads and is not rebuilt just to change this setting.
+6. Adds the exact-commit free-CI evidence and its SHA-256 to the final image
    manifest. Raw image, compressed image, checksums, manifest, evidence,
    component attestations and logs remain in the local builder root.
 
@@ -100,9 +105,14 @@ MI50_BUILDER_ROOT=/path/to/large-volume/mi50-builder \
 ```
 
 Set `MI50_SOURCE_REF` to another pushed branch when needed; it defaults to
-`main`. Set `GH_TOKEN` or `GITHUB_TOKEN` only if the public GitHub API rate
-limit requires authentication. No GitHub CLI is used and no token is written
-to the repository.
+`main`. Build helpers default to six threads; `MI50_BUILD_THREADS` may raise
+that count but cannot lower it or exceed the host's online logical CPUs.
+`MI50_ARMBIAN_BUILD_ROOT` can point to an existing
+`ArmbianOPi5P/build-mi50-bringup-*` checkout inside the builder's
+`ArmbianOPi5P` directory to resume component work without duplicating the
+pinned Armbian checkout. Set `GH_TOKEN` or `GITHUB_TOKEN` only if the public
+GitHub API rate limit requires authentication. No GitHub CLI is used and no
+token is written to the repository.
 
 ### Local build host requirements
 
