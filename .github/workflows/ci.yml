@@ -132,24 +132,33 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential dwarves flex libelf-dev libncurses-dev \
             libssl-dev xz-utils
-      - name: Download Linux v6.18 source
+      - name: Download the pinned Linux 6.18.70 source
         run: |
           curl --retry 5 --retry-delay 2 --retry-max-time 120 -fsSL \
-            https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz \
-            -o "$RUNNER_TEMP/linux-6.18.tar.xz"
-          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/linux-6.18.tar.xz"
-      - name: Apply the MI50 coherency patch and compile the changed translation unit
+            https://github.com/gregkh/linux/archive/faea3d7bf80f735e5d82e7aff9702cf9001fdb07.tar.gz \
+            -o "$RUNNER_TEMP/linux-6.18.70.tar.gz"
+          mkdir -p "$RUNNER_TEMP/linux-6.18.70"
+          tar -C "$RUNNER_TEMP/linux-6.18.70" --strip-components=1 -xzf "$RUNNER_TEMP/linux-6.18.70.tar.gz"
+          grep -qx 'VERSION = 6' "$RUNNER_TEMP/linux-6.18.70/Makefile"
+          grep -qx 'PATCHLEVEL = 18' "$RUNNER_TEMP/linux-6.18.70/Makefile"
+          grep -qx 'SUBLEVEL = 70' "$RUNNER_TEMP/linux-6.18.70/Makefile"
+      - name: Apply MI50 patches and compile affected AMDGPU objects
         run: |
-          cd "$RUNNER_TEMP/linux-6.18"
+          cd "$RUNNER_TEMP/linux-6.18.70"
+          patch --dry-run -p1 < "$GITHUB_WORKSPACE/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
           patch -p1 < "$GITHUB_WORKSPACE/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch"
+          patch --dry-run -p1 < "$GITHUB_WORKSPACE/patches/0002-amdgpu-log-vega20-sriov-detection.patch"
+          patch -p1 < "$GITHUB_WORKSPACE/patches/0002-amdgpu-log-vega20-sriov-detection.patch"
           make ARCH=arm64 defconfig
           scripts/config --enable DRM --module DRM_AMDGPU
           make ARCH=arm64 olddefconfig
           grep -q 'CONFIG_DRM_AMDGPU=m' .config
           make ARCH=arm64 -j2 modules_prepare
-          make ARCH=arm64 -j2 M=drivers/gpu/drm/amd/amdgpu amdgpu_ttm.o
-          test -s drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.o
-          readelf -h drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.o | grep 'Machine:.*AArch64'
+          make ARCH=arm64 -j2 M=drivers/gpu/drm/amd/amdgpu amdgpu_ttm.o amdgpu_virt.o amdgpu_device.o
+          for object in amdgpu_ttm.o amdgpu_virt.o amdgpu_device.o; do
+            test -s "drivers/gpu/drm/amd/amdgpu/$object"
+            readelf -h "drivers/gpu/drm/amd/amdgpu/$object" | grep 'Machine:.*AArch64'
+          done
   resolute-arm64-customizer:
     name: Execute image customizer on Ubuntu Resolute ARM64
     runs-on: ubuntu-24.04-arm
