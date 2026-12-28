@@ -125,33 +125,52 @@ class Audit:
     ) -> subprocess.CompletedProcess[str]:
         root = mount_root.resolve()
         translated: list[str] = []
+        external_mounts: dict[Path, str] = {}
         for arg in args:
             if isinstance(arg, Path):
                 resolved = arg.resolve()
                 try:
                     relative = resolved.relative_to(root)
-                except ValueError as exc:
-                    raise ValueError(
-                        f"Package inspection path is outside its Docker bind mount: {resolved}"
-                    ) from exc
-                translated.append(
-                    "/audit" if str(relative) == "." else f"/audit/{relative.as_posix()}"
-                )
+                    translated.append(
+                        "/audit" if str(relative) == "." else f"/audit/{relative.as_posix()}"
+                    )
+                    continue
+                except ValueError:
+                    # A built .deb can live under output/debs while extraction
+                    # goes to a fresh temporary directory. Mount only its
+                    # parent directory read-only rather than the whole build.
+                    if not resolved.is_file():
+                        raise ValueError(
+                            f"Package inspection input is outside its Docker bind mount: {resolved}"
+                        )
+                    parent = resolved.parent
+                    if parent not in external_mounts:
+                        external_mounts[parent] = f"/package{len(external_mounts)}"
+                    translated.append(
+                        f"{external_mounts[parent]}/{resolved.name}"
+                    )
             else:
                 translated.append(arg)
+
         self.details.setdefault("package_inspection", {
             "runtime": "docker",
             "image": self.docker_image,
             "tool": "dpkg-deb",
             "host_package_tools_required": False,
         })
-        return self.command([
+        docker_args = [
             "docker", "run", "--rm", "--network", "none",
             "--user", f"{os.getuid()}:{os.getgid()}",
             "--mount", f"type=bind,src={root},dst=/audit",
-            "--workdir", "/audit",
-            self.docker_image, "dpkg-deb", *translated,
+        ]
+        for parent, destination in external_mounts.items():
+            docker_args.extend([
+                "--mount", f"type=bind,src={parent},dst={destination},readonly"
+            ])
+        docker_args.extend([
+            "--workdir", "/audit", self.docker_image, "dpkg-deb", *translated
         ])
+        return self.command(docker_args)
 
     def unpack_deb(self, package: Path, target: Path, mount_root: Path) -> None:
         self.dpkg_deb(mount_root, ["-x", package, target])
