@@ -1040,11 +1040,12 @@ checks = {
         and "No read/write mount fallback is attempted" in PCI_HELPER
         and "fixture-root; mount not attempted" in PCI_HELPER
     ),
-    "PCI helper mounts debugfs read-only only and has no writable fallback": (
-        "ensure_debugfs_readonly" in PCI_HELPER
-        and '["mount", "-t", "debugfs", "-o", "ro", "debugfs"' in PCI_HELPER
-        and "No read/write mount fallback is attempted" in PCI_HELPER
-        and "fixture-root; mount not attempted" in PCI_HELPER
+    "cached VBIOS debugfs reader uses bounded content reads, not inode size": (
+        "read_debugfs_blob" in PCI_HELPER
+        and "stream.read(max_bytes + 1)" in PCI_HELPER
+        and '"reported_inode_size_bytes"' in PCI_HELPER
+        and '"actual_read_size_bytes"' in PCI_HELPER
+        and "if size <= 0" not in PCI_HELPER
     ),
     "collector syncs the PCI/kernel baseline before check/runtime and BAR5 probes": (
         "This is the critical baseline checkpoint" in COLLECTOR
