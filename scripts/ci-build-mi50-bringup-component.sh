@@ -281,6 +281,9 @@ report_path = stage_dir / "audit.json"
 report = json.loads(report_path.read_text(encoding="utf-8"))
 if report.get("component_status") != "PASS":
     raise SystemExit("component audit did not pass; refusing to attest this stage")
+auditor_commit = report.get("details", {}).get("auditor_commit")
+if not isinstance(auditor_commit, str) or len(auditor_commit) != 40 or any(ch not in "0123456789abcdef" for ch in auditor_commit):
+    raise SystemExit("component audit does not record a valid auditor commit")
 
 def digest(path: Path) -> str:
     h = hashlib.sha256()
@@ -316,6 +319,7 @@ attestation = {
     "runner_fingerprint_sha256": os.environ["MI50_RUNNER_FINGERPRINT"],
     "mi50_arm_commit": os.environ["MI50_REPO_SHA"],
     "builder_commit": os.environ["MI50_BUILDER_COMMIT"],
+    "auditor_commit": auditor_commit,
     "armbian_commit": os.environ["MI50_ARMBIAN_REF"],
     "source_pins_sha256": os.environ["MI50_PINS_SHA256"],
     "build_threads": int(os.environ["MI50_BUILD_THREADS"]),
