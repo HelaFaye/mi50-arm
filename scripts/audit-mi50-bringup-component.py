@@ -8,7 +8,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import io
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -47,6 +49,12 @@ class Audit:
         return bool(self.checks) and all(item["status"] == "PASS" for item in self.checks)
 
     def command(self, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        if args and args[0] == "git":
+            # Armbian's Docker build leaves its source checkouts owned by
+            # another uid, and git then refuses to read them ("dubious
+            # ownership"). The audit only reads, so trust them for this
+            # command alone, without touching the user's git config.
+            args = ["git", "-c", "safe.directory=*", *args[1:]]
         return subprocess.run(
             args, cwd=cwd, check=True, text=True, errors="replace",
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -84,15 +92,54 @@ class Audit:
         })
 
     def latest_package(self, pattern: str) -> Path:
-        package_root = self.build_root / "cache/packages-hashed"
-        matches = [p for p in package_root.rglob(pattern) if p.is_file()]
+        # Armbian 3342199 writes artifacts to output/packages-hashed; older
+        # frameworks used cache/packages-hashed. Search both, newest wins.
+        roots = [self.build_root / "output/packages-hashed", self.build_root / "cache/packages-hashed"]
+        matches = [p for root in roots if root.is_dir() for p in root.rglob(pattern) if p.is_file()]
         if not matches:
-            raise FileNotFoundError(f"No package matching {pattern!r} under {package_root}")
+            raise FileNotFoundError(
+                f"No package matching {pattern!r} under " + " or ".join(str(r) for r in roots))
         matches.sort(key=lambda p: (p.stat().st_mtime_ns, str(p)))
         return matches[-1]
 
     def unpack_deb(self, package: Path, target: Path) -> None:
-        self.command(["dpkg-deb", "-x", str(package), str(target)])
+        """Extract a .deb's data archive, with dpkg-deb when the host has it.
+
+        Non-Debian builders (the local launcher runs on any Docker host) have
+        no dpkg-deb, so fall back to reading the ar archive directly: a .deb
+        is `!<arch>` with debian-binary, control.tar* and data.tar*.
+        """
+        if shutil.which("dpkg-deb"):
+            self.command(["dpkg-deb", "-x", str(package), str(target)])
+            return
+        # "r:*" reads plain, gzip, bzip2, xz and, from Python 3.14, zstd.
+        with tarfile.open(fileobj=io.BytesIO(self.deb_member(package, "data.tar")), mode="r:*") as archive:
+            archive.extractall(target, filter="data")
+
+    @staticmethod
+    def deb_member(package: Path, prefix: str) -> bytes:
+        data = package.read_bytes()
+        if not data.startswith(b"!<arch>\n"):
+            raise ValueError(f"{package} is not an ar archive")
+        offset = 8
+        while offset + 60 <= len(data):
+            header = data[offset:offset + 60]
+            name = header[:16].decode("ascii").strip().rstrip("/")
+            size = int(header[48:58].decode("ascii").strip())
+            if name.startswith(prefix):
+                return data[offset + 60:offset + 60 + size]
+            offset += 60 + size + (size % 2)
+        raise ValueError(f"{package} has no {prefix}* member")
+
+    def deb_fields(self, package: Path, fields: list[str]) -> str:
+        """`dpkg-deb -f PACKAGE FIELD...` output, with or without dpkg-deb."""
+        if shutil.which("dpkg-deb"):
+            return self.command(["dpkg-deb", "-f", str(package), *fields]).stdout
+        with tarfile.open(fileobj=io.BytesIO(self.deb_member(package, "control.tar")), mode="r:*") as archive:
+            member = next(m for m in archive.getmembers() if m.name.lstrip("./") == "control")
+            control = archive.extractfile(member).read().decode("utf-8", errors="replace")
+        values = dict(re.findall(r"(?m)^([A-Za-z0-9-]+):[ \t]*(.*)$", control))
+        return "".join(f"{field}: {values[field]}\n" for field in fields if field in values)
 
     def find_git_source(
         self, repository: str, expected_commit: str, *, require_head: bool = True
@@ -106,10 +153,16 @@ class Audit:
             if candidate.is_symlink() or not candidate.is_dir():
                 continue
             try:
-                remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()
-                actual_url = remote.removesuffix(".git").rstrip("/")
-                if actual_url != expected_url:
-                    continue
+                # Armbian's fetch_from_repo fetches by URL into bare repos and
+                # worktrees without naming a remote, so its checkouts usually
+                # have none. The commit SHA is what pins the source; the
+                # stage audits check the requested URL in the build log. A
+                # checkout that does name an origin must name the expected one.
+                remotes = self.command(["git", "-C", str(candidate), "remote"]).stdout.split()
+                if "origin" in remotes:
+                    remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()
+                    if remote.removesuffix(".git").rstrip("/") != expected_url:
+                        continue
                 if require_head:
                     if self.git_commit(candidate) != expected_commit:
                         continue
@@ -215,14 +268,21 @@ class Audit:
         source_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("kernel-build-log", bool(source_text),
                    "Armbian kernel build log was retained", log=str(build_log))
-        kernel_fetch_marker = (
-            f'{pins["MI50_KERNEL_SOURCE_URL"]} kernel:6.18 '
-            f'commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]} yes'
-        )
-        self.check("kernel-source-ref-in-log",
-                   kernel_fetch_marker in source_text,
-                   "Kernel build log records the exact fetch_from_repo source, major/minor and immutable commit",
-                   expected=kernel_fetch_marker)
+        # Lines Armbian 3342199 writes for the kernel source: the configured
+        # KERNELSOURCE/KERNELBRANCH, the fetch of that commit from that URL
+        # (fetch_from_repo; skipped when the commit is already local), and
+        # the revision actually used.
+        url, commit = pins["MI50_KERNEL_SOURCE_URL"], pins["MI50_KERNEL_SOURCE_COMMIT"]
+        kernel_fetch_markers = [
+            f"KERNELSOURCE='{url}'",
+            f"KERNELBRANCH='commit:{commit}'",
+            f"Fetching SHA1 of 'commit' '{commit}' [ {url} ]",
+            f"Using Kernel git revision [ {commit} ",
+        ]
+        missing = [marker for marker in kernel_fetch_markers if marker not in source_text]
+        self.check("kernel-source-ref-in-log", not missing,
+                   "Kernel build log records the pinned source URL, the immutable commit fetched from it, and the revision used",
+                   expected=kernel_fetch_markers, missing=missing)
         patch_name = "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts"
         self.check("gtt-patch-in-log", patch_name in source_text,
                    "Kernel build log records application of the MI50 non-coherent GTT patch",
@@ -240,7 +300,7 @@ class Audit:
             if not image_debs:
                 return
             pkg = image_debs[0]
-            control = self.command(["dpkg-deb", "-f", str(pkg), "Package", "Version", "Architecture"]).stdout
+            control = self.deb_fields(pkg, ["Package", "Version", "Architecture"])
             self.details["kernel_package_control"] = control.strip()
             package_root = extracted / "kernel-image"
             self.unpack_deb(pkg, package_root)

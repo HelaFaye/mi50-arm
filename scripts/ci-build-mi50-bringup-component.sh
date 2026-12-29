@@ -215,8 +215,11 @@ case "$STAGE" in
     ;;
 esac
 
-BUILD_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name '*.log.ans' -newer "$LOG_MARKER" \
-  -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
+# Armbian writes the stage's own log (log-kernel-*, log-uboot-*, ...) and then
+# its Docker wrapper's log (log-docker-*), which is the newest file but holds
+# none of the build. Keep the newest stage log.
+BUILD_LOG=$(find "$CLEAN/output/logs" -maxdepth 1 -type f -name 'log-*.log.ans' ! -name 'log-docker-*' \
+  -newer "$LOG_MARKER" -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1p' | cut -d ' ' -f 2-)
 if [ -z "$BUILD_LOG" ] || [ ! -f "$BUILD_LOG" ]; then
   fail "No fresh Armbian build log was produced for $STAGE"
 fi

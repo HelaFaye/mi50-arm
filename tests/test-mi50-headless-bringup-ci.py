@@ -57,6 +57,82 @@ def nested_worktree_is_found() -> bool:
 NESTED_WORKTREE_FOUND = nested_worktree_is_found()
 
 
+def armbian_style_sources_are_matched() -> bool:
+    """Remote-less Armbian checkouts match by commit; a wrong origin never does."""
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit_remoteless", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    git = lambda *args: subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+    repository = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+    with tempfile.TemporaryDirectory(prefix="mi50-remoteless-test-") as temp:
+        build_root = Path(temp)
+        checkout = build_root / "cache/sources/linux-kernel-worktree/6.18__rockchip64__arm64"
+        checkout.mkdir(parents=True)
+        git("init", "-q", str(checkout))
+        (checkout / "README").write_text("remote-less Armbian worktree\n", encoding="utf-8")
+        git("-C", str(checkout), "add", "README")
+        git("-C", str(checkout), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "fixture")
+        commit = git("-C", str(checkout), "rev-parse", "HEAD")
+        audit = module.Audit("kernel", ROOT, build_root, "test-run")
+        found_without_remote = audit.find_git_source(repository, commit) == checkout
+        git("-C", str(checkout), "remote", "add", "origin", "https://example.invalid/other/linux.git")
+        try:
+            audit.find_git_source(repository, commit)
+            wrong_origin_rejected = False
+        except FileNotFoundError:
+            wrong_origin_rejected = True
+        trusts_foreign_owner = audit.command(["git", "--version"]).args[:3] == ["git", "-c", "safe.directory=*"]
+        return found_without_remote and wrong_origin_rejected and trusts_foreign_owner
+
+
+ARMBIAN_STYLE_SOURCES_MATCHED = armbian_style_sources_are_matched()
+
+
+def deb_unpacks_without_dpkg() -> bool:
+    """The audit's built-in .deb reader extracts data.tar like dpkg-deb -x."""
+    import io
+    import tarfile
+    from unittest import mock
+    spec = importlib.util.spec_from_file_location("mi50_component_audit_deb", ROOT / "scripts/audit-mi50-bringup-component.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def tar_bytes(files: dict[str, bytes], mode: str) -> bytes:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode=mode) as archive:
+            for name, content in files.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+        return buffer.getvalue()
+
+    def ar_member(name: str, body: bytes) -> bytes:
+        header = f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(body):<10}`\n".encode()
+        return header + body + (b"\n" if len(body) % 2 else b"")
+
+    ok = True
+    for mode, member in (("w", "data.tar"), ("w:xz", "data.tar.xz"), ("w:gz", "data.tar.gz")):
+        deb = (b"!<arch>\n" + ar_member("debian-binary", b"2.0\n")
+               + ar_member("control.tar", tar_bytes({"./control": b"Package: t\nVersion: 1.0\nArchitecture: arm64\nDescription: x\n"}, "w"))
+               + ar_member(member, tar_bytes({"./lib/modules/6.18.70/amdgpu.ko.zst": b"module"}, mode)))
+        with tempfile.TemporaryDirectory(prefix="mi50-deb-test-") as temp:
+            package = Path(temp) / "t.deb"
+            package.write_bytes(deb)
+            target = Path(temp) / "root"
+            audit = module.Audit("kernel", ROOT, Path(temp), "test-run")
+            with mock.patch.object(module.shutil, "which", return_value=None):
+                audit.unpack_deb(package, target)
+                fields = audit.deb_fields(package, ["Package", "Version", "Architecture"])
+            ok &= (target / "lib/modules/6.18.70/amdgpu.ko.zst").read_bytes() == b"module"
+            ok &= fields == "Package: t\nVersion: 1.0\nArchitecture: arm64\n"
+    return ok
+
+
+DEB_UNPACKS_WITHOUT_DPKG = deb_unpacks_without_dpkg()
+
+
 def fetched_firmware_commit_is_found_without_checkout() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
@@ -157,10 +233,20 @@ checks = {
         and 'MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF"' in COMPONENT
     ),
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
+    "audit matches remote-less, foreign-owned Armbian checkouts by commit": ARMBIAN_STYLE_SOURCES_MATCHED,
+    "audit unpacks .deb packages on hosts without dpkg-deb": DEB_UNPACKS_WITHOUT_DPKG,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
-        "kernel_fetch_marker" in AUDIT and "fetch_from_repo" in AUDIT
-        and "KERNEL_FETCH_MARKER" in IMAGE
+        "kernel_fetch_markers" in AUDIT and "fetch_from_repo" in AUDIT
+        and "Fetching SHA1 of 'commit'" in AUDIT and "Using Kernel git revision [" in AUDIT
+        and "KERNEL_FETCH_MARKER" in IMAGE and "Fetching SHA1 of 'commit'" in IMAGE
+        and "Using Kernel git revision [" in IMAGE
+    ),
+    "stage keeps Armbian's stage log, not the Docker wrapper's": (
+        "-name 'log-*.log.ans' ! -name 'log-docker-*'" in COMPONENT
+    ),
+    "audit finds Armbian 3342199 packages under output/packages-hashed": (
+        '"output/packages-hashed"' in AUDIT
     ),
     "final image uses the already-audited kernel-stage log": (
         "$RUN_DIR/kernel/armbian-build.log" in IMAGE
