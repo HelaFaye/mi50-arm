@@ -82,6 +82,31 @@ class Audit:
             pins[key] = value.strip()
         return pins
 
+    runs_root: Path | None = None
+
+    def find_passing_kernel_evidence(self, artifact_sha256: str) -> dict[str, Path] | None:
+        """Newest earlier PASSING kernel audit that recorded this artifact."""
+        if self.runs_root is None or not self.runs_root.is_dir():
+            return None
+        found = []
+        for audit_path in self.runs_root.glob("*/kernel/audit.json"):
+            try:
+                document = json.loads(audit_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if document.get("component_status") != "PASS" or document.get("run_id") == self.run_id:
+                continue
+            if not any(a.get("kind") == "kernel-deb-tar" and a.get("sha256") == artifact_sha256
+                       for a in document.get("artifacts", [])):
+                continue
+            log = audit_path.parent / "armbian-build.log"
+            if log.is_file() and not document.get("details", {}).get("kernel_evidence_log"):
+                found.append((audit_path.stat().st_mtime_ns, audit_path, log))
+        if not found:
+            return None
+        _, audit_path, log = max(found)
+        return {"audit": audit_path, "log": log, "log_ans": log.with_name("armbian-build.log.ans")}
+
     def record_artifact(self, path: Path, kind: str) -> None:
         self.artifacts.append({
             "kind": kind,
@@ -93,8 +118,12 @@ class Audit:
 
     def latest_package(self, pattern: str) -> Path:
         # Armbian 3342199 writes artifacts to output/packages-hashed; older
-        # frameworks used cache/packages-hashed. Search both, newest wins.
-        roots = [self.build_root / "output/packages-hashed", self.build_root / "cache/packages-hashed"]
+        # frameworks used cache/packages-hashed. Search all, newest wins.
+        # Single .deb artifacts (u-boot, firmware) are re-versioned into
+        # output/debs and their hashed copy is deleted; deb-tar artifacts
+        # (the kernel) stay in packages-hashed.
+        roots = [self.build_root / "output/packages-hashed", self.build_root / "output/debs",
+                 self.build_root / "cache/packages-hashed"]
         matches = [p for root in roots if root.is_dir() for p in root.rglob(pattern) if p.is_file()]
         if not matches:
             raise FileNotFoundError(
@@ -268,11 +297,30 @@ class Audit:
         source_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("kernel-build-log", bool(source_text),
                    "Armbian kernel build log was retained", log=str(build_log))
+        url, commit = pins["MI50_KERNEL_SOURCE_URL"], pins["MI50_KERNEL_SOURCE_COMMIT"]
+        artifact = self.latest_package("kernel-rockchip64-current_*.tar")
+        self.record_artifact(artifact, "kernel-deb-tar")
+        artifact_sha256 = self.artifacts[-1]["sha256"]
+        if f"Using Kernel git revision [ {commit} " not in source_text \
+                and "re-version 'kernel-rockchip64-current(deb-tar)::" in source_text:
+            # Armbian reused an already-built kernel artifact, so this run's
+            # log has no build in it. Accept that only when an earlier PASSING
+            # kernel audit recorded this exact artifact (same SHA-256), and
+            # check the source and patch evidence in that run's retained log.
+            evidence = self.find_passing_kernel_evidence(artifact_sha256)
+            self.check("kernel-artifact-reuse-evidence", evidence is not None,
+                       "Reused kernel artifact matches an earlier passing kernel audit with retained build log",
+                       artifact_sha256=artifact_sha256, runs_root=str(self.runs_root),
+                       evidence=None if evidence is None else {k: str(v) for k, v in evidence.items()})
+            if evidence is not None:
+                source_text = evidence["log"].read_text(encoding="utf-8", errors="replace")
+                self.details["kernel_evidence_log"] = str(evidence["log"])
+                self.details["kernel_evidence_log_sha256"] = self.sha256(evidence["log"])
+                self.details["kernel_evidence_audit"] = str(evidence["audit"])
         # Lines Armbian 3342199 writes for the kernel source: the configured
         # KERNELSOURCE/KERNELBRANCH, the fetch of that commit from that URL
         # (fetch_from_repo; skipped when the commit is already local), and
         # the revision actually used.
-        url, commit = pins["MI50_KERNEL_SOURCE_URL"], pins["MI50_KERNEL_SOURCE_COMMIT"]
         kernel_fetch_markers = [
             f"KERNELSOURCE='{url}'",
             f"KERNELBRANCH='commit:{commit}'",
@@ -288,8 +336,6 @@ class Audit:
                    "Kernel build log records application of the MI50 non-coherent GTT patch",
                    patch=patch_name)
 
-        artifact = self.latest_package("kernel-rockchip64-current_*.tar")
-        self.record_artifact(artifact, "kernel-deb-tar")
         with tempfile.TemporaryDirectory(prefix="mi50-kernel-audit-") as tmp:
             extracted = Path(tmp)
             debs = self.package_tar_members(artifact, extracted)
@@ -391,9 +437,24 @@ class Audit:
         log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("bootchain-build-log", bool(log_text),
                    "Armbian boot-chain build log was retained", log=str(build_log))
-        self.check("bootchain-log-boot-scenario", pins["MI50_RK3588_BOOT_SCENARIO"] in log_text,
-                   "Armbian selected the pinned RK3588 DDR-blob plus mainline TF-A boot scenario",
-                   scenario=pins["MI50_RK3588_BOOT_SCENARIO"])
+        # Armbian does not log BOOT_SCENARIO itself (the family override
+        # exits unless it is the pinned scenario), but its change-tracking and
+        # u-boot build lines show what tpl-blob-atf-mainline means: mainline
+        # U-Boot and TF-A pinned to exact commits, BL31 built from TF-A, and
+        # the Rockchip DDR blob as TPL.
+        scenario_markers = [
+            f"ATF_COMPILE='yes'",
+            f"BOOTSOURCE='{pins['MI50_UBOOT_SOURCE_URL']}'",
+            f"BOOTBRANCH='{pins['MI50_UBOOT_REF']}'",
+            f"ATFBRANCH='{pins['MI50_ATF_REF']}'",
+            "BL31=bl31.elf",
+            f"ROCKCHIP_TPL=/armbian/cache/sources/rkbin-tools/{pins[RK3588_DDR_BLOB_KEY]}",
+        ]
+        missing_scenario = [marker for marker in scenario_markers if marker not in log_text]
+        self.check("bootchain-log-boot-scenario", not missing_scenario,
+                   "Armbian built the pinned RK3588 DDR-blob plus mainline TF-A boot scenario",
+                   scenario=pins["MI50_RK3588_BOOT_SCENARIO"], expected=scenario_markers,
+                   missing=missing_scenario)
         self.check("bootchain-log-rk3588-ddr-blob", Path(pins[RK3588_DDR_BLOB_KEY]).name in log_text,
                    "Boot-chain log records the pinned Rockchip DDR blob")
         self.check("bootchain-log-uboot", "compile_uboot" in log_text,
@@ -491,7 +552,8 @@ class Audit:
                    linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"])
         self.check(
             "armbian-firmware-archive-log",
-            "git archive" in log_text and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text,
+            # Logged as `git -C .../armbian-firmware-git archive --format=tar <sha>`.
+            f'armbian-firmware-git archive --format=tar {pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]}' in log_text,
             "Armbian build log shows the pinned firmware commit being archived into the package",
             expected_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
         )
@@ -526,10 +588,13 @@ def main() -> int:
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--repo-commit", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--runs-root", type=Path,
+                        help="directory of earlier bring-up runs, for reused-kernel evidence")
     args = parser.parse_args()
 
     audit = Audit(args.stage, args.repo_root.resolve(), args.build_root.resolve(), args.run_id)
     audit.repo_commit = args.repo_commit
+    audit.runs_root = args.runs_root.resolve() if args.runs_root else None
     try:
         pins = audit.load_pins()
         if args.stage == "kernel":
