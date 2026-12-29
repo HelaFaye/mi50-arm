@@ -115,7 +115,7 @@ def deb_unpacks_without_dpkg() -> bool:
     ok = True
     for mode, member in (("w", "data.tar"), ("w:xz", "data.tar.xz"), ("w:gz", "data.tar.gz")):
         deb = (b"!<arch>\n" + ar_member("debian-binary", b"2.0\n")
-               + ar_member("control.tar", tar_bytes({"./control": b"Package: t\n"}, "w"))
+               + ar_member("control.tar", tar_bytes({"./control": b"Package: t\nVersion: 1.0\nArchitecture: arm64\nDescription: x\n"}, "w"))
                + ar_member(member, tar_bytes({"./lib/modules/6.18.70/amdgpu.ko.zst": b"module"}, mode)))
         with tempfile.TemporaryDirectory(prefix="mi50-deb-test-") as temp:
             package = Path(temp) / "t.deb"
@@ -124,7 +124,9 @@ def deb_unpacks_without_dpkg() -> bool:
             audit = module.Audit("kernel", ROOT, Path(temp), "test-run")
             with mock.patch.object(module.shutil, "which", return_value=None):
                 audit.unpack_deb(package, target)
+                fields = audit.deb_fields(package, ["Package", "Version", "Architecture"])
             ok &= (target / "lib/modules/6.18.70/amdgpu.ko.zst").read_bytes() == b"module"
+            ok &= fields == "Package: t\nVersion: 1.0\nArchitecture: arm64\n"
     return ok
 
 

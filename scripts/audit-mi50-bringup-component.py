@@ -112,6 +112,12 @@ class Audit:
         if shutil.which("dpkg-deb"):
             self.command(["dpkg-deb", "-x", str(package), str(target)])
             return
+        # "r:*" reads plain, gzip, bzip2, xz and, from Python 3.14, zstd.
+        with tarfile.open(fileobj=io.BytesIO(self.deb_member(package, "data.tar")), mode="r:*") as archive:
+            archive.extractall(target, filter="data")
+
+    @staticmethod
+    def deb_member(package: Path, prefix: str) -> bytes:
         data = package.read_bytes()
         if not data.startswith(b"!<arch>\n"):
             raise ValueError(f"{package} is not an ar archive")
@@ -120,14 +126,20 @@ class Audit:
             header = data[offset:offset + 60]
             name = header[:16].decode("ascii").strip().rstrip("/")
             size = int(header[48:58].decode("ascii").strip())
-            body = data[offset + 60:offset + 60 + size]
-            if name.startswith("data.tar"):
-                # "r:*" reads plain, gzip, bzip2, xz and, from Python 3.14, zstd.
-                with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as archive:
-                    archive.extractall(target, filter="data")
-                return
+            if name.startswith(prefix):
+                return data[offset + 60:offset + 60 + size]
             offset += 60 + size + (size % 2)
-        raise ValueError(f"{package} has no data.tar member")
+        raise ValueError(f"{package} has no {prefix}* member")
+
+    def deb_fields(self, package: Path, fields: list[str]) -> str:
+        """`dpkg-deb -f PACKAGE FIELD...` output, with or without dpkg-deb."""
+        if shutil.which("dpkg-deb"):
+            return self.command(["dpkg-deb", "-f", str(package), *fields]).stdout
+        with tarfile.open(fileobj=io.BytesIO(self.deb_member(package, "control.tar")), mode="r:*") as archive:
+            member = next(m for m in archive.getmembers() if m.name.lstrip("./") == "control")
+            control = archive.extractfile(member).read().decode("utf-8", errors="replace")
+        values = dict(re.findall(r"(?m)^([A-Za-z0-9-]+):[ \t]*(.*)$", control))
+        return "".join(f"{field}: {values[field]}\n" for field in fields if field in values)
 
     def find_git_source(
         self, repository: str, expected_commit: str, *, require_head: bool = True
@@ -288,7 +300,7 @@ class Audit:
             if not image_debs:
                 return
             pkg = image_debs[0]
-            control = self.command(["dpkg-deb", "-f", str(pkg), "Package", "Version", "Architecture"]).stdout
+            control = self.deb_fields(pkg, ["Package", "Version", "Architecture"])
             self.details["kernel_package_control"] = control.strip()
             package_root = extracted / "kernel-image"
             self.unpack_deb(pkg, package_root)
