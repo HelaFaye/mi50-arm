@@ -193,8 +193,16 @@ checks = {
     "audit matches remote-less, foreign-owned Armbian checkouts by commit": ARMBIAN_STYLE_SOURCES_MATCHED,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
-        "kernel_fetch_marker" in AUDIT and "fetch_from_repo" in AUDIT
-        and "KERNEL_FETCH_MARKER" in IMAGE
+        "kernel_fetch_markers" in AUDIT and "fetch_from_repo" in AUDIT
+        and "Fetching SHA1 of 'commit'" in AUDIT and "Using Kernel git revision [" in AUDIT
+        and "KERNEL_FETCH_MARKER" in IMAGE and "Fetching SHA1 of 'commit'" in IMAGE
+        and "Using Kernel git revision [" in IMAGE
+    ),
+    "stage keeps Armbian's stage log, not the Docker wrapper's": (
+        "-name 'log-*.log.ans' ! -name 'log-docker-*'" in COMPONENT
+    ),
+    "audit finds Armbian 3342199 packages under output/packages-hashed": (
+        '"output/packages-hashed"' in AUDIT
     ),
     "final image uses the already-audited kernel-stage log": (
         "$RUN_DIR/kernel/armbian-build.log" in IMAGE

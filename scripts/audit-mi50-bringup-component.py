@@ -90,10 +90,13 @@ class Audit:
         })
 
     def latest_package(self, pattern: str) -> Path:
-        package_root = self.build_root / "cache/packages-hashed"
-        matches = [p for p in package_root.rglob(pattern) if p.is_file()]
+        # Armbian 3342199 writes artifacts to output/packages-hashed; older
+        # frameworks used cache/packages-hashed. Search both, newest wins.
+        roots = [self.build_root / "output/packages-hashed", self.build_root / "cache/packages-hashed"]
+        matches = [p for root in roots if root.is_dir() for p in root.rglob(pattern) if p.is_file()]
         if not matches:
-            raise FileNotFoundError(f"No package matching {pattern!r} under {package_root}")
+            raise FileNotFoundError(
+                f"No package matching {pattern!r} under " + " or ".join(str(r) for r in roots))
         matches.sort(key=lambda p: (p.stat().st_mtime_ns, str(p)))
         return matches[-1]
 
@@ -227,14 +230,21 @@ class Audit:
         source_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("kernel-build-log", bool(source_text),
                    "Armbian kernel build log was retained", log=str(build_log))
-        kernel_fetch_marker = (
-            f'{pins["MI50_KERNEL_SOURCE_URL"]} kernel:6.18 '
-            f'commit:{pins["MI50_KERNEL_SOURCE_COMMIT"]} yes'
-        )
-        self.check("kernel-source-ref-in-log",
-                   kernel_fetch_marker in source_text,
-                   "Kernel build log records the exact fetch_from_repo source, major/minor and immutable commit",
-                   expected=kernel_fetch_marker)
+        # Lines Armbian 3342199 writes for the kernel source: the configured
+        # KERNELSOURCE/KERNELBRANCH, the fetch of that commit from that URL
+        # (fetch_from_repo; skipped when the commit is already local), and
+        # the revision actually used.
+        url, commit = pins["MI50_KERNEL_SOURCE_URL"], pins["MI50_KERNEL_SOURCE_COMMIT"]
+        kernel_fetch_markers = [
+            f"KERNELSOURCE='{url}'",
+            f"KERNELBRANCH='commit:{commit}'",
+            f"Fetching SHA1 of 'commit' '{commit}' [ {url} ]",
+            f"Using Kernel git revision [ {commit} ",
+        ]
+        missing = [marker for marker in kernel_fetch_markers if marker not in source_text]
+        self.check("kernel-source-ref-in-log", not missing,
+                   "Kernel build log records the pinned source URL, the immutable commit fetched from it, and the revision used",
+                   expected=kernel_fetch_markers, missing=missing)
         patch_name = "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts"
         self.check("gtt-patch-in-log", patch_name in source_text,
                    "Kernel build log records application of the MI50 non-coherent GTT patch",

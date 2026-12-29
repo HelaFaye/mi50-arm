@@ -215,9 +215,15 @@ KERNEL_STAGE_LOG="$RUN_DIR/kernel/armbian-build.log"
 KERNEL_STAGE_LOG_ANS="$RUN_DIR/kernel/armbian-build.log.ans"
 [ -f "$KERNEL_STAGE_LOG" ] || fail "Audited kernel-stage log is missing: $KERNEL_STAGE_LOG"
 [ -f "$KERNEL_STAGE_LOG_ANS" ] || fail "Raw audited kernel-stage log is missing: $KERNEL_STAGE_LOG_ANS"
-KERNEL_FETCH_MARKER="$MI50_KERNEL_SOURCE_URL kernel:6.18 $KERNEL_SOURCE_REF yes"
-grep -Fq "$KERNEL_FETCH_MARKER" "$KERNEL_STAGE_LOG" \
-  || fail "Kernel-stage audit log does not show the pinned Linux source fetch: $KERNEL_FETCH_MARKER"
+# The same source evidence the kernel-stage audit requires (Armbian 3342199 lines).
+for KERNEL_FETCH_MARKER in \
+  "KERNELSOURCE='$MI50_KERNEL_SOURCE_URL'" \
+  "KERNELBRANCH='$KERNEL_SOURCE_REF'" \
+  "Fetching SHA1 of 'commit' '$MI50_KERNEL_SOURCE_COMMIT' [ $MI50_KERNEL_SOURCE_URL ]" \
+  "Using Kernel git revision [ $MI50_KERNEL_SOURCE_COMMIT "; do
+  grep -Fq "$KERNEL_FETCH_MARKER" "$KERNEL_STAGE_LOG" \
+    || fail "Kernel-stage audit log does not show the pinned Linux source fetch: $KERNEL_FETCH_MARKER"
+done
 KERNEL_EVIDENCE_DIR="$AREA/mi50-bringup-kernel-logs"
 mkdir -p "$KERNEL_EVIDENCE_DIR"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
