@@ -47,6 +47,12 @@ class Audit:
         return bool(self.checks) and all(item["status"] == "PASS" for item in self.checks)
 
     def command(self, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        if args and args[0] == "git":
+            # Armbian's Docker build leaves its source checkouts owned by
+            # another uid, and git then refuses to read them ("dubious
+            # ownership"). The audit only reads, so trust them for this
+            # command alone, without touching the user's git config.
+            args = ["git", "-c", "safe.directory=*", *args[1:]]
         return subprocess.run(
             args, cwd=cwd, check=True, text=True, errors="replace",
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -106,10 +112,16 @@ class Audit:
             if candidate.is_symlink() or not candidate.is_dir():
                 continue
             try:
-                remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()
-                actual_url = remote.removesuffix(".git").rstrip("/")
-                if actual_url != expected_url:
-                    continue
+                # Armbian's fetch_from_repo fetches by URL into bare repos and
+                # worktrees without naming a remote, so its checkouts usually
+                # have none. The commit SHA is what pins the source; the
+                # stage audits check the requested URL in the build log. A
+                # checkout that does name an origin must name the expected one.
+                remotes = self.command(["git", "-C", str(candidate), "remote"]).stdout.split()
+                if "origin" in remotes:
+                    remote = self.command(["git", "-C", str(candidate), "remote", "get-url", "origin"]).stdout.strip()
+                    if remote.removesuffix(".git").rstrip("/") != expected_url:
+                        continue
                 if require_head:
                     if self.git_commit(candidate) != expected_commit:
                         continue

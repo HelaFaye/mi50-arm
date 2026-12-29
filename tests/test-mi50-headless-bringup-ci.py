@@ -57,6 +57,39 @@ def nested_worktree_is_found() -> bool:
 NESTED_WORKTREE_FOUND = nested_worktree_is_found()
 
 
+def armbian_style_sources_are_matched() -> bool:
+    """Remote-less Armbian checkouts match by commit; a wrong origin never does."""
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit_remoteless", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    git = lambda *args: subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+    repository = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+    with tempfile.TemporaryDirectory(prefix="mi50-remoteless-test-") as temp:
+        build_root = Path(temp)
+        checkout = build_root / "cache/sources/linux-kernel-worktree/6.18__rockchip64__arm64"
+        checkout.mkdir(parents=True)
+        git("init", "-q", str(checkout))
+        (checkout / "README").write_text("remote-less Armbian worktree\n", encoding="utf-8")
+        git("-C", str(checkout), "add", "README")
+        git("-C", str(checkout), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "fixture")
+        commit = git("-C", str(checkout), "rev-parse", "HEAD")
+        audit = module.Audit("kernel", ROOT, build_root, "test-run")
+        found_without_remote = audit.find_git_source(repository, commit) == checkout
+        git("-C", str(checkout), "remote", "add", "origin", "https://example.invalid/other/linux.git")
+        try:
+            audit.find_git_source(repository, commit)
+            wrong_origin_rejected = False
+        except FileNotFoundError:
+            wrong_origin_rejected = True
+        trusts_foreign_owner = audit.command(["git", "--version"]).args[:3] == ["git", "-c", "safe.directory=*"]
+        return found_without_remote and wrong_origin_rejected and trusts_foreign_owner
+
+
+ARMBIAN_STYLE_SOURCES_MATCHED = armbian_style_sources_are_matched()
+
+
 def fetched_firmware_commit_is_found_without_checkout() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
@@ -157,6 +190,7 @@ checks = {
         and 'MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF"' in COMPONENT
     ),
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
+    "audit matches remote-less, foreign-owned Armbian checkouts by commit": ARMBIAN_STYLE_SOURCES_MATCHED,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
         "kernel_fetch_marker" in AUDIT and "fetch_from_repo" in AUDIT
