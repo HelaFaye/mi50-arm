@@ -552,7 +552,8 @@ class Audit:
                    linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"])
         self.check(
             "armbian-firmware-archive-log",
-            "git archive" in log_text and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text,
+            # Logged as `git -C .../armbian-firmware-git archive --format=tar <sha>`.
+            f'armbian-firmware-git archive --format=tar {pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]}' in log_text,
             "Armbian build log shows the pinned firmware commit being archived into the package",
             expected_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
         )
