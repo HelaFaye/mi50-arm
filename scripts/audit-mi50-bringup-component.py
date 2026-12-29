@@ -437,9 +437,24 @@ class Audit:
         log_text = build_log.read_text(encoding="utf-8", errors="replace") if build_log.is_file() else ""
         self.check("bootchain-build-log", bool(log_text),
                    "Armbian boot-chain build log was retained", log=str(build_log))
-        self.check("bootchain-log-boot-scenario", pins["MI50_RK3588_BOOT_SCENARIO"] in log_text,
-                   "Armbian selected the pinned RK3588 DDR-blob plus mainline TF-A boot scenario",
-                   scenario=pins["MI50_RK3588_BOOT_SCENARIO"])
+        # Armbian does not log BOOT_SCENARIO itself (the family override
+        # exits unless it is the pinned scenario), but its change-tracking and
+        # u-boot build lines show what tpl-blob-atf-mainline means: mainline
+        # U-Boot and TF-A pinned to exact commits, BL31 built from TF-A, and
+        # the Rockchip DDR blob as TPL.
+        scenario_markers = [
+            f"ATF_COMPILE='yes'",
+            f"BOOTSOURCE='{pins['MI50_UBOOT_SOURCE_URL']}'",
+            f"BOOTBRANCH='{pins['MI50_UBOOT_REF']}'",
+            f"ATFBRANCH='{pins['MI50_ATF_REF']}'",
+            "BL31=bl31.elf",
+            f"ROCKCHIP_TPL=/armbian/cache/sources/rkbin-tools/{pins[RK3588_DDR_BLOB_KEY]}",
+        ]
+        missing_scenario = [marker for marker in scenario_markers if marker not in log_text]
+        self.check("bootchain-log-boot-scenario", not missing_scenario,
+                   "Armbian built the pinned RK3588 DDR-blob plus mainline TF-A boot scenario",
+                   scenario=pins["MI50_RK3588_BOOT_SCENARIO"], expected=scenario_markers,
+                   missing=missing_scenario)
         self.check("bootchain-log-rk3588-ddr-blob", Path(pins[RK3588_DDR_BLOB_KEY]).name in log_text,
                    "Boot-chain log records the pinned Rockchip DDR blob")
         self.check("bootchain-log-uboot", "compile_uboot" in log_text,

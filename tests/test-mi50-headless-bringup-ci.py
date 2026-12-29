@@ -281,6 +281,9 @@ checks = {
         and "ARTIFACT_IGNORE_CACHE" not in COMPONENT.split("./compile.sh kernel", 1)[1].split("PREFER_DOCKER=yes", 1)[0]
     ),
     "audit finds re-versioned single-deb artifacts under output/debs": '"output/debs"' in AUDIT,
+    "boot-scenario evidence uses the lines Armbian logs": all(
+        marker in AUDIT for marker in ("ATF_COMPILE='yes'", "BL31=bl31.elf", "ROCKCHIP_TPL=/armbian/cache/sources/rkbin-tools/")
+    ),
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
         "kernel_fetch_markers" in AUDIT and "fetch_from_repo" in AUDIT
