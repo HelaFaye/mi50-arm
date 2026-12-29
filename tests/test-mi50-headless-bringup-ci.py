@@ -90,6 +90,47 @@ def armbian_style_sources_are_matched() -> bool:
 ARMBIAN_STYLE_SOURCES_MATCHED = armbian_style_sources_are_matched()
 
 
+def deb_unpacks_without_dpkg() -> bool:
+    """The audit's built-in .deb reader extracts data.tar like dpkg-deb -x."""
+    import io
+    import tarfile
+    from unittest import mock
+    spec = importlib.util.spec_from_file_location("mi50_component_audit_deb", ROOT / "scripts/audit-mi50-bringup-component.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def tar_bytes(files: dict[str, bytes], mode: str) -> bytes:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode=mode) as archive:
+            for name, content in files.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+        return buffer.getvalue()
+
+    def ar_member(name: str, body: bytes) -> bytes:
+        header = f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(body):<10}`\n".encode()
+        return header + body + (b"\n" if len(body) % 2 else b"")
+
+    ok = True
+    for mode, member in (("w", "data.tar"), ("w:xz", "data.tar.xz"), ("w:gz", "data.tar.gz")):
+        deb = (b"!<arch>\n" + ar_member("debian-binary", b"2.0\n")
+               + ar_member("control.tar", tar_bytes({"./control": b"Package: t\n"}, "w"))
+               + ar_member(member, tar_bytes({"./lib/modules/6.18.70/amdgpu.ko.zst": b"module"}, mode)))
+        with tempfile.TemporaryDirectory(prefix="mi50-deb-test-") as temp:
+            package = Path(temp) / "t.deb"
+            package.write_bytes(deb)
+            target = Path(temp) / "root"
+            audit = module.Audit("kernel", ROOT, Path(temp), "test-run")
+            with mock.patch.object(module.shutil, "which", return_value=None):
+                audit.unpack_deb(package, target)
+            ok &= (target / "lib/modules/6.18.70/amdgpu.ko.zst").read_bytes() == b"module"
+    return ok
+
+
+DEB_UNPACKS_WITHOUT_DPKG = deb_unpacks_without_dpkg()
+
+
 def fetched_firmware_commit_is_found_without_checkout() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
@@ -191,6 +232,7 @@ checks = {
     ),
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
     "audit matches remote-less, foreign-owned Armbian checkouts by commit": ARMBIAN_STYLE_SOURCES_MATCHED,
+    "audit unpacks .deb packages on hosts without dpkg-deb": DEB_UNPACKS_WITHOUT_DPKG,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
         "kernel_fetch_markers" in AUDIT and "fetch_from_repo" in AUDIT

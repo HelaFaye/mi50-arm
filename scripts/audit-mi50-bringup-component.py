@@ -8,7 +8,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import io
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -101,7 +103,31 @@ class Audit:
         return matches[-1]
 
     def unpack_deb(self, package: Path, target: Path) -> None:
-        self.command(["dpkg-deb", "-x", str(package), str(target)])
+        """Extract a .deb's data archive, with dpkg-deb when the host has it.
+
+        Non-Debian builders (the local launcher runs on any Docker host) have
+        no dpkg-deb, so fall back to reading the ar archive directly: a .deb
+        is `!<arch>` with debian-binary, control.tar* and data.tar*.
+        """
+        if shutil.which("dpkg-deb"):
+            self.command(["dpkg-deb", "-x", str(package), str(target)])
+            return
+        data = package.read_bytes()
+        if not data.startswith(b"!<arch>\n"):
+            raise ValueError(f"{package} is not an ar archive")
+        offset = 8
+        while offset + 60 <= len(data):
+            header = data[offset:offset + 60]
+            name = header[:16].decode("ascii").strip().rstrip("/")
+            size = int(header[48:58].decode("ascii").strip())
+            body = data[offset + 60:offset + 60 + size]
+            if name.startswith("data.tar"):
+                # "r:*" reads plain, gzip, bzip2, xz and, from Python 3.14, zstd.
+                with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as archive:
+                    archive.extractall(target, filter="data")
+                return
+            offset += 60 + size + (size % 2)
+        raise ValueError(f"{package} has no data.tar member")
 
     def find_git_source(
         self, repository: str, expected_commit: str, *, require_head: bool = True
