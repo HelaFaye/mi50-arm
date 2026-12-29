@@ -213,6 +213,16 @@ KERNEL_PKG_VERSION=$(grep -o 'linux-image-current-rockchip64 = [^ ]*' "$BUILD_LO
 [[ "$KERNEL_PKG_VERSION" =~ ^6\.18\.70-[A-Za-z0-9-]+$ ]] || fail 'Could not identify Linux 6.18.70 kernel package installed into image'
 KERNEL_STAGE_LOG="$RUN_DIR/kernel/armbian-build.log"
 KERNEL_STAGE_LOG_ANS="$RUN_DIR/kernel/armbian-build.log.ans"
+# When the kernel stage reused an artifact, its audit names the earlier
+# passing build log; use the copy kept in the stage directory, after checking
+# it is byte-identical to what the audit examined.
+EVIDENCE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("details", {}).get("kernel_evidence_log_sha256", ""))' "$RUN_DIR/kernel/audit.json")
+if [ -n "$EVIDENCE_SHA" ]; then
+  KERNEL_STAGE_LOG="$RUN_DIR/kernel/evidence-build.log"
+  KERNEL_STAGE_LOG_ANS="$RUN_DIR/kernel/evidence-build.log.ans"
+  [ "$(sha256sum "$KERNEL_STAGE_LOG" | awk '{print $1}')" = "$EVIDENCE_SHA" ] \
+    || fail "Reused-kernel evidence log does not match the audited copy: $KERNEL_STAGE_LOG"
+fi
 [ -f "$KERNEL_STAGE_LOG" ] || fail "Audited kernel-stage log is missing: $KERNEL_STAGE_LOG"
 [ -f "$KERNEL_STAGE_LOG_ANS" ] || fail "Raw audited kernel-stage log is missing: $KERNEL_STAGE_LOG_ANS"
 # The same source evidence the kernel-stage audit requires (Armbian 3342199 lines).

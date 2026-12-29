@@ -201,14 +201,17 @@ case "$STAGE" in
   bootchain)
     (
       cd "$CLEAN"
+      # ARTIFACT_IGNORE_CACHE=yes: always rebuild (minutes), so this stage's
+      # log carries its own build evidence instead of a cache hit.
       CPUTHREADS=4 ./compile.sh uboot BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
-        BUILD_MINIMAL=yes BUILD_DESKTOP=no ENABLE_EXTENSIONS=mi50-amdgpu PREFER_DOCKER=yes
+        BUILD_MINIMAL=yes BUILD_DESKTOP=no ENABLE_EXTENSIONS=mi50-amdgpu ARTIFACT_IGNORE_CACHE=yes \
+        PREFER_DOCKER=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
     ;;
   firmware)
     (
       cd "$CLEAN"
-      CPUTHREADS=4 ./compile.sh firmware-full \
+      CPUTHREADS=4 ./compile.sh firmware-full ARTIFACT_IGNORE_CACHE=yes \
         ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
         MAINLINE_FIRMWARE_BRANCH="$MI50_LINUX_FIRMWARE_REF" PREFER_DOCKER=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
@@ -249,7 +252,16 @@ log "Auditing the independently built $STAGE component."
 python3 "$REPO_ROOT/scripts/audit-mi50-bringup-component.py" \
   --stage "$STAGE" --repo-root "$REPO_ROOT" --build-root "$CLEAN" \
   --build-log "$STAGE_DIR/armbian-build.log" --report "$STAGE_DIR/audit.json" \
-  --repo-commit "$REPO_SHA" --run-id "$RUN_ID"
+  --repo-commit "$REPO_SHA" --run-id "$RUN_ID" --runs-root "$(dirname "$RUN_ROOT")"
+
+# A reused kernel artifact is audited against an earlier passing run's log;
+# keep a copy of that evidence beside this run's own (unchanged) logs.
+EVIDENCE_LOG=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("details", {}).get("kernel_evidence_log", ""))' "$STAGE_DIR/audit.json")
+if [ -n "$EVIDENCE_LOG" ]; then
+  cp -- "$EVIDENCE_LOG" "$STAGE_DIR/evidence-build.log"
+  cp -- "${EVIDENCE_LOG%.log}.log.ans" "$STAGE_DIR/evidence-build.log.ans"
+  log "Kernel artifact reused; build evidence copied from $EVIDENCE_LOG"
+fi
 
 export MI50_STAGE="$STAGE" MI50_STAGE_DIR="$STAGE_DIR" MI50_RUN_ROOT="$RUN_ROOT"
 export MI50_RUN_ID="$RUN_ID" MI50_RUN_ATTEMPT="$RUN_ATTEMPT"

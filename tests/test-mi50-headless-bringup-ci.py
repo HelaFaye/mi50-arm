@@ -133,6 +133,40 @@ def deb_unpacks_without_dpkg() -> bool:
 DEB_UNPACKS_WITHOUT_DPKG = deb_unpacks_without_dpkg()
 
 
+def reused_kernel_evidence_is_strict() -> bool:
+    """Only an earlier PASSING audit of the same artifact SHA-256 counts."""
+    import json as _json
+    spec = importlib.util.spec_from_file_location("mi50_component_audit_reuse", ROOT / "scripts/audit-mi50-bringup-component.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-reuse-test-") as temp:
+        runs = Path(temp) / "runs"
+        def run(name: str, status: str, sha: str, evidence_of: str = "") -> Path:
+            stage = runs / name / "kernel"
+            stage.mkdir(parents=True)
+            (stage / "armbian-build.log").write_text(f"log of {name}\n")
+            details = {"kernel_evidence_log": evidence_of} if evidence_of else {}
+            (stage / "audit.json").write_text(_json.dumps({
+                "component_status": status, "run_id": name, "details": details,
+                "artifacts": [{"kind": "kernel-deb-tar", "sha256": sha}]}))
+            return stage
+        good = run("built", "PASS", "a" * 64)
+        run("failed", "FAIL", "a" * 64)
+        run("other-kernel", "PASS", "b" * 64)
+        run("reused-before", "PASS", "a" * 64, evidence_of=str(good / "armbian-build.log"))
+        audit = module.Audit("kernel", ROOT, Path(temp), "current")
+        audit.runs_root = runs
+        found = audit.find_passing_kernel_evidence("a" * 64)
+        missing = audit.find_passing_kernel_evidence("c" * 64)
+        audit.run_id = "built"
+        self_excluded = audit.find_passing_kernel_evidence("a" * 64)
+        return (found is not None and found["log"] == good / "armbian-build.log"
+                and missing is None and self_excluded is None)
+
+
+REUSED_KERNEL_EVIDENCE_STRICT = reused_kernel_evidence_is_strict()
+
+
 def fetched_firmware_commit_is_found_without_checkout() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
@@ -235,6 +269,18 @@ checks = {
     "audit discovers nested Armbian kernel source worktrees": NESTED_WORKTREE_FOUND,
     "audit matches remote-less, foreign-owned Armbian checkouts by commit": ARMBIAN_STYLE_SOURCES_MATCHED,
     "audit unpacks .deb packages on hosts without dpkg-deb": DEB_UNPACKS_WITHOUT_DPKG,
+    "reused kernel is accepted only against an earlier passing audit of the same artifact": (
+        REUSED_KERNEL_EVIDENCE_STRICT
+        and '--runs-root "$(dirname "$RUN_ROOT")"' in COMPONENT
+        and 'evidence-build.log' in COMPONENT
+        and 'kernel_evidence_log_sha256' in IMAGE and 'evidence-build.log' in IMAGE
+    ),
+    "boot chain and firmware always rebuild; the kernel may reuse its artifact": (
+        COMPONENT.split("./compile.sh uboot", 1)[1].split("PREFER_DOCKER=yes", 1)[0].count("ARTIFACT_IGNORE_CACHE=yes") == 1
+        and COMPONENT.split("./compile.sh firmware-full", 1)[1].split("PREFER_DOCKER=yes", 1)[0].count("ARTIFACT_IGNORE_CACHE=yes") == 1
+        and "ARTIFACT_IGNORE_CACHE" not in COMPONENT.split("./compile.sh kernel", 1)[1].split("PREFER_DOCKER=yes", 1)[0]
+    ),
+    "audit finds re-versioned single-deb artifacts under output/debs": '"output/debs"' in AUDIT,
     "audit accepts Armbian firmware commits when do_checkout=no": ARMBIAN_FIRMWARE_OBJECT_FOUND,
     "kernel audit proves the immutable Armbian source-fetch invocation": (
         "kernel_fetch_markers" in AUDIT and "fetch_from_repo" in AUDIT
