@@ -281,9 +281,6 @@ checks = {
         and "ARTIFACT_IGNORE_CACHE" not in COMPONENT.split("./compile.sh kernel", 1)[1].split("PREFER_DOCKER=yes", 1)[0]
     ),
     "audit finds re-versioned single-deb artifacts under output/debs": '"output/debs"' in AUDIT,
-    "firmware archive evidence matches Armbian's logged git -C command": (
-        "armbian-firmware-git archive --format=tar {" in AUDIT and '"git archive" in log_text' not in AUDIT
-    ),
     "boot-scenario evidence uses the lines Armbian logs": all(
         marker in AUDIT for marker in ("ATF_COMPILE='yes'", "BL31=bl31.elf", "ROCKCHIP_TPL=/armbian/cache/sources/rkbin-tools/")
     ),
@@ -305,7 +302,7 @@ checks = {
         and "KERNEL_STAGE_LOG_ANS" in IMAGE
     ),
     "firmware audit checks the exact archive and Linux firmware install commands": (
-        '"git archive" in log_text' in AUDIT
+        "armbian-firmware-git archive --format=tar {" in AUDIT
         and '"make DESTDIR=" in log_text' in AUDIT
     ),
     'source lookup recursively searches .git worktrees': 'rglob(".git")' in AUDIT,
