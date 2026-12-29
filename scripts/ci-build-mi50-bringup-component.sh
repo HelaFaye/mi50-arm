@@ -189,9 +189,13 @@ case "$STAGE" in
   kernel)
     (
       cd "$CLEAN"
+      # KERNEL_GIT=shallow matches the bring-up image profile and the Resolute
+      # desktop kernel build: Armbian seeds the bare tree from the shallow
+      # 6.18 bundle instead of the ~3.9 GB complete history, then fetches the
+      # pinned stable commit from KERNELSOURCE exactly as in full mode.
       CPUTHREADS=4 ./compile.sh kernel BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
-        BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no ENABLE_EXTENSIONS=mi50-amdgpu \
-        PREFER_DOCKER=yes
+        BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no KERNEL_GIT=shallow \
+        ENABLE_EXTENSIONS=mi50-amdgpu PREFER_DOCKER=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
     ;;
   bootchain)
