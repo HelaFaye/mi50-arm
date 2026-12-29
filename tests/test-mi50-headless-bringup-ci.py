@@ -213,6 +213,11 @@ checks = {
         and "gh release create" not in WORKFLOW
     ),
     "zero-context .tmp patch applies and reverses only with --unidiff-zero": tmp_patch_round_trips(),
+    "kernel stage uses the same shallow kernel tree as the image profile": (
+        'KERNEL_GIT="shallow"' in PREPARE
+        and "./compile.sh kernel BOARD=orangepi5-plus" in COMPONENT
+        and "KERNEL_GIT=shallow" in COMPONENT.split("./compile.sh kernel", 1)[1].split("PREFER_DOCKER=yes", 1)[0]
+    ),
     "every bring-up .tmp patch apply passes --unidiff-zero": all(
         "--unidiff-zero" in line
         for script in (COMPONENT, IMAGE)
