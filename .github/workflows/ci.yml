@@ -15,6 +15,8 @@ jobs:
         run: ./tests/test-mi50-amdgpu-bar-guard.sh
       - name: VBIOS identification against fake sysfs trees
         run: python3 tests/test-mi50-vbios-identify.py
+      - name: Bring-up image OpenCL (Rusticl) check and wiring
+        run: python3 tests/test-mi50-bringup-opencl.py
       - name: arm-cpu.sh against fake cpuinfo trees
         run: ./tests/test-arm-cpu.sh
       - name: RK3588 host tuning against simulated sysfs/procfs

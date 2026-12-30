@@ -319,7 +319,8 @@ Hardware validation: NOT TESTED
 
 This image retains the board-specific Armbian boot chain and contains the
 MI50 AMDGPU/KFD kernel integration, Vega20 firmware, PCIe/Vulkan diagnostics,
-a boot-time read-only collector, and an ncurses result viewer.
+OpenCL through Mesa Rusticl (radeonsi), a boot-time read-only collector, and
+an ncurses result viewer.
 
 The full ROCm/HIP developer stack is intentionally not included. ROCm discovery
 will be reported as unavailable until an optional ROCm runtime is installed.
