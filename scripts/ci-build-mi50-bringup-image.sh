@@ -229,11 +229,20 @@ fi
 for KERNEL_FETCH_MARKER in \
   "KERNELSOURCE='$MI50_KERNEL_SOURCE_URL'" \
   "KERNELBRANCH='$KERNEL_SOURCE_REF'" \
-  "Fetching SHA1 of 'commit' '$MI50_KERNEL_SOURCE_COMMIT' [ $MI50_KERNEL_SOURCE_URL ]" \
   "Using Kernel git revision [ $MI50_KERNEL_SOURCE_COMMIT "; do
   grep -Fq "$KERNEL_FETCH_MARKER" "$KERNEL_STAGE_LOG" \
     || fail "Kernel-stage audit log does not show the pinned Linux source fetch: $KERNEL_FETCH_MARKER"
 done
+# The pinned commit was either fetched from the pinned URL, or (already in the
+# local clone, e.g. after an earlier attempt) checked out from Armbian's cache:
+# the same rule as audit-mi50-bringup-component.py kernel_source_evidence().
+if ! grep -Fq "Fetching SHA1 of 'commit' '$MI50_KERNEL_SOURCE_COMMIT' [ $MI50_KERNEL_SOURCE_URL ]" "$KERNEL_STAGE_LOG"; then
+  if ! grep -F 'Git commit/sha1 already checked out [ kernel:' "$KERNEL_STAGE_LOG" \
+      | grep -F " commit:$MI50_KERNEL_SOURCE_COMMIT ]" >/dev/null \
+      || ! grep -Fq "git --no-pager checkout -f -q $MI50_KERNEL_SOURCE_COMMIT" "$KERNEL_STAGE_LOG"; then
+    fail 'Kernel-stage audit log shows neither a fetch of the pinned commit from the pinned URL nor a local cache checkout of it'
+  fi
+fi
 KERNEL_EVIDENCE_DIR="$AREA/mi50-bringup-kernel-logs"
 mkdir -p "$KERNEL_EVIDENCE_DIR"
 KERNEL_EVIDENCE="$KERNEL_EVIDENCE_DIR/kernel-$KERNEL_PKG_VERSION.log.ans"
