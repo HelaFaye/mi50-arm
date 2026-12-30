@@ -106,6 +106,17 @@ vulkaninfo --summary | grep -E 'deviceName|driverName|deviceType'
 **Pass:** a `RADV VEGA20` / `AMD Instinct MI50` device of type
 `PHYSICAL_DEVICE_TYPE_DISCRETE_GPU`.
 
+**OpenCL (Rusticl, no ROCm either):**
+
+```bash
+RUSTICL_ENABLE=radeonsi clinfo --list
+```
+
+**Pass:** a `rusticl` platform listing a radeonsi / `vega20` device. The
+bring-up image sets `RUSTICL_ENABLE=radeonsi` in its login profile, and its
+collector saves this output as `17-opencl.txt`. Enabling radeonsi only keeps
+the board's Mali GPU out of the OpenCL device list.
+
 ```bash
 ./scripts/build-llamacpp.sh vulkan
 ```

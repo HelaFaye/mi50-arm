@@ -35,12 +35,18 @@ apt-get update
 # The Armbian firmware-full artifact is installed before this customizer.
 # Do not add Ubuntu's split firmware package here: it conflicts with the
 # Armbian-provided linux-firmware replacement and would break provenance.
+# OpenCL through Mesa Rusticl (radeonsi) submits work through the amdgpu DRM
+# interface, so it needs neither /dev/kfd nor PCIe AtomicOps, which the RK3588
+# root complex does not complete. mesa-opencl-icd and clinfo are in universe.
 apt-get install -y --no-install-recommends \
   python3 pciutils kmod ethtool openssh-server \
-  libvulkan1 mesa-vulkan-drivers vulkan-tools
+  libvulkan1 mesa-vulkan-drivers vulkan-tools \
+  ocl-icd-libopencl1 mesa-opencl-icd clinfo
 python3 -c 'import curses, json, pathlib, subprocess' || fail 'Python curses/stdlib support is unavailable'
 command -v lspci >/dev/null 2>&1 || fail 'pciutils did not install lspci'
 command -v modinfo >/dev/null 2>&1 || fail 'kmod did not install modinfo'
+command -v clinfo >/dev/null 2>&1 || fail 'clinfo did not install'
+[ -s /etc/OpenCL/vendors/rusticl.icd ] || fail 'mesa-opencl-icd did not install the Rusticl ICD'
 
 firmware_found=0
 for path in /usr/lib/firmware/amdgpu/vega20_* /lib/firmware/amdgpu/vega20_*; do

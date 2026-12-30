@@ -40,7 +40,11 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
    must be paired with `HSA_USERPTR_FOR_PAGED_MEM=0`.
 4. **Get Vulkan working first.** llama.cpp's Vulkan backend runs on Mesa RADV,
    which supports gfx906 and ships as an arm64 package. It needs no ROCm at all.
-   If Vulkan works, the kernel side is healthy.
+   If Vulkan works, the kernel side is healthy. OpenCL works the same way
+   through Mesa Rusticl on radeonsi (`RUSTICL_ENABLE=radeonsi`, package
+   `mesa-opencl-icd`): it submits work through the amdgpu DRM interface, so it
+   needs neither `/dev/kfd` nor PCIe AtomicOps. The bring-up image includes it;
+   it has not run on the physical MI50 yet.
 5. **Build ROCm only if you want it.** AMD ships no aarch64 ROCm packages, so
    `scripts/build-rocm-aarch64.sh` builds a minimal ROCm 6.3.3 for gfx906 from
    source: compiler, runtime, HIP, rocBLAS and hipBLAS. A native AArch64 build

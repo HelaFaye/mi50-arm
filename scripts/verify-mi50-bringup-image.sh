@@ -168,6 +168,8 @@ for rel in \
   usr/bin/python3 \
   usr/bin/lspci \
   usr/bin/vulkaninfo \
+  usr/bin/clinfo \
+  etc/OpenCL/vendors/rusticl.icd \
   usr/local/lib/mi50-bringup/mi50-bringup-collect.py \
   usr/local/lib/mi50-bringup/mi50-bringup-dashboard.py \
   usr/local/lib/mi50-bringup/check-mi50.sh \
@@ -182,6 +184,8 @@ for rel in \
   etc/systemd/system/mi50-bringup-collect.service; do
   [ -e "$MNT/$rel" ] || fail "Missing image integration file: /$rel"
 done
+grep -Fqx 'export RUSTICL_ENABLE=radeonsi' "$MNT/etc/profile.d/mi50-bringup.sh" \
+  || fail 'Bring-up profile does not enable Rusticl for radeonsi'
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/mi50-bringup-collect.service" ] \
   || fail 'Boot-time diagnostic collection service is not enabled'
 [ -x "$MNT/usr/local/sbin/mi50-bringup-collect" ] || fail 'Diagnostic collector is not executable'

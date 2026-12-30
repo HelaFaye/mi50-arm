@@ -167,6 +167,28 @@ def make_summary(document: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# Rusticl offers no device unless a driver is enabled; radeonsi is the MI50's.
+OPENCL_ENV = {"RUSTICL_ENABLE": "radeonsi"}
+OPENCL_DEVICE = re.compile(r"radeonsi|vega ?20|gfx906", re.IGNORECASE)
+
+
+def opencl_check(result: dict[str, Any], gpu: dict[str, Any] | None) -> dict[str, str] | None:
+    """One check line for OpenCL through Mesa Rusticl. A missing device is a
+    WARN, not a FAIL: OpenCL is an extra compute path, and amdgpu may not be
+    bound (for example while the BAR guard holds it back)."""
+    if not result.get("available"):
+        return {"status": "WARN", "message": "OpenCL: clinfo is not installed"}
+    if gpu is None:
+        return None
+    device = next((line.strip() for line in result.get("stdout", "").splitlines()
+                   if OPENCL_DEVICE.search(line)), None)
+    if device:
+        return {"status": "PASS", "message": f"OpenCL (Rusticl) lists the MI50: {device}"}
+    return {"status": "WARN",
+            "message": "OpenCL (Rusticl) lists no radeonsi device; check that amdgpu is bound "
+                       "(see 17-opencl.txt and 06-dmesg.txt)"}
+
+
 def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[str, Any]:
     pci = wait_for_gpu(wait_seconds)
     model = read_text(Path("/proc/device-tree/model"))
@@ -195,6 +217,7 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
         "09-amdgpu-module.txt": command(["modinfo", "amdgpu"]),
         "11-vulkan.txt": command(["vulkaninfo", "--summary"], timeout=60),
         "12-rocminfo.txt": command(["rocminfo"], timeout=90),
+        "17-opencl.txt": command(["clinfo", "--list"], timeout=60, env_overrides=OPENCL_ENV),
     }
 
     try:
@@ -246,6 +269,10 @@ def collect(check_script: Path, wait_seconds: int, output_root: Path) -> dict[st
         checks.append({"status": "FAIL", "message": f"check-mi50.sh did not complete normally (exit {check_exit})"})
     elif not checks:
         checks.append({"status": "FAIL", "message": "check-mi50.sh produced no parseable PASS/WARN/FAIL checks"})
+
+    opencl = opencl_check(captures["17-opencl.txt"], gpu)
+    if opencl:
+        checks.append(opencl)
 
     firmware = firmware_inventory()
     checks.append({
