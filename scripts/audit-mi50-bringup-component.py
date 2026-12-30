@@ -25,6 +25,36 @@ FIRMWARE_PACKAGE = "armbian-firmware-full"
 RK3588_DDR_BLOB_KEY = "MI50_RK3588_DDR_BLOB"
 
 
+def kernel_source_evidence(text: str, url: str, commit: str) -> tuple[str | None, list[str], list[str]]:
+    """Which Armbian 3342199 source path the kernel log shows, and what is missing.
+
+    Always required: the configured KERNELSOURCE/KERNELBRANCH and the revision
+    used. Then either fetch_from_repo fetching that commit from that URL, or,
+    when the commit is already in the local clone (for example after an
+    earlier attempt), Armbian's cache-hit line naming the commit together with
+    the forced checkout of exactly that commit. A commit ID names its content,
+    so both give the same source tree.
+    """
+    common = [
+        f"KERNELSOURCE='{url}'",
+        f"KERNELBRANCH='commit:{commit}'",
+        f"Using Kernel git revision [ {commit} ",
+    ]
+    fetched = f"Fetching SHA1 of 'commit' '{commit}' [ {url} ]"
+    cache_hit = any(
+        "Git commit/sha1 already checked out [ kernel:" in line and f" commit:{commit} ]" in line
+        for line in text.splitlines()
+    )
+    checkout = f"git --no-pager checkout -f -q {commit}"
+    missing = [marker for marker in common if marker not in text]
+    if fetched in text:
+        return "fetched", common + [fetched], missing
+    if cache_hit and checkout in text:
+        cache_marker = f"Git commit/sha1 already checked out [ kernel:... commit:{commit} ]"
+        return "local cache hit", common + [cache_marker, checkout], missing
+    return None, common + [fetched], missing + [fetched]
+
+
 class Audit:
     def __init__(self, stage: str, repo_root: Path, build_root: Path, run_id: str):
         self.stage = stage
@@ -317,20 +347,12 @@ class Audit:
                 self.details["kernel_evidence_log"] = str(evidence["log"])
                 self.details["kernel_evidence_log_sha256"] = self.sha256(evidence["log"])
                 self.details["kernel_evidence_audit"] = str(evidence["audit"])
-        # Lines Armbian 3342199 writes for the kernel source: the configured
-        # KERNELSOURCE/KERNELBRANCH, the fetch of that commit from that URL
-        # (fetch_from_repo; skipped when the commit is already local), and
-        # the revision actually used.
-        kernel_fetch_markers = [
-            f"KERNELSOURCE='{url}'",
-            f"KERNELBRANCH='commit:{commit}'",
-            f"Fetching SHA1 of 'commit' '{commit}' [ {url} ]",
-            f"Using Kernel git revision [ {commit} ",
-        ]
-        missing = [marker for marker in kernel_fetch_markers if marker not in source_text]
+        source_path, kernel_fetch_markers, missing = kernel_source_evidence(source_text, url, commit)
+        self.details["kernel_source_path"] = source_path
         self.check("kernel-source-ref-in-log", not missing,
-                   "Kernel build log records the pinned source URL, the immutable commit fetched from it, and the revision used",
-                   expected=kernel_fetch_markers, missing=missing)
+                   "Kernel build log records the pinned source URL, the immutable commit fetched from it "
+                   "or checked out from Armbian's local cache, and the revision used",
+                   expected=kernel_fetch_markers, missing=missing, path=source_path)
         patch_name = "0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts"
         self.check("gtt-patch-in-log", patch_name in source_text,
                    "Kernel build log records application of the MI50 non-coherent GTT patch",

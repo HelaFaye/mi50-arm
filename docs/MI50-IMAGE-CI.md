@@ -401,6 +401,15 @@ show the correct userpatches family file being sourced and the exact
 `KERNELBRANCH` commit value. The final image manifest records the kernel
 source ref and the family override SHA-256.
 
+The kernel audit and the image stage also require the log to show where that
+commit came from: either Armbian fetching it from the pinned URL (`Fetching
+SHA1 of 'commit' …`), or, when the commit is already in the run's local clone
+(for example after an earlier attempt failed before compiling), Armbian's
+`CACHEHIT: Git commit/sha1 already checked out [ kernel:… commit:<sha> ]` line
+together with `git --no-pager checkout -f -q <sha>`. A commit ID names its
+content, so both give the same source tree; the audit records which path it
+saw as `kernel_source_path`.
+
 ### Kernel and framework pin (December 24, 2026)
 
 The framework moved from Armbian `db15c9e` (November 27, 2026) to `3342199`

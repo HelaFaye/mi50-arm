@@ -133,6 +133,77 @@ def deb_unpacks_without_dpkg() -> bool:
 DEB_UNPACKS_WITHOUT_DPKG = deb_unpacks_without_dpkg()
 
 
+KERNEL_URL = "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+KERNEL_COMMIT = "faea3d7bf80f735e5d82e7aff9702cf9001fdb07"
+KERNEL_COMMON_LINES = (
+    "--> (0) CHANGE-TRACKING: change-tracking: after sourcing family config [ KERNELBRANCH='commit:%s' ]\n"
+    "--> (2) CHANGE-TRACKING: change-tracking: after late_family_config hooks [ KERNELSOURCE='%s' ]\n"
+    "--> (6) INFO: Using Kernel git revision [ %s at 'Sun Dec 20 16:22:15 UTC 2026' ]\n"
+) % (KERNEL_COMMIT, KERNEL_URL, KERNEL_COMMIT)
+# Lines from a real Armbian 3342199 kernel log whose commit was already local.
+KERNEL_CACHE_HIT_LINES = (
+    "--> (6) CACHEHIT: Git commit/sha1 already checked out [ kernel:6.18 commit:%s ]\n"
+    "--> (6) CACHEHIT: Local copy is up to date, skipping git fetch [ kernel:6.18 commit:%s ]\n"
+    "--> (6) COMMAND: git --no-pager checkout -f -q %s\n"
+) % (KERNEL_COMMIT, KERNEL_COMMIT, KERNEL_COMMIT)
+KERNEL_FETCH_LINE = "--> (6) INFO: Fetching SHA1 of 'commit' '%s' [ %s ]\n" % (KERNEL_COMMIT, KERNEL_URL)
+OTHER_COMMIT = "0" * 40
+
+
+def kernel_source_logs() -> dict[str, tuple[str, bool]]:
+    """Kernel log variants and whether each must pass the source check."""
+    return {
+        "fetched": (KERNEL_COMMON_LINES + KERNEL_FETCH_LINE, True),
+        "local cache hit": (KERNEL_COMMON_LINES + KERNEL_CACHE_HIT_LINES, True),
+        "cache hit without the checkout": (KERNEL_COMMON_LINES + KERNEL_CACHE_HIT_LINES.splitlines(True)[0], False),
+        "cache hit of another commit": (KERNEL_COMMON_LINES + KERNEL_CACHE_HIT_LINES.replace(
+            "commit:" + KERNEL_COMMIT, "commit:" + OTHER_COMMIT), False),
+        "checkout without a cache hit or fetch": (KERNEL_COMMON_LINES + KERNEL_CACHE_HIT_LINES.splitlines(True)[2], False),
+        "fetch from another URL": (KERNEL_COMMON_LINES + KERNEL_FETCH_LINE.replace(KERNEL_URL, "https://example.invalid/linux.git"), False),
+        "cache hit but no revision line": ((KERNEL_COMMON_LINES + KERNEL_CACHE_HIT_LINES).replace("Using Kernel git revision", "Using revision"), False),
+    }
+
+
+def kernel_source_paths_are_strict() -> bool:
+    """The audit accepts a fetch or a full local cache checkout of the pinned commit, nothing less."""
+    spec = importlib.util.spec_from_file_location("mi50_component_audit_source", ROOT / "scripts/audit-mi50-bringup-component.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for name, (text, should_pass) in kernel_source_logs().items():
+        path, _, missing = module.kernel_source_evidence(text, KERNEL_URL, KERNEL_COMMIT)
+        if (not missing) != should_pass:
+            print(f"  kernel source case {name!r}: missing={missing}")
+            return False
+        if should_pass and path != name:
+            print(f"  kernel source case {name!r}: path={path!r}")
+            return False
+    return True
+
+
+def image_stage_kernel_source_check_matches() -> bool:
+    """The image stage's shell check accepts and rejects the same logs as the audit."""
+    start = IMAGE.index("for KERNEL_FETCH_MARKER in")
+    end = IMAGE.index("KERNEL_EVIDENCE_DIR=")
+    block = IMAGE[start:end]
+    with tempfile.TemporaryDirectory(prefix="mi50-kernel-source-") as temp:
+        for name, (text, should_pass) in kernel_source_logs().items():
+            log = Path(temp) / "kernel.log"
+            log.write_text(text, encoding="utf-8")
+            script = (
+                "set -Eeuo pipefail\n"
+                "fail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
+                f"MI50_KERNEL_SOURCE_URL='{KERNEL_URL}'\n"
+                f"MI50_KERNEL_SOURCE_COMMIT='{KERNEL_COMMIT}'\n"
+                f"KERNEL_SOURCE_REF='commit:{KERNEL_COMMIT}'\n"
+                f"KERNEL_STAGE_LOG='{log}'\n" + block
+            )
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            if (result.returncode == 0) != should_pass:
+                print(f"  image-stage case {name!r}: exit {result.returncode} {result.stderr.strip()}")
+                return False
+    return True
+
+
 def reused_kernel_evidence_is_strict() -> bool:
     """Only an earlier PASSING audit of the same artifact SHA-256 counts."""
     import json as _json
@@ -291,6 +362,8 @@ checks = {
         and "KERNEL_FETCH_MARKER" in IMAGE and "Fetching SHA1 of 'commit'" in IMAGE
         and "Using Kernel git revision [" in IMAGE
     ),
+    "kernel audit accepts a fetch or a full local cache checkout of the pinned commit": kernel_source_paths_are_strict(),
+    "image stage applies the same kernel source rule as the audit": image_stage_kernel_source_check_matches(),
     "stage keeps Armbian's stage log, not the Docker wrapper's": (
         "-name 'log-*.log.ans' ! -name 'log-docker-*'" in COMPONENT
     ),
