@@ -11,7 +11,7 @@ Debian trixie **arm64** chroots under qemu-user.
 | --- | --- | --- |
 | Shell scripts | `shellcheck` on every script, the tests and the Armbian extension | clean |
 | `tune-rk3588-pcie.sh` | `tests/test-tune-rk3588-pcie.sh`: fake RK3588 CPU-capacity and IRQ fixtures verify highest-capacity online CPU selection, amdgpu-only IRQ targeting, KSM dry-run output, no mutation in dry-run mode, and refusal to apply against a fixture root | passed in exact-head standard CI [50004869999](https://github.com/HelaFaye/mi50-arm/actions/runs/50004869999); separate gfx906 compile workflow [50004870029](https://github.com/HelaFaye/mi50-arm/actions/runs/50004870029) remains in progress |
-| `check-mi50.sh` | `tests/test-check-mi50.sh`: synthetic fixtures for endpoint-vs-upstream link state, PCI Command Mem/BusMaster bits, BAR0/2/5 resources, zero-flags BAR allocation failures, BAR5 assignment, AMDGPU init completion, KFD gfx906 topology, all-ones Vega20 VF-register reads, mailbox acknowledgement failures, VBIOS/ReBAR, VFIO, coherency, ring failures and no GPU | 23/23 on x86_64 at diagnostic-branch head `52ac65b` (standard CI run [52258099235](https://github.com/HelaFaye/mi50-arm/actions/runs/52258099235)); exact-head ARM64 QEMU discovery run was still in progress when recorded. All hardware access is mocked; this is not a board/system-image boot |
+| `check-mi50.sh` | `tests/test-check-mi50.sh`: synthetic fixtures for endpoint-vs-upstream link state, PCI Command Mem/BusMaster bits, BAR0/2/5 resources, zero-flags BAR allocation failures, BAR5 assignment, AMDGPU init completion, KFD gfx906 topology, all-ones Vega20 VF-register reads, mailbox acknowledgement failures, VBIOS/ReBAR, VFIO, coherency, ring failures and no GPU | 23/23 on x86_64; the current exact-head standard CI run [52266960471](https://github.com/HelaFaye/mi50-arm/actions/runs/52266960471) passed the checks job and ARM64 QEMU discovery/service-path job. All hardware access is mocked; this is not a board/system-image boot |
 | `mi50-set-power-cap` | `tests/test-mi50-power-cap.sh`: synthetic PCI sysfs and hwmon fixtures for matching MI50, unrelated GPUs, absent device, missing power-cap attribute, min/max rejection, disabled setting, and invalid configuration | 7/7 under ARM64 userspace via QEMU; file writes are confined to a temporary synthetic sysfs tree |
 | `arm-cpu.sh` | `tests/test-arm-cpu.sh`: 9 cases on fake `/proc/cpuinfo` and capacity trees (RK3588, a mixed machine where only the fast cores have i8mm, a uniform Neoverse-V2 server, x86) and fake llama.cpp builds (portable, i8mm, ARMv8.6, native, missing) | 9/9 on x86 |
 | `cpu-threads-bench.sh` | `tests/test-cpu-threads-bench.sh`: a stand-in `llama-bench` whose speed depends on threads, pinning and spin; fake RK3588 and uniform-core trees. Checks the setups, the masks, that the spin goes only to `+spin` runs (`GOMP_SPINCOUNT` for OpenMP builds, `--poll 100` otherwise), the reversed second round, the averages and the named winners, and the failure exits | 9/9 on x86 |
@@ -37,6 +37,89 @@ applies patches 0002, 0003 and 0007, which the December 2026 audit verified
 apply idempotently to fresh `rocm-6.3.3` checkouts. An earlier version of this
 file called the host-dependent code "ordinary portable C++"; that was wrong.
 Building on real arm64 hardware is still worth doing once; see below.
+
+## 2026-12-30 — engineering handoff: VBIOS EIO and incomplete MI50 bring-up
+
+### Source state and validation
+
+- Repository: HelaFaye/mi50-arm
+- Working branch: fix/rk3588-mi50-firstboot-diagnostics
+- Verified branch head: e7c4e3c8d31ee4a27ec252bd9a38a2aab3ca3c71
+- The branch is separate from the older headless image work. Do not modify PR #31 or assume that this branch has been merged or that an image built from it has been booted.
+- Root AGENTS.md was read. Continue this record and docs/HARDWARE-TESTS.md; do not create a parallel status tracker.
+- Exact-head standard CI run [52266960471](https://github.com/HelaFaye/mi50-arm/actions/runs/52266960471) completed successfully: checks, ARM64 QEMU discovery/KFD/service-path, native ARM64 Resolute customizer, and pinned Linux 6.18.70 ARM64 AMDGPU object compilation all passed.
+- Exact-head supplemental workflow [52266960485](https://github.com/HelaFaye/mi50-arm/actions/runs/52266960485): gfx906 HSACO/bitsandbytes compile and libdrm x86-64 and ARM64 builds passed; the self-hosted physical-MI50 job was skipped.
+- These are source, compile, fixture, customizer and emulation results. They do not prove a built image or physical MI50 initialization. The repository record still contains no image manifest proving that commit e7c4e3c was built and no hardware report proving that image was booted.
+
+### New physical observation: dashboard photo
+
+The uploaded photograph shows the MI50 at 0000:03:00.0, PCI ID 1002:66a1, on an Orange Pi 5 Plus running a kernel identified on screen as 6.18.70-current-rockchip64. The dashboard run identifier is:
+
+    20261230T151148Z-6284
+
+The visible summary reports 13 PASS, 2 WARN and 1 FAIL. Readable checks include:
+
+- Board identity: Xunlong Orange Pi 5 Plus.
+- PCI sysfs sees vendor 0x1002 and device 0x66a1; lspci identifies Vega 20 / Radeon Pro VII.
+- Host PCIe link is Gen3 x4, matching the RK3588 uplink target.
+- AMDGPU is bound; CONFIG_DRM_AMDGPU=m, CONFIG_HSA_AMD=y, CONFIG_DRM_AMDGPU_USERPTR=y and CONFIG_HSA_AMD_SVM=y.
+- Vega20 firmware files are present; /dev/kfd exists; renderD128 exists.
+- Warning: the PCIe host bridge is not DMA-coherent.
+- Failure: “0000:03:00.0: VBIOS could not be read: [Errno 5] Input/output error”.
+- Warning: OpenCL (Rusticl) lists no radeonsi device.
+- The screen reports 30 Vega20 firmware files.
+
+Interpretation limits:
+- Enumeration, a bound driver, /dev/kfd and a render node are necessary lower-layer signs, not proof of completed AMDGPU initialization, a registered gfx906 KFD topology node, working BAR5 registers, working VRAM, or usable Vulkan/ROCm.
+- The visible dashboard does not show BAR0/BAR2/BAR5 assignments, the resource0_resize mask, PCI_COMMAND, the raw Vega20 VF register, MCBP diagnostics, the AMDGPU initialization-complete marker, or the isolated BAR5 probe. Those are still unknown for this boot.
+- “30 Vega20 firmware files” is a file-presence count for GPU microcode payloads. It is not a VBIOS identity, VBIOS integrity check, or proof that each firmware component loaded successfully.
+- The non-coherent warning describes the RK3588 PCIe/DMA topology. It is expected on this host and does not by itself establish that patch 0001 is absent. The patch's write-combined GTT handling does not turn the PCIe link into a hardware-coherent link and does not make VFIO passthrough safe.
+- The photo's VBIOS EIO message is not emitted by the checked source at this branch head: check-mi50.sh reads vbios_version with stderr suppressed and has no such diagnostic; mi50-bringup-pci.py records PCI ROM sysfs metadata without enabling or reading it, and reads the driver's cached debugfs amdgpu_vbios blob separately; mi50-bringup-collect.py does not construct that exact error message. Therefore the image/checker provenance is not yet established. The screen may come from an earlier or locally modified checker/image, or a different VBIOS access path. Do not attribute the EIO to PCI ROM sysfs, vbios_version, debugfs, or a corrupt firmware image until the matching report/source identifies the path.
+
+### Suspected causes, ranked by current evidence
+
+1. **PCI resource-window exhaustion, especially the VRAM BAR0 — high priority; already observed on the earlier 2026-12-28 boot.** That boot recorded a 16 GiB BAR0 and 2 MiB BAR2 failing allocation, while BAR5 was assigned at 0xf0200000 with a 512 KiB window. The pinned RK3588 DTS describes a 1 GiB 64-bit prefetchable outbound window. A fixed 16 GiB prefetchable BAR0 cannot fit that window. This is a confirmed allocation problem on the earlier boot, but the photo does not show whether the BAR layout changed on the 2026-12-30 boot. BAR2 is a separate 2 MiB doorbell resource; inspect its actual bridge/window allocation independently rather than assuming that shrinking BAR0 resolves it. The DTS window is a configured outbound range, not proof of the RK3588 silicon/ATU absolute limit. Do not enlarge it without TRM-backed analysis.
+
+2. **BAR5 register MMIO not responding, potentially producing a false VF classification and forced MCBP — high impact; plausible but unproven.** The pinned Linux 6.18.70 path reads Vega20 mmRCC_IOV_FUNC_IDENTIFIER at dword index 0x0DE5 / BAR5 byte offset 0x3794. Bit 0 set marks a VF. If an inaccessible register read returns 0xffffffff, bit 0 is also set; amdgpu then classifies the physical card as a VF. amdgpu_device_set_mcbp() forces MCBP on for a detected VF, overriding amdgpu.mcbp=0. The previous boot's recurring xgpu_ai mailbox ACK messages are consistent with a bad VF/initialization path, but no all-ones register value has yet been observed. BAR5 being assigned/mapped is not proof that the device returns valid register data.
+
+3. **A failing VBIOS read path — explicit on the photo, but the interface and cause are unknown.** PCI ROM sysfs, the AMDGPU vbios_version attribute, and the already-cached debugfs amdgpu_vbios blob are three distinct interfaces. An EIO from one does not prove that all three fail or that the board VBIOS is corrupt. The current diagnostic helper deliberately never writes 1 to the PCI rom attribute and never reads that attribute. It only stats it, reads vbios_version if available, and separately tries a bounded read of the cached AMDGPU debugfs blob. The report must identify which interface produced the photographed failure before selecting a remedy.
+
+4. **VBIOS identity, integrity, or board/PCB mismatch — possible, not established.** The card has been described as Radeon-flashed, but the exact currently installed image/part number and its compatibility with this physical 32 GB board have not been recorded in the supplied evidence. Community comparisons list 113-D1631711-100 as a 32 GB MI50 BIOS without ReBAR and with a 16 GiB BAR0; 113-D1631700-111 as a 32 GB MI50 BIOS with ReBAR; and 113-D1640200-043 / 113-D163A1XT-045 as other ReBAR-capable 32 GB options. This comparison is not a board-specific compatibility approval. Confirm the original PCB, memory configuration, current image identifier and a read-only backup before even proposing a flash. No VBIOS write is authorized by this handoff.
+
+5. **Non-coherent PCIe DMA / GTT behavior — real platform constraint, but not the leading explanation for a VBIOS ROM read EIO.** RK3588's PCIe path is non-coherent. Patch 0001 is intended to use write-combined GTT mappings for the non-coherent host. This can affect CPU/GPU memory visibility and later ring/IB/runtime correctness. It does not repair a missing BAR allocation, prove BAR5 MMIO access, change the device-tree dma-coherent property, or make VFIO passthrough viable. Verify the actual booted kernel contains the patch; the warning alone cannot establish that.
+
+6. **Mesa Rusticl/radeonsi userspace discovery — likely downstream until kernel bring-up is proven.** The OpenCL warning may be caused by incomplete AMDGPU probe/initialization, absent or mismatched Mesa radeonsi components, Rusticl configuration, or ICD/loader packaging. It should not be treated as the primary hardware failure while the VBIOS/BAR/kernel state is unknown. Revisit only after the kernel initialization marker, KFD gfx906 node and a basic Vulkan device are established.
+
+7. **Firmware load, power, cabling or link instability — lower priority on the visible evidence, still check logs.** A Gen3 x4 host link and successful enumeration make a total link/power failure less likely, but do not exclude AER errors, resets, marginal power sequencing, or a device firmware/PSP/SMU load error. A count of firmware files is not a load-success test. The MI50 requires active forced-air cooling and stable external PSU power; keep the GPU PSU on before powering the board.
+
+### Required handoff sequence
+
+1. **Preserve the 2026-12-30 report before another reboot.** Retrieve the complete directory corresponding to /var/log/mi50-bringup/20261230T151148Z-6284, not just the dashboard photograph. Prioritize summary.txt, results.json, 13-check-mi50.txt, 04-pci-inventory.txt, 05-pcie-tree.txt, 06-dmesg.txt, 07-kernel-journal.txt, 10-kernel-config.txt, 14-device-tree.txt, 15-firmware.txt, 16-pci-vbios.json and 18-bar5-probe.json. Include any 17-vbios-cache-*.rom only for controlled local examination; do not commit firmware/ROM bytes. Redact hostnames, serials and network identifiers before sharing. The user cannot type commands on the board; use the existing report/boot-media transfer path or the automated collector, not an interactive command request.
+
+2. **Establish exact image lineage.** Identify the image manifest/source SHA, kernel package/build identity, booted kernel and versions/hashes of mi50-bringup-collect.py, mi50-bringup-pci.py and check-mi50.sh. The suffix 6.18.70-current-rockchip64 is not a source-commit fingerprint. Specifically establish whether the 2026-12-30 image contains branch head e7c4e3c. The current branch's diagnostic collector should produce PCI/BAR/ReBAR and cached-VBIOS metadata plus raw VF/MCBP lines; the screenshot alone does not demonstrate that this collector version ran.
+
+3. **Resolve the exact VBIOS EIO source.** Search the saved results and raw check output for the literal error and its details. Determine whether the failing operation was PCI rom sysfs, vbios_version, debugfs amdgpu_vbios, or another helper. Compare the error with 16-pci-vbios.json: vbios_version value/error, PCI ROM metadata (read=false by policy), debugfs mount state, cached blob status, actual read byte count, SHA-256, PCIR header and board part-number strings. Inspect dmesg/journal for ATOM BIOS, PSP, VBIOS, firmware load, SMU and reset errors. Do not “fix” EIO by enabling PCI ROM sysfs during this diagnostic phase.
+
+4. **Resolve BAR allocation and ReBAR from raw evidence.** Read the complete endpoint resource table, lspci -vvv endpoint and every bridge/root-port window, failed-assignment dmesg lines, resource0_resize and resource2_resize masks. The helper parses the Linux ReBAR capability mask as hexadecimal; bit 8 means 256 MiB support. The sysfs selector value 8 is a separate value used to select 256 MiB. Do not write the selector yet. Determine whether BAR0 can be legally resized before AMDGPU binds and separately why BAR2 was not assigned. Check upstream root-port Region allocations; do not mistake the switch-to-GPU Gen4 x16 downstream hop for the RK3588 Gen3 x4 uplink.
+
+5. **Correlate the two reads of the Vega20 VF register.** Extract the kernel's SR-IOV diagnostic line and MCBP diagnostic line. Compare the kernel RREG32 result with 18-bar5-probe.json, which attempts only the single read-only dword at BAR5 offset 0x3794 in an isolated child. Interpret as follows:
+   - 0xffffffff/all_ones: BAR5/device register access is not trustworthy; VF=1 may be a false positive. Stop and diagnose resource/bridge/MMIO readiness.
+   - A live non-all-ones value with VF=0: the false-VF theory is not supported; continue with other kernel init/mailbox/firmware failures.
+   - A live non-all-ones value with VF=1: investigate why the physical card is reporting VF state and inspect virtualization/VBIOS context.
+   - Kernel and userspace values disagree: preserve both and investigate access timing, register path and device readiness; do not widen the MMIO probe.
+   The collector syncs the baseline before this optional isolated read. Do not replace it with broad BAR dumps or repeated reads.
+
+6. **Establish actual kernel/KFD completion before userspace tuning.** Require the [drm] Initialized amdgpu completion marker for 0000:03:00.0, a KFD topology node whose gfx_target_version is 90006, clean ring/IB tests, no continuing mailbox ACK loop, and a Vulkan device. /dev/kfd and renderD128 existence alone do not pass this gate. If firmware file loads fail, identify the exact missing/failed firmware component; do not infer success from the 30-file count. Only after kernel/KFD completion should Mesa Rusticl/radeonsi and ROCm discovery be investigated as separate userspace layers.
+
+7. **Choose a reversible fix only after the evidence identifies the failed layer.** If 256 MiB ReBAR is genuinely advertised and the resource windows allow it, propose a pre-driver BAR0 resize as a separately authorized experiment, with a documented recovery path. If ReBAR is absent, identify the exact VBIOS and board compatibility before considering a compatible ReBAR-capable image; first preserve the original VBIOS and its hash on a safe host. If BAR0 is made small but BAR2 still cannot be allocated, resolve bridge/window accounting separately. If the VF register remains all ones, resolve BAR5/MMIO access before attempting ROCm, Rusticl or performance tuning.
+
+### Explicit safety boundaries
+
+Until the raw bundle is reviewed and the user explicitly approves a specific operation: do not enable/read PCI ROM sysfs; do not write PCI config; do not resize BAR0/BAR2; do not unbind/rebind AMDGPU; do not write BAR/MMIO registers; do not flash a VBIOS; do not change the device-tree windows speculatively. Preserve the original report and all failed evidence. Keep all ROM artifacts out of Git. Do not use amdgpu.mcbp=0 as a supposed VF workaround: the pinned driver forces MCBP on when it classifies the device as a VF.
+
+### Current disposition
+
+The photo shows that the GPU enumerates and that AMDGPU creates lower-level device nodes, but it does not establish a working MI50. The prior BAR allocation failure and possible false VF/MCBP path remain the leading coupled hardware hypotheses; the newly photographed VBIOS EIO is a separate explicit symptom whose access path must first be identified. The exact-head diagnostic source is CI-green, but physical image provenance, the 2026-12-30 raw report, the VBIOS identity, current BAR/ReBAR state, VF register value and AMDGPU/KFD completion are all still open. Do not proceed to ROCm/OpenCL tuning or firmware modification until those items are resolved.
 
 ## 2026-12-28 — first physical OPi5Plus/MI50 boot and next-image diagnostics
 
@@ -122,14 +205,13 @@ Validation history:
   and gfx906 compile workflow [52266801546](https://github.com/HelaFaye/mi50-arm/actions/runs/52266801546)
   were queued at the last status check. Earlier runs are left untouched.
 
-Current state: no new Armbian kernel/image build has been started, no BAR
-resize or VBIOS operation has been performed, and no post-change image has
-been booted on the physical board. PR #31 remains untouched. The next gate is
-exact-head CI on `fix/rk3588-mi50-firstboot-diagnostics`. Only after all
-required jobs pass should the diagnostic kernel/image be built locally using
-the documented six-thread minimum and its retained audit/attestation path.
-Physical evidence must then establish the register value, VBIOS/ReBAR state,
-AMDGPU initialization completion and KFD gfx906 registration.
+State when this 2026-12-28 entry was written: no new Armbian kernel/image
+build had been recorded, and no BAR resize or VBIOS operation had been
+performed. The exact-head CI gate was still pending at that point. The
+2026-12-30 handoff above supersedes that CI status and records the later
+dashboard photograph; it does not establish which source commit produced the
+photographed image or qualify a post-change physical boot. PR #31 remains
+untouched.
 
 ## Bugs found by this testing (all fixed)
 
