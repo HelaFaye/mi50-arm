@@ -40,42 +40,73 @@ vulkaninfo --summary | grep -E 'deviceName|driverName|deviceType'
 using `RADV`. Record the complete `vulkaninfo --summary` output so the
 device and driver are unambiguous.
 
-Build llama.cpp's Vulkan backend with this repository's existing script, then
-confirm which device llama.cpp sees:
+Run the host preflight from the active desktop user's session:
 
 ```bash
-./scripts/build-llamacpp.sh vulkan
+./scripts/test-host-radv.sh
 ```
+
+This inventory-only invocation writes a report under
+`$XDG_STATE_HOME/mi50-host-radv/` (or `~/.local/state/mi50-host-radv/`).
+It identifies the integrated AMD physical Vulkan device using Mesa RADV,
+records the host kernel, CPU/display inventory, DRM nodes, Vulkan summary and
+Wayland session presence, and fails closed when the target is ambiguous. It
+refuses to run as root. The default report mode does not need to build software.
+
+After installing the packages above, build llama.cpp in the helper's separate
+default checkout and run the parity suite against only the selected Radeon:
 
 ```bash
-~/llama.cpp/build-vulkan/bin/llama-cli --list-devices
+./scripts/test-host-radv.sh --build --parity
 ```
 
-Run the repository's GPU-vs-CPU operation parity test and retain its full log:
+The helper uses `~/mi50-radv-llama.cpp` by default, preserving an existing
+`~/llama.cpp` checkout. To reuse an already-built tree, set `LLAMA_DIR` or
+`LLAMA_BIN` and run `--parity`. The helper uses llama.cpp's
+`GGML_VK_VISIBLE_DEVICES` selection before listing devices and running
+`gpu-parity.sh -b Vulkan0`, so the parity result is tied to the integrated
+RADV device it discovered rather than another Vulkan adapter. The selected
+Vulkan physical-device index is recorded in the report.
+
+The helper does not bind VFIO, change DRM device permissions, restart KWin,
+modify the active Wayland session, or adjust GPU power settings. Plasma should
+continue rendering through the shared host driver; heavy Vulkan parity work
+can still contend for GPU time and cause animation or interaction stutter.
+This is shared-device use, not exclusive assignment.
+
+QEMU's optional VirGL/Venus capability inventory is separate:
 
 ```bash
-LLAMA_BIN=~/llama.cpp/build-vulkan/bin PARITY_LOG=~/mi50-host-radv-parity.log ./scripts/gpu-parity.sh
+./scripts/test-host-radv.sh --qemu-probe
 ```
 
-**Pass:** llama.cpp lists the Radeon Vulkan device, the parity run discovers a
-GPU backend (the script exits 3 if it sees only the CPU), and all tested GPU
-operations match the CPU reference with no `FAIL` results. Record the source
-revision of `~/llama.cpp`, host kernel, GPU/driver identity, and parity log.
+This checks whether the installed QEMU advertises `virtio-gpu-gl` and a
+`venus` property, and records host Vulkan extension / virglrenderer metadata.
+It does **not** boot a guest or prove guest OpenGL/Vulkan runtime operation.
+QEMU documents VirGL GL translation and Venus Vulkan translation; Venus needs
+host blob support, virglrenderer 1.0.0 or newer, and a Linux 6.13+ host kernel.
+Mesa additionally requires host Vulkan 1.1 and
+`VK_KHR_external_memory_fd`, and explicitly notes that not every nominally
+compatible driver is expected to work. A guest needs `CONFIG_DRM_VIRTIO_GPU`;
+verify its kernel and Mesa versions separately. Only use accelerated 3D with
+trusted guests because guest access to this path gives broad access to the
+host GPU. See the [QEMU VirtIO-GPU documentation](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)
+and [Mesa Venus requirements](https://docs.mesa3d.org/drivers/venus.html).
 
-QEMU can separately use `virtio-gpu-gl` with host VirGL support to accelerate
-guest graphics. The guest sees a **virtual VirtIO GPU**, not the host Radeon
-as a native AMD device. A Venus-enabled VirtIO configuration may expose guest
-Vulkan when both QEMU/host and guest drivers support it; treat that as a
-separate optional guest-graphics test, not as proof of native RADV, AMDGPU,
-KFD, or ROCm operation. Do not make VFIO passthrough of the laptop's display
-iGPU a prerequisite for this plan.
+AMD lists the Ryzen 7 7730U graphics as Radeon Graphics with 8 graphics cores
+and a 2 GHz graphics frequency; this identifies the class of integrated GPU,
+not gfx906 compatibility or performance equivalence. See
+[AMD's Ryzen 7 7730U specifications](https://www.amd.com/en/products/processors/laptop/ryzen/7000-series/amd-ryzen-7-7730u.html).
+llama.cpp's current Vulkan backend implements the
+`GGML_VK_VISIBLE_DEVICES` device-index filter in
+[ggml-vulkan.cpp](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-vulkan/ggml-vulkan.cpp#L7234-L7252).
 
 **Evidence boundary:** this host test validates generic Vulkan/llama.cpp
-behavior on the 7730U's GPU only. It does not validate gfx906 code execution,
-MI50-specific Vulkan/HIP kernels, ROCm/KFD, MI50 VRAM, PCIe BAR allocation,
-RK3588 PCIe coherency/DMA, or the Orange Pi boot path. Do not use it to mark
-any MI50 hardware or release-readiness gate as passed. Keep the physical board
-phases below as the authoritative target-hardware qualification.
+behavior on the 7730U's integrated Radeon only. It does not validate gfx906
+code execution, MI50-specific Vulkan/HIP kernels, ROCm/KFD, MI50 VRAM, PCIe BAR
+allocation, RK3588 PCIe coherency/DMA, or the Orange Pi boot path. Do not use
+it to mark any MI50 hardware or release-readiness gate as passed. Keep the
+physical board phases below as the authoritative target-hardware qualification.
 
 ## Phase 0: Safety, before power-on
 
