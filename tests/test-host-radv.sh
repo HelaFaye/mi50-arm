@@ -178,6 +178,9 @@ cat > "$WORK/llama-bin/llama-cli" <<'MOCK'
 #!/bin/sh
 [ "${1:-}" = --list-devices ] || exit 8
 printf 'Available devices:\n  Vulkan0: AMD Radeon Graphics (RADV RENOIR)\n'
+if [ "${EXTRA_VULKAN_DEVICE:-0}" = 1 ]; then
+  printf '  Vulkan1: AMD Radeon RX 7900 XTX (RADV NAVI31)\n'
+fi
 printf 'visible_devices=%s\n' "${GGML_VK_VISIBLE_DEVICES:-unset}"
 MOCK
 cat > "$WORK/llama-bin/test-backend-ops" <<'MOCK'
@@ -206,6 +209,13 @@ if run_script "selected-device parity run" 0 "$WORK/radv.txt" "$WORK/report-pari
     fail_case "parity selection/report did not identify the Radeon device"
     cat "$WORK/output.txt"
   fi
+fi
+
+if run_script "extra Vulkan device after selection rejected" 1 "$WORK/radv.txt" "$WORK/report-unfiltered" \
+    LLAMA_BIN="$WORK/llama-bin" EXTRA_VULKAN_DEVICE=1 -- --parity; then
+  grep -q 'additional Vulkan devices after GGML_VK_VISIBLE_DEVICES selection' "$WORK/output.txt" \
+    && pass_case "unfiltered llama.cpp Vulkan device list is rejected" \
+    || fail_case "unfiltered device-list rejection message missing"
 fi
 
 if run_script "QEMU VirtIO probe" 0 "$WORK/radv.txt" "$WORK/report-qemu" -- --qemu-probe; then
