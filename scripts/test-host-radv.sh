@@ -89,13 +89,13 @@ from pathlib import Path
 
 text = Path(sys.argv[1]).read_text(errors="replace")
 requested = sys.argv[2].strip()
-blocks = list(re.finditer(r"(?m)^GPU(\\d+):\\s*$", text))
+blocks = list(re.finditer(r"(?m)^GPU(\d+):\s*$", text))
 candidates = []
 for pos, match in enumerate(blocks):
     end = blocks[pos + 1].start() if pos + 1 < len(blocks) else len(text)
     block = text[match.end():end]
     def field(name):
-        found = re.search(rf"(?m)^\\s*{re.escape(name)}\\s*=\\s*(.*?)\\s*$", block)
+        found = re.search(rf"(?m)^\s*{re.escape(name)}\s*=\s*(.*?)\s*$", block)
         return found.group(1).strip().strip('"') if found else ""
     vendor = field("vendorID").lower()
     device_type = field("deviceType")
@@ -221,7 +221,7 @@ if [ "$QEMU_PROBE" -eq 1 ]; then
   else
     note "virglrenderer pkg-config metadata is not visible; QEMU may package/link it differently."
   fi
-  note "QEMU probe is discovery only: no guest boots and Venus runtime compatibility is not proven."
+  note "QEMU probe is discovery only: it does not launch a guest, and Venus runtime compatibility is not proven."
 fi
 
 printf '\nPASS: host RADV preflight complete. Report: %s\n' "$REPORT_DIR"
