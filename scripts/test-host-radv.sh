@@ -177,6 +177,9 @@ if [ "$PARITY" -eq 1 ]; then
   [ "$LIST_STATUS" -eq 0 ] || fail "llama-cli --list-devices failed ($LIST_STATUS); see $REPORT_DIR"
   grep -q 'Vulkan0' "$REPORT_DIR/llama-devices.txt" && grep -Eqi 'AMD|Radeon' "$REPORT_DIR/llama-devices.txt" || \
     fail "llama.cpp did not report the selected AMD Radeon as Vulkan0; refusing ambiguous parity."
+  if grep -Eq 'Vulkan[1-9][0-9]*' "$REPORT_DIR/llama-devices.txt"; then
+    fail "llama.cpp exposed additional Vulkan devices after GGML_VK_VISIBLE_DEVICES selection; refusing a potentially unfiltered parity run."
+  fi
 
   note "running llama.cpp GPU-vs-CPU parity on Vulkan0 only"
   GGML_VK_VISIBLE_DEVICES="$GPU_INDEX" LLAMA_BIN="$LLAMA_BIN" PARITY_LOG="$REPORT_DIR/gpu-parity.log" \
