@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck -x scripts/*.sh tests/test-tune-rk3588-pcie.sh && shellcheck -s bash -e SC2034 armbian/extensions/*.sh
+        run: shellcheck -x scripts/*.sh tests/test-tune-rk3588-pcie.sh tests/test-host-radv.sh && shellcheck -s bash -e SC2034 armbian/extensions/*.sh
       - name: no early-exit grep pipelines under pipefail (ShellCheck 0.12 SC2337)
         run: python3 tests/test-shell-pipefail-grep.py
       - name: check-mi50.sh against fake sysfs trees
@@ -25,6 +25,8 @@ jobs:
         run: ./tests/test-cpu-threads-bench.sh
       - name: gpu-parity.sh with a stand-in test-backend-ops
         run: ./tests/test-gpu-parity.sh
+      - name: Host RADV preflight against mock Vulkan/device fixtures
+        run: bash tests/test-host-radv.sh
       - name: MI50 Armbian image integration static checks
         run: python3 tests/test-mi50-armbian-image.py
       - name: Headless MI50 staged pipeline contract tests
