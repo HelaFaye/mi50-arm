@@ -7,6 +7,76 @@ source audit described in [TESTING.md](../TESTING.md).
 
 Paths assume the repo is checked out at `~/mi50-arm`.
 
+## Optional host-side GPU preflight (Ryzen 7 7730U; separate from board phases)
+
+This optional track uses the Ryzen 7 7730U's integrated Radeon GPU on the
+Linux development host to exercise the generic Mesa RADV/Vulkan compute path.
+It can catch llama.cpp Vulkan integration and GPU-vs-CPU numerical issues
+before the physical MI50 is available. It is **not** an Orange Pi phase and
+does not qualify or emulate an MI50.
+
+On Arch Linux, install the host build and Vulkan tools/drivers:
+
+```bash
+sudo pacman -S --needed base-devel cmake ninja git pkgconf curl pciutils mesa vulkan-radeon vulkan-tools shaderc spirv-headers vulkan-headers
+```
+
+Confirm that the Radeon iGPU is bound to `amdgpu` and that Vulkan exposes the
+hardware through RADV (not only a software renderer such as lavapipe):
+
+```bash
+lspci -nnk | grep -A3 -E 'VGA|Display|3D'
+```
+
+```bash
+ls -l /dev/dri
+```
+
+```bash
+vulkaninfo --summary | grep -E 'deviceName|driverName|deviceType'
+```
+
+**Pass:** the Ryzen system's Radeon device appears as a Vulkan physical device
+using `RADV`. Record the complete `vulkaninfo --summary` output so the
+device and driver are unambiguous.
+
+Build llama.cpp's Vulkan backend with this repository's existing script, then
+confirm which device llama.cpp sees:
+
+```bash
+./scripts/build-llamacpp.sh vulkan
+```
+
+```bash
+~/llama.cpp/build-vulkan/bin/llama-cli --list-devices
+```
+
+Run the repository's GPU-vs-CPU operation parity test and retain its full log:
+
+```bash
+LLAMA_BIN=~/llama.cpp/build-vulkan/bin PARITY_LOG=~/mi50-host-radv-parity.log ./scripts/gpu-parity.sh
+```
+
+**Pass:** llama.cpp lists the Radeon Vulkan device, the parity run discovers a
+GPU backend (the script exits 3 if it sees only the CPU), and all tested GPU
+operations match the CPU reference with no `FAIL` results. Record the source
+revision of `~/llama.cpp`, host kernel, GPU/driver identity, and parity log.
+
+QEMU can separately use `virtio-gpu-gl` with host VirGL support to accelerate
+guest graphics. The guest sees a **virtual VirtIO GPU**, not the host Radeon
+as a native AMD device. A Venus-enabled VirtIO configuration may expose guest
+Vulkan when both QEMU/host and guest drivers support it; treat that as a
+separate optional guest-graphics test, not as proof of native RADV, AMDGPU,
+KFD, or ROCm operation. Do not make VFIO passthrough of the laptop's display
+iGPU a prerequisite for this plan.
+
+**Evidence boundary:** this host test validates generic Vulkan/llama.cpp
+behavior on the 7730U's GPU only. It does not validate gfx906 code execution,
+MI50-specific Vulkan/HIP kernels, ROCm/KFD, MI50 VRAM, PCIe BAR allocation,
+RK3588 PCIe coherency/DMA, or the Orange Pi boot path. Do not use it to mark
+any MI50 hardware or release-readiness gate as passed. Keep the physical board
+phases below as the authoritative target-hardware qualification.
+
 ## Phase 0: Safety, before power-on
 
 - A blower or ducted fan is on the MI50 (it is passive; it overheats within a
