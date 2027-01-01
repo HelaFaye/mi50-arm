@@ -104,6 +104,8 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `scripts/arm-cpu.sh` | What the ARM cores can execute: portable build flags, thread pinning, and a check that a build doesn't use missing instructions |
 | `scripts/cpu-threads-bench.sh` | Times llama.cpp with the fast cores, every core, and a longer thread spin, so the thread setup is measured rather than assumed |
 | `scripts/gpu-parity.sh` | Compares every operation on the GPU with the CPU (llama.cpp's `test-backend-ops`): catches stale reads from non-coherent PCIe |
+| `scripts/test-host-radv.sh` | Optional non-invasive integrated AMD RADV host preflight, isolated llama.cpp Vulkan parity, and QEMU VirtIO-GPU capability discovery |
+| `tests/test-host-radv.sh` | Mocked device-selection, Wayland-preservation, parity-isolation and QEMU-probe regression suite |
 | `scripts/build-rocm-aarch64.sh` | Builds a minimal ROCm 6.3.3 for gfx906 from source; can resume from any stage |
 | `scripts/build-rocm-arm64-cross.sh` | Experimental x86-64-to-AArch64 cross-build of the core ROCm/HIP runtime for the Resolute image path; not physical GPU qualification |
 | `scripts/build-therock-arm64-gfx906.sh` | Separate, manual native ARM64 TheRock 10.3.0 gfx906 core build; never writes to the production ROCm prefix |
