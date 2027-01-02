@@ -1365,3 +1365,26 @@ must show the cache-bypass build's patch/object log evidence and the
 current-run artifact freshness check before boot-chain Stage 2 can begin.
 No physical Orange Pi boot, MI50 PCIe/AMDGPU probe, KFD, ROCm, or workload
 qualification is implied by the kernel package audit.
+
+## 2027-01-02 — Exact migration of the TTM-only MI50 extension
+
+The fresh local attempt `local-20270102T071347Z-1067959` passed exact-head
+standard CI evidence and builder/containerd preflight, then stopped during
+staging before kernel compilation. Investigation found that the prior
+committed extension at platform revision
+`4b53d010d7cd42de27a578560355da3037dbd9c9` contains the TTM-only
+`kernel_post_patching` invalidation hook, but predates invalidation of the
+Vega20 `amdgpu_virt.o` and `amdgpu_device.o` objects.
+
+That exact extension revision has SHA-256
+`d96b04dc450698d6821e74868cb069bd326ae2b6be678644781db61a8713ffe5`.
+The staging migration now accepts this digest in addition to the previously
+recognized pre-TTM revision, and atomically replaces either known revision
+with the current extension that invalidates all three patched translation
+units. Byte-exact fixtures exercise both migrations. Unknown modifications,
+symlinks, and non-regular staged paths remain rejected and preserved.
+
+This correction changes only the safe staging migration; it does not bypass
+kernel source, object freshness, raw compile-log, package freshness, or
+attestation checks. The stopped local run and all Armbian caches remain
+preserved. A new exact-head CI run must pass before another local attempt.

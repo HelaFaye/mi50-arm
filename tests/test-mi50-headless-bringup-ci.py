@@ -32,6 +32,9 @@ LEGACY_FAMILY_KERNEL_BUILDER_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk35
 LEGACY_AMDGPU_EXTENSION_SHA256 = "1a2fb34d96b1053d380287806c8ea2b07d0f3e296d1af080457ae32d9a6407d0"
 LEGACY_AMDGPU_EXTENSION_COMMIT = "aa51dc60893fef128100cb10b551eaf6f885b78c"
 LEGACY_AMDGPU_EXTENSION_FIXTURE = ROOT / "tests/fixtures/mi50-headless/mi50-amdgpu-before-ttm-rebuild-hook-at-aa51dc6.sh"
+LEGACY_AMDGPU_EXTENSION_TTM_ONLY_SHA256 = "d96b04dc450698d6821e74868cb069bd326ae2b6be678644781db61a8713ffe5"
+LEGACY_AMDGPU_EXTENSION_TTM_ONLY_COMMIT = "4b53d010d7cd42de27a578560355da3037dbd9c9"
+LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE = ROOT / "tests/fixtures/mi50-headless/mi50-amdgpu-ttm-only-at-4b53d01.sh"
 AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
 COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
@@ -835,24 +838,44 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
 PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED = prior_family_override_migration_is_hash_pinned()
 
 def prior_amdgpu_extension_migration_is_hash_pinned() -> bool:
-    fixture_bytes = LEGACY_AMDGPU_EXTENSION_FIXTURE.read_bytes()
-    fixture_sha256 = hashlib.sha256(fixture_bytes).hexdigest()
+    legacy_fixtures = (
+        (
+            LEGACY_AMDGPU_EXTENSION_FIXTURE,
+            LEGACY_AMDGPU_EXTENSION_SHA256,
+            LEGACY_AMDGPU_EXTENSION_COMMIT,
+            "pre-TTM",
+        ),
+        (
+            LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE,
+            LEGACY_AMDGPU_EXTENSION_TTM_ONLY_SHA256,
+            LEGACY_AMDGPU_EXTENSION_TTM_ONLY_COMMIT,
+            "TTM-only",
+        ),
+    )
     migration_call = (
         'stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" '
         '"$USERPATCHES/extensions/mi50-amdgpu.sh" 0644 '
-        + LEGACY_AMDGPU_EXTENSION_SHA256
+        + LEGACY_AMDGPU_EXTENSION_SHA256 + " "
+        + LEGACY_AMDGPU_EXTENSION_TTM_ONLY_SHA256
     )
     if (
-        fixture_sha256 != LEGACY_AMDGPU_EXTENSION_SHA256
-        or LEGACY_AMDGPU_EXTENSION_COMMIT not in PREPARE
+        any(hashlib.sha256(path.read_bytes()).hexdigest() != expected_sha256
+            for path, expected_sha256, _commit, _label in legacy_fixtures)
+        or any(commit not in PREPARE
+               for _path, _sha256, commit, _label in legacy_fixtures)
         or migration_call not in PREPARE
-        or b"kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm" in fixture_bytes
+        or b"kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm" in LEGACY_AMDGPU_EXTENSION_FIXTURE.read_bytes()
+        or b"kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm" not in LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE.read_bytes()
+        or b"virt_source" in LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE.read_bytes()
+        or b"device_source" in LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE.read_bytes()
         or "kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm" not in EXTENSION
+        or "virt_source" not in EXTENSION
+        or "device_source" not in EXTENSION
     ):
         return False
 
     function_start = PREPARE.find("stage_file() {")
-    function_end = PREPARE.find('\n}\n\nlog "Staging', function_start)
+    function_end = PREPARE.find('\\n}\\n\\nlog "Staging', function_start)
     if function_start < 0 or function_end < 0:
         return False
     stage_function = PREPARE[function_start:function_end + 2]
@@ -862,37 +885,44 @@ def prior_amdgpu_extension_migration_is_hash_pinned() -> bool:
         source = root / "new-mi50-amdgpu.sh"
         source.write_text(EXTENSION, encoding="utf-8")
         shell = (
-            'set -e\n'
-            'fail() { printf "%s\n" "$*" >&2; exit 1; }\n'
-            'log() { :; }\n'
+            'set -e\\n'
+            'fail() { printf "%s\\n" "$*" >&2; exit 1; }\\n'
+            'log() { :; }\\n'
             + stage_function
-            + '\nstage_file "$1" "$2" 0644 "$3"\n'
-            + 'cmp -s "$1" "$2"\n'
+            + '\\nstage_file "$1" "$2" 0644 "$3" "$4"\\n'
+            + 'cmp -s "$1" "$2"\\n'
         )
-        destination = root / "known-legacy-extension.sh"
-        destination.write_bytes(fixture_bytes)
-        migrated = subprocess.run(
-            ["bash", "-c", shell, "mi50-extension-migration-test",
-             str(source), str(destination), LEGACY_AMDGPU_EXTENSION_SHA256],
-            check=False, capture_output=True, text=True,
-        )
-        if (
-            migrated.returncode != 0
-            or destination.read_bytes() != source.read_bytes()
-            or (destination.stat().st_mode & 0o777) != 0o644
-        ):
-            return False
+        for fixture, _expected_sha256, _commit, label in legacy_fixtures:
+            destination = root / f"known-{label}-legacy-extension.sh"
+            destination.write_bytes(fixture.read_bytes())
+            migrated = subprocess.run(
+                ["bash", "-c", shell, "mi50-extension-migration-test",
+                 str(source), str(destination),
+                 LEGACY_AMDGPU_EXTENSION_SHA256,
+                 LEGACY_AMDGPU_EXTENSION_TTM_ONLY_SHA256],
+                check=False, capture_output=True, text=True,
+            )
+            if (
+                migrated.returncode != 0
+                or destination.read_bytes() != source.read_bytes()
+                or (destination.stat().st_mode & 0o777) != 0o644
+            ):
+                return False
 
         unknown = root / "unknown-staged-extension.sh"
-        unknown_bytes = fixture_bytes + bytes([10]) + b"# unrecognized local modification" + bytes([10])
+        unknown_bytes = (
+            LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE.read_bytes()
+            + bytes([10]) + b"# unrecognized local modification" + bytes([10])
+        )
         unknown.write_bytes(unknown_bytes)
         rejected = subprocess.run(
             ["bash", "-c", shell, "mi50-extension-migration-test",
-             str(source), str(unknown), LEGACY_AMDGPU_EXTENSION_SHA256],
+             str(source), str(unknown),
+             LEGACY_AMDGPU_EXTENSION_SHA256,
+             LEGACY_AMDGPU_EXTENSION_TTM_ONLY_SHA256],
             check=False, capture_output=True, text=True,
         )
         return rejected.returncode != 0 and unknown.read_bytes() == unknown_bytes
-
 
 PRIOR_AMDGPU_EXTENSION_MIGRATION_IS_HASH_PINNED = (
     prior_amdgpu_extension_migration_is_hash_pinned()
@@ -1139,7 +1169,7 @@ checks = {
     "family override migration accepts only the exact prior committed file": (
         PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED
     ),
-    "MI50 extension migration accepts only the exact pre-TTM-hook revision": (
+    "MI50 extension migration accepts only known byte-exact prior revisions": (
         PRIOR_AMDGPU_EXTENSION_MIGRATION_IS_HASH_PINNED
     ),
     "Armbian readonly firmware ref is passed through the early CLI and not redeclared by the family override": (

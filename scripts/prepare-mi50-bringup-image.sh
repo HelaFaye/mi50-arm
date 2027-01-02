@@ -105,9 +105,10 @@ stage_file() {
 }
 
 log "Staging MI50 kernel config, firmware integration, GTT coherency and Vega20 diagnostics patches."
-# The exact extension staged by aa51dc60893fef128100cb10b551eaf6f885b78c predates the
-# kernel_post_patching TTM invalidation hook. Migrate only its known SHA-256.
-stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" "$USERPATCHES/extensions/mi50-amdgpu.sh" 0644 1a2fb34d96b1053d380287806c8ea2b07d0f3e296d1af080457ae32d9a6407d0
+# Migrate only the two exact prior MI50 extension revisions known to this
+# builder: the pre-TTM-hook aa51dc6 version and the TTM-only 4b53d01 version.
+# The latter predates the Vega20 virt/device object invalidation added later.
+stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" "$USERPATCHES/extensions/mi50-amdgpu.sh" 0644 1a2fb34d96b1053d380287806c8ea2b07d0f3e296d1af080457ae32d9a6407d0 d96b04dc450698d6821e74868cb069bd326ae2b6be678644781db61a8713ffe5
 stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
   "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" 0644
 stage_file "$REPO_ROOT/patches/0002-amdgpu-log-vega20-sriov-detection.patch" \
