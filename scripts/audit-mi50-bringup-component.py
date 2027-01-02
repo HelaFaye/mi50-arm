@@ -1121,6 +1121,17 @@ class Audit:
         self.verify_armbian_firmware_cli_pin(pins, build_log)
         package = self.latest_package("linux-u-boot-orangepi5-plus-current_*.deb")
         self.record_artifact(package, "u-boot-deb")
+        build_start_marker = build_log.parent / "build-start.marker"
+        artifact_is_fresh = artifact_is_newer_than_marker(package, build_start_marker)
+        self.check(
+            "u-boot-artifact-built-after-stage-start",
+            artifact_is_fresh,
+            "U-Boot package was materialized after this stage started; cached pre-build artifacts are rejected",
+            artifact_path=str(package),
+            artifact_mtime_ns=package.stat().st_mtime_ns if package.is_file() and not package.is_symlink() else None,
+            build_start_marker=str(build_start_marker),
+            build_start_mtime_ns=build_start_marker.stat().st_mtime_ns if build_start_marker.is_file() and not build_start_marker.is_symlink() else None,
+        )
         idbloader_payloads: list[tuple[str, bytes]] = []
         with tempfile.TemporaryDirectory(prefix="mi50-bootchain-audit-") as tmp:
             root = Path(tmp)

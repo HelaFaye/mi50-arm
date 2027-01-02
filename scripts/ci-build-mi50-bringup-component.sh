@@ -242,7 +242,7 @@ case "$STAGE" in
       cd "$CLEAN"
       CPUTHREADS="$BUILD_THREADS" ./compile.sh uboot BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
         ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
-        BUILD_MINIMAL=yes BUILD_DESKTOP=no ENABLE_EXTENSIONS=mi50-amdgpu PREFER_DOCKER=yes
+        BUILD_MINIMAL=yes BUILD_DESKTOP=no ENABLE_EXTENSIONS=mi50-amdgpu PREFER_DOCKER=yes ARTIFACT_IGNORE_CACHE=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
     ;;
   firmware)

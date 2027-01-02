@@ -37,6 +37,7 @@ LEGACY_AMDGPU_EXTENSION_TTM_ONLY_COMMIT = "4b53d010d7cd42de27a578560355da3037dbd
 LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE = ROOT / "tests/fixtures/mi50-headless/mi50-amdgpu-ttm-only-at-4b53d01.sh"
 AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
 COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
+BOOTCHAIN_COMMAND = COMPONENT.split("  bootchain)\n", 1)[1].split("  firmware)\n", 1)[0]
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
 IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
@@ -144,7 +145,7 @@ def armbian_linked_worktree_is_found_without_origin() -> bool:
 ARMBIAN_LINKED_WORKTREE_FOUND = armbian_linked_worktree_is_found_without_origin()
 
 
-def kernel_artifact_freshness_regression() -> bool:
+def component_artifact_freshness_regression() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit_freshness", ROOT / "scripts/audit-mi50-bringup-component.py"
     )
@@ -152,12 +153,12 @@ def kernel_artifact_freshness_regression() -> bool:
         raise RuntimeError("could not load component audit freshness helper")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    with tempfile.TemporaryDirectory(prefix="mi50-kernel-artifact-freshness-test-") as temp:
+    with tempfile.TemporaryDirectory(prefix="mi50-component-artifact-freshness-test-") as temp:
         root = Path(temp)
         marker = root / "build-start.marker"
-        artifact = root / "kernel-package.tar"
+        artifact = root / "component-package.deb"
         marker.write_text("stage start\\n", encoding="utf-8")
-        artifact.write_bytes(b"cached kernel package")
+        artifact.write_bytes(b"cached component package")
         os.utime(marker, ns=(2_000_000_000, 2_000_000_000))
         os.utime(artifact, ns=(1_999_999_999, 1_999_999_999))
         stale_rejected = not module.artifact_is_newer_than_marker(artifact, marker)
@@ -169,7 +170,7 @@ def kernel_artifact_freshness_regression() -> bool:
         return stale_rejected and current_accepted and symlink_rejected
 
 
-KERNEL_ARTIFACT_FRESHNESS_REGRESSION = kernel_artifact_freshness_regression()
+COMPONENT_ARTIFACT_FRESHNESS_REGRESSION = component_artifact_freshness_regression()
 
 
 def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
@@ -522,7 +523,7 @@ def recovered_attestation_is_fail_closed() -> bool:
         stage_dir.mkdir()
         build_log = stage_dir / "armbian-build.log"
         build_log.write_text("retained component build log\n", encoding="utf-8")
-        artifact = Path(temp) / "kernel-package.tar"
+        artifact = Path(temp) / "component-package.deb"
         artifact.write_bytes(b"synthetic kernel package archive")
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
         repo_commit, builder_commit, armbian_commit, auditor_commit = (
@@ -1206,7 +1207,14 @@ checks = {
         and "prebuild-cache-manifest.tsv" in COMPONENT
         and "cp -a --reflink=auto" in COMPONENT
         and "kernel-artifact-built-after-stage-start" in AUDIT
-        and KERNEL_ARTIFACT_FRESHNESS_REGRESSION
+        and COMPONENT_ARTIFACT_FRESHNESS_REGRESSION
+    ),
+    "bootchain bypasses Armbian package caches and rejects stale U-Boot packages": (
+        "PREFER_DOCKER=yes ARTIFACT_IGNORE_CACHE=yes" in BOOTCHAIN_COMMAND
+        and "u-boot-artifact-built-after-stage-start" in AUDIT
+        and "artifact_is_newer_than_marker(package, build_start_marker)" in AUDIT
+        and COMPONENT_ARTIFACT_FRESHNESS_REGRESSION
+        and "self.armbian_uboot_checkout_from_command_log(" in AUDIT
     ),
     "component audit and attestation bind thread count and builder revision": (
         '"--build-threads", type=int, required=True' in AUDIT

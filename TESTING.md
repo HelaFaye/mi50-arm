@@ -1,3 +1,37 @@
+## 2027-01-02 — headless boot-chain artifact-cache correction
+
+The local diagnostic run
+`local-20270102T073508Z-1069456-1-feb028145fe290830077528da067de9733557f4d`
+passed the kernel stage and entered boot-chain packaging. The U-Boot package
+contained both `idbloader.img` and `u-boot.itb`, but the boot-chain audit failed
+before its rkbin/DDR/BL31 checks: the retained command log recorded the exact
+pinned `BOOTSOURCEDIR` but did not contain a `Compiling u-boot` line. The audit
+therefore correctly refused to bind a source checkout to a compile operation.
+
+The cause is the boot-chain invocation omitting
+`ARTIFACT_IGNORE_CACHE=yes`. The exact pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a`, in
+`lib/functions/artifacts/artifacts-obtain.sh`, checks that flag before looking
+in local/revisioned and remote artifact caches. The kernel stage already sets
+the flag; the U-Boot stage did not, allowing Armbian to reuse/re-version a
+cached package without entering `compile_uboot()`.
+
+The correction adds the cache-bypass flag to the U-Boot command and requires
+the selected U-Boot .deb to be newer than the boot-chain stage's
+`build-start.marker`. Existing source/object caches and the failed run's
+outputs/logs remain preserved. The source-selection audit remains strict:
+`BOOTSOURCEDIR` must match the actual compile path, and the selected worktree
+must resolve to the exact pinned Radxa U-Boot commit. No new local build should
+start until the correction passes exact-head standard CI.
+
+At the pre-fix source head `feb028145fe290830077528da067de9733557f4d`,
+standard CI run [53265480757](https://github.com/HelaFaye/mi50-arm/actions/runs/53265480757)
+passed all four required jobs and gfx906 audit run
+[53265480724](https://github.com/HelaFaye/mi50-arm/actions/runs/53265480724)
+passed; those results do not validate the correction commit.
+
+---
+
 ## 2027-01-01 — physical bring-up evidence review and shared builder reuse
 
 ### Hardware report provenance and findings
