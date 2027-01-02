@@ -313,3 +313,50 @@ observed on the laptop.
 Keep this evidence separate from gfx906 code-object compilation and physical
 Orange Pi 5 Plus + MI50 qualification. It must not satisfy MI50 ROCm/KFD,
 PCIe/BAR/coherency, board boot, or GPU workload release gates.
+
+
+## Host RADV integration readiness for the image/bring-up WIP
+
+The host RADV work is intentionally maintained as an independent topic branch
+and PR against current `main`; it is not stacked on the stale
+`feat/local-headless-bringup` work-in-progress branch. At the time of this
+audit, that WIP branch (PR #31) diverged from current `main` at
+`d726bbe0bb03b419bb91cdadd6ecf048d5cb8758`: the WIP side has 140 commits
+since the common base while current `main` has 25. PR #31 is still open as
+a draft. Its CI workflow, `AGENTS.md`, `README.md`, and `TESTING.md`
+overlap files touched by the host RADV work. Do not merge PR #41 into that
+stale branch or replace those files wholesale.
+
+When the bring-up WIP has caught up with current `main` and is ready to land:
+
+1. Keep the WIP integration operation separate from PR #41. Preserve the
+   current WIP branch/worktree and do not force-push or reset it as part of
+   this work.
+2. Integrate the WIP changes with current `main` using its own reviewed
+   conflict-resolution and CI cycle first. This ensures the image pipeline,
+   kernel/firmware changes, and local-builder contract have one settled base.
+3. Then update PR #41 against the new `main` merge base. Preserve the WIP
+   versions of shared files and reapply only the host RADV hunks: the
+   ShellCheck argument and mocked-test steps in `.github/workflows/ci.yml`,
+   the RADV evidence rule in `AGENTS.md`, the tooling rows in `README.md`,
+   and the host evidence/integration notes in `TESTING.md`.
+4. Keep `docs/HARDWARE-TESTS.md`, `scripts/test-host-radv.sh`, and
+   `tests/test-host-radv.sh` as additive host-test content. Review the final
+   diff for accidental loss of current bring-up, image, licensing, and
+   provenance instructions.
+5. Run `shellcheck`, both host RADV mock tests, the integration contract,
+   the existing standard CI suite, and the gfx906 compile checks on the
+   exact new PR head. Do not treat the gfx906 compile workflow as a host
+   RADV runtime test.
+6. Only after the new base is clean should the host RADV PR be merged. The
+   laptop inventory/build/parity and QEMU guest-runtime checks remain a later
+   user-host execution stage; the actual MI50 board gates remain separate.
+
+The new `tests/test-host-radv-contract.py` guards the key integration points
+so a future WIP catch-up that drops the helper, plan commands, evidence
+boundary, or CI registration fails standard CI instead of silently losing
+the host validation track.
+
+This is an integration plan, not a claim that the WIP branch has been
+synchronized or merged. Current branch status and CI are verified separately
+from physical laptop/MI50 execution.
