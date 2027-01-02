@@ -122,6 +122,24 @@ and backup on an x86 host.
 `SR-IOV diagnostic`/`MCBP diagnostic` lines from `06-dmesg.txt`. Review and
 redact host/network identifiers before sharing.
 
+**When uploads are unavailable:** do not wait to send an archive. Paste the
+text output of these commands from the laptop after mounting the MicroSD root
+partition read-only (redact host/network identifiers first):
+
+```bash
+RUN=/mnt/mi50-card/var/log/mi50-bringup/latest
+sudo cat "$RUN/summary.txt"
+sudo cat "$RUN/16-pci-vbios.json"
+sudo cat "$RUN/18-bar5-probe.json"
+sudo grep -E 'SR-IOV diagnostic|MCBP diagnostic|Initialized amdgpu|gfx_target_version|ring .*test|IB test|trn=2 ACK' "$RUN/06-dmesg.txt" | tail -100
+```
+
+The summary is the first-priority text artifact: it contains the run identity,
+image/board/kernel context, PCI_COMMAND, BAR/ReBAR state, kernel VF/MCBP lines,
+BAR5 userspace result and pass/warn/fail checks. The two JSON files preserve
+the structured PCI/VBIOS and isolated BAR5 evidence. Never share a cached
+proprietary `.rom` file.
+
 ## Phase 3: Vulkan (no ROCm needed)
 
 ```bash
