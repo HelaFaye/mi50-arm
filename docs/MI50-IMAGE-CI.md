@@ -1388,3 +1388,9 @@ This correction changes only the safe staging migration; it does not bypass
 kernel source, object freshness, raw compile-log, package freshness, or
 attestation checks. The stopped local run and all Armbian caches remain
 preserved. A new exact-head CI run must pass before another local attempt.
+
+The first exact-head contract run exposed a documentation/provenance assertion:
+the migration regression requires the full prior commit SHA in the staging
+script, while its comment initially used only the abbreviated revision. The
+staging comment now records the full SHA; the fixture digest and fail-closed
+migration behavior are unchanged.
