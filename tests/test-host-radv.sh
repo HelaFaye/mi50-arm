@@ -142,34 +142,44 @@ if run_script "integrated RADV detected" 0 "$WORK/radv.txt" "$WORK/report-pass";
 fi
 
 if run_script "wrong Vulkan driver rejected" 1 "$WORK/amdvlk.txt" "$WORK/report-amdvlk"; then
-  grep -q 'no integrated AMD physical device using Mesa RADV' "$WORK/output.txt" \
-    && pass_case "non-RADV AMD Vulkan driver rejected" \
-    || fail_case "non-RADV AMD Vulkan rejection message missing"
+  if grep -q 'no integrated AMD physical device using Mesa RADV' "$WORK/output.txt"; then
+    pass_case "non-RADV AMD Vulkan driver rejected"
+  else
+    fail_case "non-RADV AMD Vulkan rejection message missing"
+  fi
 fi
 
 if run_script "discrete-only RADV rejected" 1 "$WORK/discrete.txt" "$WORK/report-discrete"; then
-  grep -q 'software Vulkan devices and discrete AMD GPUs are deliberately not accepted' "$WORK/output.txt" \
-    && pass_case "discrete-only device set rejected" \
-    || fail_case "discrete-only rejection message missing"
+  if grep -q 'software Vulkan devices and discrete AMD GPUs are deliberately not accepted' "$WORK/output.txt"; then
+    pass_case "discrete-only device set rejected"
+  else
+    fail_case "discrete-only rejection message missing"
+  fi
 fi
 
 if run_script "ambiguous integrated RADV rejected" 1 "$WORK/multiple.txt" "$WORK/report-ambiguous"; then
-  grep -q 'multiple integrated AMD RADV devices found' "$WORK/output.txt" \
-    && pass_case "ambiguous integrated devices require explicit selection" \
-    || fail_case "ambiguity rejection message missing"
+  if grep -q 'multiple integrated AMD RADV devices found' "$WORK/output.txt"; then
+    pass_case "ambiguous integrated devices require explicit selection"
+  else
+    fail_case "ambiguity rejection message missing"
+  fi
 fi
 
 if run_script "explicit integrated RADV selection" 0 "$WORK/multiple.txt" "$WORK/report-selected" \
     MI50_HOST_RADV_GPU_INDEX=1; then
-  grep -q 'selected_vulkan_gpu_index=1' "$WORK/report-selected/host-summary.txt" \
-    && pass_case "explicit integrated RADV index accepted" \
-    || fail_case "selected GPU index was not recorded"
+  if grep -q 'selected_vulkan_gpu_index=1' "$WORK/report-selected/host-summary.txt"; then
+    pass_case "explicit integrated RADV index accepted"
+  else
+    fail_case "selected GPU index was not recorded"
+  fi
 fi
 
 if run_script "root execution rejected" 1 "$WORK/radv.txt" "$WORK/report-root" MOCK_ROOT=1; then
-  grep -q 'Do not run this host test as root' "$WORK/output.txt" \
-    && pass_case "root execution is refused" \
-    || fail_case "root refusal message missing"
+  if grep -q 'Do not run this host test as root' "$WORK/output.txt"; then
+    pass_case "root execution is refused"
+  else
+    fail_case "root refusal message missing"
+  fi
 fi
 
 # Exercise llama.cpp selection and the existing parity harness with a mock build.
@@ -213,9 +223,11 @@ fi
 
 if run_script "extra Vulkan device after selection rejected" 1 "$WORK/radv.txt" "$WORK/report-unfiltered" \
     LLAMA_BIN="$WORK/llama-bin" EXTRA_VULKAN_DEVICE=1 -- --parity; then
-  grep -q 'additional Vulkan devices after GGML_VK_VISIBLE_DEVICES selection' "$WORK/output.txt" \
-    && pass_case "unfiltered llama.cpp Vulkan device list is rejected" \
-    || fail_case "unfiltered device-list rejection message missing"
+  if grep -q 'additional Vulkan devices after GGML_VK_VISIBLE_DEVICES selection' "$WORK/output.txt"; then
+    pass_case "unfiltered llama.cpp Vulkan device list is rejected"
+  else
+    fail_case "unfiltered device-list rejection message missing"
+  fi
 fi
 
 if run_script "QEMU VirtIO probe" 0 "$WORK/radv.txt" "$WORK/report-qemu" -- --qemu-probe; then
