@@ -1028,7 +1028,7 @@ def patched_amdgpu_source_invalidation_regression() -> bool:
         objects = []
         for name, marker in sources.items():
             source = root / name
-            source.write_text(marker + "\\n", encoding="utf-8")
+            source.write_text(marker + "\n", encoding="utf-8")
             original[source] = source.read_bytes()
             obj = root / (source.stem + ".o")
             obj.write_bytes(b"pre-patch object fixture")
@@ -1039,21 +1039,15 @@ def patched_amdgpu_source_invalidation_regression() -> bool:
         hook = r"""
 source "$1"
 display_alert() { :; }
-exit_with_error() { printf '%s\\n' "$*" >&2; exit 1; }
+exit_with_error() { printf '%s\n' "$*" >&2; exit 1; }
 kernel_work_dir="$2"
 PATCH_ONLY=no
 CREATE_PATCHES=no
 kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm
 """
-        subprocess.run(
-            ["bash", "-c", hook, "mi50-hook-test", str(ROOT / "armbian/extensions/mi50-amdgpu.sh"),
-             str(Path(temp) / "kernel-work")],
-            check=True, capture_output=True, text=True,
-        ) if False else None
-
         kernel_root = Path(temp) / "kernel-work"
         kernel_amdgpu = kernel_root / "drivers/gpu/drm/amd/amdgpu"
-        kernel_amdgpu.parent.mkdir(parents=True)
+        kernel_amdgpu.mkdir(parents=True)
         for source, _ in objects:
             target = kernel_amdgpu / source.name
             target.write_bytes(source.read_bytes())
