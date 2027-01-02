@@ -1064,7 +1064,7 @@ checks = {
     ),
     "Armbian post-patching hook forces recompilation of patched TTM object without deleting cache data": (
         "function kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm()" in EXTENSION
-        and 'grep -Fq \'if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))\'' in EXTENSION
+        and 'grep -Fq "if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))"' in EXTENSION
         and 'touch -- "${ttm_source}"' in EXTENSION
         and "PATCH_ONLY" in EXTENSION
     ),
