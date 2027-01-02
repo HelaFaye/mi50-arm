@@ -208,7 +208,9 @@ if [ "$STAGE" = kernel ]; then
     SYMLINKED_CACHE_ARTIFACT=$(find "$CACHE_ROOT" -type l -name 'kernel-rockchip64-current_*.tar' -print -quit)
     [ -z "$SYMLINKED_CACHE_ARTIFACT" ] || fail "Refusing symlinked cached kernel package: $SYMLINKED_CACHE_ARTIFACT"
     while IFS= read -r -d '' CACHED_PACKAGE; do
-      [ -f "$CACHED_PACKAGE" ] && [ ! -L "$CACHED_PACKAGE" ] || fail "Cached kernel package is not a regular file: $CACHED_PACKAGE"
+      if [ ! -f "$CACHED_PACKAGE" ] || [ -L "$CACHED_PACKAGE" ]; then
+        fail "Cached kernel package is not a regular file: $CACHED_PACKAGE"
+      fi
       RELATIVE_CACHE_PATH="${CACHED_PACKAGE#"$CLEAN"/}"
       PRESERVED_PACKAGE="$STAGE_DIR/prebuild-cache/$RELATIVE_CACHE_PATH"
       mkdir -p "$(dirname "$PRESERVED_PACKAGE")"
