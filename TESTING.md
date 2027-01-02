@@ -74,7 +74,7 @@ Interpretation limits:
 - The visible dashboard does not show BAR0/BAR2/BAR5 assignments, the resource0_resize mask, PCI_COMMAND, the raw Vega20 VF register, MCBP diagnostics, the AMDGPU initialization-complete marker, or the isolated BAR5 probe. Those are still unknown for this boot.
 - “30 Vega20 firmware files” is a file-presence count for GPU microcode payloads. It is not a VBIOS identity, VBIOS integrity check, or proof that each firmware component loaded successfully.
 - The non-coherent warning describes the RK3588 PCIe/DMA topology. It is expected on this host and does not by itself establish that patch 0001 is absent. The patch's write-combined GTT handling does not turn the PCIe link into a hardware-coherent link and does not make VFIO passthrough safe.
-- The photo's VBIOS EIO message is not emitted by the checked source at this branch head: check-mi50.sh reads vbios_version with stderr suppressed and has no such diagnostic; mi50-bringup-pci.py records PCI ROM sysfs metadata without enabling or reading it, and reads the driver's cached debugfs amdgpu_vbios blob separately; mi50-bringup-collect.py does not construct that exact error message. Therefore the image/checker provenance is not yet established. The screen may come from an earlier or locally modified checker/image, or a different VBIOS access path. Do not attribute the EIO to PCI ROM sysfs, vbios_version, debugfs, or a corrupt firmware image until the matching report/source identifies the path.
+- The archived report later resolves the EIO source and image lineage. Its `results.json` records `source_manifest.mi50_arm_commit=b0fb9fc2bd79fcb9e25fb07f72df2d6df59a3be7`, not the current diagnostic branch. The corresponding `mi50-vbios-identify.py` implementation calls `read_rom()`, which writes `1` to the PCI `rom` sysfs attribute, reads the ROM, and writes `0` in a `finally` block. The caught `OSError` is then rendered as “VBIOS could not be read”. The failure is therefore in that PCI ROM sysfs enable/read/disable sequence; the report does not distinguish which of those individual operations returned EIO. It is not an error from `vbios_version` or the cached debugfs blob. The newer diagnostic branch deliberately does not enable or read PCI ROM sysfs.
 
 ### Suspected causes, ranked by current evidence
 
@@ -119,7 +119,180 @@ Until the raw bundle is reviewed and the user explicitly approves a specific ope
 
 ### Current disposition
 
-The photo shows that the GPU enumerates and that AMDGPU creates lower-level device nodes, but it does not establish a working MI50. The prior BAR allocation failure and possible false VF/MCBP path remain the leading coupled hardware hypotheses; the newly photographed VBIOS EIO is a separate explicit symptom whose access path must first be identified. The exact-head diagnostic source is CI-green, but physical image provenance, the 2026-12-30 raw report, the VBIOS identity, current BAR/ReBAR state, VF register value and AMDGPU/KFD completion are all still open. Do not proceed to ROCm/OpenCL tuning or firmware modification until those items are resolved.
+The dashboard and archived raw report establish PCIe enumeration, the Gen3 x4 RK3588 uplink, failed 16 GiB BAR0 and 2 MiB BAR2 allocation, a 512 KiB BAR5, no reported ReBAR capability, an EIO from the old PCI ROM sysfs access sequence, and a persistent AMDGPU mailbox acknowledgement loop. They do not establish a live BAR5 VF register value, the physical VBIOS part number, completed AMDGPU initialization, or a KFD gfx906 topology node. The exact diagnostic branch is CI-green and has not yet been built or physically booted. Keep the next action read-only: build the verified diagnostic image, then compare its kernel and isolated userspace BAR5 reads before proposing any hardware-changing experiment.
+
+## 2027-01-01 — review of archived 2026-12-30 hardware reports
+
+The user supplied the complete archive `mi50-bringup-evidence.tar.gz`, containing
+both `20261230T134907Z-1097` and `20261230T151148Z-6284`. Both reports were
+inspected directly, including their manifests, JSON, PCI inventory, dmesg,
+kernel journal, checker output, Vulkan/OpenCL results and VBIOS JSON.
+
+### Exact image provenance
+
+Both `results.json` files carry the same source manifest:
+
+- `mi50_arm_commit`: `b0fb9fc2bd79fcb9e25fb07f72df2d6df59a3be7`
+- Linux kernel source: `faea3d7bf80f735e5d82e7aff9702cf9001fdb07`
+- Kernel release: `6.18.70-current-rockchip64`
+- Armbian framework: `3342199060c4d79079e2bca39b31ef089697429a`
+- Board: Xunlong Orange Pi 5 Plus; image profile: headless Resolute
+- `rocm_payload_included=false`
+
+The image therefore predates the integrated first-boot diagnostic branch. Its
+VBIOS helper is the older `mi50-vbios-identify.py`; it does not contain the
+new `mi50-bringup-pci.py` snapshot, raw kernel VF/MCBP instrumentation, or
+isolated BAR5 probe. `16-vbios.json` is the old schema, not
+`16-pci-vbios.json`.
+
+The old helper's `read_rom()` explicitly writes `1` to
+`/sys/bus/pci/devices/0000:03:00.0/rom`, reads that file, and writes `0`
+in `finally`. The captured `[Errno 5] Input/output error` is from this
+PCI ROM sysfs sequence. The helper collapses all `OSError` exceptions into
+the same JSON error, so the bundle cannot say whether enabling ROM decoding,
+reading ROM bytes, or disabling ROM decoding failed. This was not a
+`vbios_version` read or a cached debugfs read. The old helper's temporary
+ROM-enable operation writes PCI configuration state; it is not a VBIOS flash,
+but the new diagnostic path correctly avoids this operation entirely.
+
+### These are two snapshots of one boot, not two separate boots
+
+Both report journals obtained through `journalctl -k -b` begin with the same
+kernel boot timestamp, 2026-12-30 13:46:51. The earlier collector ran at
+13:49:07 and its dmesg snapshot reaches uptime 126.739 seconds. The later
+collector ran at 15:11:48 and its dmesg snapshot reaches uptime 5103.011
+seconds. The boot arguments and image manifest are identical. Treat these as
+two observations of the same boot: an early snapshot and a later snapshot
+after the AMDGPU mailbox loop continued for about 85 minutes.
+
+The early dmesg contains 250 `trn=2 ACK should not assert! wait again !`
+messages. The later dmesg ring-buffer snapshot contains 3,024; its persisted
+kernel journal contains 10,190 occurrences, from the original 13:46:51 probe
+through 15:11:46. These are counts from different log captures, not
+independent boots or different kernel builds.
+
+### PCI allocation and topology findings
+
+The raw kernel journal records:
+
+- BAR0: `0x400000000` bytes = 16 GiB, 64-bit prefetchable; allocation failed
+  with `can't assign; no space`.
+- BAR2: `0x00200000` bytes = 2 MiB, 64-bit prefetchable; allocation also
+  failed with `can't assign; no space`.
+- The aggregated bridge demand is `0x400200000` bytes (16 GiB + 2 MiB).
+  The root bridge and both AMD switch bridges report that their corresponding
+  prefetchable bridge window could not be assigned.
+- BAR5 is assigned at `0xf0200000`, size 512 KiB, as 32-bit non-prefetchable
+  memory. AMDGPU maps this as its register MMIO aperture.
+- Endpoint PCI Command is `Mem+`, `BusMaster-`; memory decoding is enabled,
+  bus mastering is not.
+- The host/root uplink and switch upstream port are Gen3 x4 (8 GT/s x4);
+  the switch downstream port and GPU endpoint are Gen4 x16 (16 GT/s x16).
+
+The live `lspci` bridge view is important: the root bridge reports a 2 MiB
+32-bit non-prefetchable memory window and its 64-bit prefetchable window as
+`[disabled]`. The two intervening switch bridges each report a 1 MiB
+non-prefetchable window and a disabled prefetchable window. The pinned DTS
+describes a 1 GiB 64-bit prefetchable host resource, but this report does not
+show a prefetchable forwarding window successfully programmed through the
+root/switch bridge chain. Do not equate a DTS resource declaration with a
+successfully assigned endpoint bridge aperture. Resolve the root resource,
+bridge-window and DesignWare iATU accounting from the exact live DT and
+kernel logs before changing any window.
+
+The old VBIOS JSON reports `resizable_bar_capability=false` and
+`resource0_resize=null`. This is evidence that this endpoint/image did not
+expose a usable ReBAR capability through the captured config-space walk; it
+does not identify the VBIOS part number. The PCI ROM read failed, so the
+physical VBIOS identity remains unknown. The BAR0/2 zero-resource state also
+explains why the old checker printed `Done: 0 failure(s)`: that version
+missed resources with zero flags and did not fall back to the kernel's
+explicit BAR allocation-failure messages. The newer checker adds that
+kernel-log fallback and synthetic regression coverage.
+
+### Driver and userspace state
+
+At the start of AMDGPU probe, the log records:
+
+- AMDGPU enables the PCI function with `0000 -> 0002`, leaving memory decode
+  enabled and bus mastering disabled at that point.
+- VEGA20 kernel modesetting starts and BAR5 is mapped at `0xf0200000`,
+  512 KiB.
+- The driver reports `MCBP is enabled`, then repeatedly logs the mailbox
+  acknowledgement warning.
+- Neither report contains `[drm] Initialized amdgpu`; the checker output
+  contains no KFD topology entry with `gfx_target_version=90006`.
+- `/dev/kfd` and `renderD128` exist, but their presence alone does not
+  establish a functioning KFD GPU or DRM device.
+- Vulkan lists Mali-G610 via PanVK and llvmpipe only. Rusticl lists only its
+  platform, with no radeonsi device.
+- `rocminfo` is unavailable as expected for this headless image because the
+  manifest explicitly says no ROCm payload was included.
+
+The log confirms MCBP is enabled but does not contain the new kernel
+`SR-IOV diagnostic` line. Consequently, the false-VF/all-ones-register
+explanation remains unproven. BAR5 being mapped is not proof that reads at
+offset `0x3794` return a live register value.
+
+### Current branch and validation
+
+The current diagnostic branch is
+`fix/rk3588-mi50-firstboot-diagnostics`. Its implementation snapshot is
+`e7c4e3c8d31ee4a27ec252bd9a38a2aab3ca3c71`; the branch's current tip is
+`b35a3ccf1bba6c1a56b250b77333f50ddc931f49`, a documentation-only update
+to `TESTING.md`. The tip is one commit ahead of the implementation snapshot
+and has no code divergence.
+
+Exact-tip standard CI run
+[52870815771](https://github.com/HelaFaye/mi50-arm/actions/runs/52870815771)
+passed all four jobs: standard checks, ARM64 QEMU discovery/KFD/service
+paths, ARM64 AMDGPU object compilation, and native ARM64 Resolute customizer.
+The exact-tip supplemental run
+[52870815764](https://github.com/HelaFaye/mi50-arm/actions/runs/52870815764)
+passed gfx906 compile, bitsandbytes compile and libdrm x86-64/ARM64 builds;
+its self-hosted physical-MI50 job was skipped. These results do not constitute
+a local Armbian image build or physical board qualification.
+
+### Next steps
+
+1. Run the documented one-shot local headless builder with
+   `MI50_SOURCE_REF=fix/rk3588-mi50-firstboot-diagnostics` and
+   `--check-only`. The preflight must establish Docker access, at least
+   24 GiB RAM, 120 GiB free builder storage, at least six available build
+   threads, the exact-tip CI evidence and all immutable source pins before
+   component builds start.
+2. Only after preflight passes, run the same orchestrator without
+   `--check-only`. It builds and audits kernel, boot chain, firmware and the
+   final image sequentially; it does not publish or upload the image.
+3. Verify the resulting image manifest names the exact branch source commit
+   and includes the staged diagnostic patch/helper hashes before writing it
+   to the MicroSD card.
+4. Boot once with the existing power/cooling sequence. Preserve the first
+   report and use its summary plus `16-pci-vbios.json`,
+   `18-bar5-probe.json`, and raw VF/MCBP lines to decide the next
+   experiment. Do not enable PCI ROM sysfs, resize BARs, unbind/rebind,
+   write registers, or flash firmware until that evidence has been reviewed.
+
+### Text-only evidence when uploads are unavailable
+
+The next report can be reviewed without uploading an archive. From the laptop,
+mount the MicroSD root partition read-only and paste the following into the
+project conversation after redacting host/network identifiers:
+
+```bash
+RUN=/mnt/mi50-card/var/log/mi50-bringup/latest
+sudo cat "$RUN/summary.txt"
+sudo cat "$RUN/16-pci-vbios.json"
+sudo cat "$RUN/18-bar5-probe.json"
+sudo grep -E 'SR-IOV diagnostic|MCBP diagnostic|Initialized amdgpu|gfx_target_version|ring .*test|IB test|trn=2 ACK' "$RUN/06-dmesg.txt" | tail -100
+```
+
+If the summary is lengthy, send it first; it contains the run ID, board/kernel,
+PCI_COMMAND, BAR/ReBAR state, kernel VF/MCBP lines, userspace BAR5 probe and
+check results. The two JSON files provide the structured PCI/VBIOS and
+isolated BAR5 results. Include the image source commit shown in the summary
+or a small filtered excerpt from `results.json` if source provenance is not
+visible. Do not send the proprietary `.rom` cache artifact.
 
 ## 2026-12-28 — first physical OPi5Plus/MI50 boot and next-image diagnostics
 
