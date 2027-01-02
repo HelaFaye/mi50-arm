@@ -1222,7 +1222,9 @@ checks = {
         and "firmware-artifact-built-after-stage-start" in AUDIT
         and "artifact_is_newer_than_marker(package, build_start_marker)" in AUDIT
         and COMPONENT_ARTIFACT_FRESHNESS_REGRESSION
-        and 'do_checkout="no" fetch_from_repo' in (ROOT / "tests/fixtures/mi50-headless/firmware-deb-at-3342199060c4d79079e2bca39b31ef089697429a.sh").read_text()
+        and "./compile.sh firmware-full" in FIRMWARE_COMMAND
+        and '"git archive" in log_text' in AUDIT
+        and '"make DESTDIR=" in log_text' in AUDIT
     ),
     "component audit and attestation bind thread count and builder revision": (
         '"--build-threads", type=int, required=True' in AUDIT
