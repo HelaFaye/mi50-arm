@@ -66,15 +66,18 @@ party Actions app, `gh`, or paid compute. The script:
    its own log, audit report, package hashes and SHA-256-bound attestation;
    later stages reject missing, failed, stale or mismatched evidence.
 
-For both kernel and boot-chain stages, the builder passes
+For kernel, boot-chain and firmware stages, the builder passes
 `ARTIFACT_IGNORE_CACHE=yes`. Armbian otherwise accepts local/revisioned or
-remote OCI package caches; a cache hit is not evidence that the pinned kernel
-or U-Boot inputs were compiled during this run. Cache bypass does not purge
-source trees or compiler-object caches. Each package audit separately requires
-the resulting package to be newer than that stage's `build-start.marker`. The
-boot-chain audit also binds `BOOTSOURCEDIR`, the actual U-Boot compile path and
-the selected worktree's exact Git HEAD before inspecting the packaged RK3588
-DDR and BL31 inputs.
+remote OCI package caches; a cache hit or re-versioned package is not evidence
+that the pinned inputs were built during this run. Cache bypass does not purge
+source trees, Git object databases or compiler-object caches. Each component
+audit requires its package to be newer than that stage's
+`build-start.marker`. The boot-chain audit binds `BOOTSOURCEDIR`, the actual
+U-Boot compile path and the selected worktree's exact Git HEAD before
+inspecting the packaged RK3588 DDR and BL31 inputs. The firmware audit binds
+the pinned Armbian firmware archive and Linux firmware install operations, or
+requires complete immutable OCI-manifest provenance when a verified remote
+cache path is explicitly used.
 5. Uses at least six Armbian build threads by default for component and image
    stages. Set `MI50_BUILD_THREADS` to a higher integer when the host has that
    many online logical CPUs; values below six or above the available CPU count

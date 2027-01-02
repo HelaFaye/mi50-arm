@@ -1,3 +1,42 @@
+## 2027-01-02 — headless firmware artifact-cache correction
+
+The local run
+`local-20270102T080202Z-1108630-1-354fe8c2ad1503100a3946e37d13add7ed65f5e0`
+passed and attested the kernel and RK3588 boot-chain stages. Firmware-full
+returned successfully from Armbian but the audit failed 9 of 30 checks. The
+report identified eight failed remote-OCI provenance subchecks plus the
+resulting audit exception. The package metadata contained only the
+version-derived hash `1-SA0fd4-SM6569-Bfc71-R448a`; there was no OCI manifest,
+pull, source checkout, archive or Linux firmware install evidence. Therefore
+neither the verified-remote-cache nor local-source-build provenance path was
+established. The package timestamp postdated the stage marker, but freshness
+alone does not establish source provenance.
+
+The exact pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a` defines `full_firmware` as a normal
+cached artifact. `lib/functions/artifacts/artifacts-obtain.sh` skips both
+local/revisioned and remote caches only when `ARTIFACT_IGNORE_CACHE=yes`. Its
+`artifact_full_firmware_build_from_sources()` then calls
+`compile_firmware`; `lib/functions/compilation/packages/firmware-deb.sh`
+fetches the pinned Armbian firmware object database with `do_checkout=no`,
+fetches the pinned Linux firmware tree, runs `make DESTDIR=... FIRMWAREDIR=/lib/firmware install`,
+and archives the exact Armbian firmware commit into the package.
+
+The correction adds `ARTIFACT_IGNORE_CACHE=yes` to the firmware-full command,
+requires the full-firmware .deb to postdate this stage's
+`build-start.marker`, and adds a stage-specific contract test. The auditor
+continues to require exact local source evidence or complete immutable OCI
+cache provenance; it does not treat a re-versioned local package as an OCI
+cache hit. Existing sources, Git objects, package caches, the previous firmware
+package, and all failed-run evidence remain preserved.
+
+The next local execution must use a new source-bound run after exact-head CI
+passes. The previous kernel and bootchain attestations are valid for their
+recorded source SHA and runner identity only; do not relabel or transplant them
+into a different source revision.
+
+---
+
 ## 2027-01-02 — headless boot-chain artifact-cache correction
 
 The local diagnostic run

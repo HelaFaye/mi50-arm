@@ -1262,6 +1262,17 @@ class Audit:
 
         package = self.latest_package("armbian-firmware-full_*.deb")
         self.record_artifact(package, "full-firmware-deb")
+        build_start_marker = build_log.parent / "build-start.marker"
+        artifact_is_fresh = artifact_is_newer_than_marker(package, build_start_marker)
+        self.check(
+            "firmware-artifact-built-after-stage-start",
+            artifact_is_fresh,
+            "Full firmware package was materialized after this stage started; cached pre-build artifacts are rejected",
+            artifact_path=str(package),
+            artifact_mtime_ns=package.stat().st_mtime_ns if package.is_file() and not package.is_symlink() else None,
+            build_start_marker=str(build_start_marker),
+            build_start_mtime_ns=build_start_marker.stat().st_mtime_ns if build_start_marker.is_file() and not build_start_marker.is_symlink() else None,
+        )
         control_text = self.dpkg_deb(self.build_root, ["-f", package]).stdout
         control_fields = {
             key.lower(): value.strip()

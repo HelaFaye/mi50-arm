@@ -38,6 +38,7 @@ LEGACY_AMDGPU_EXTENSION_TTM_ONLY_FIXTURE = ROOT / "tests/fixtures/mi50-headless/
 AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
 COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
 BOOTCHAIN_COMMAND = COMPONENT.split("  bootchain)\n", 1)[1].split("  firmware)\n", 1)[0]
+FIRMWARE_COMMAND = COMPONENT.split("  firmware)\n", 1)[1].split("esac", 1)[0]
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
 IMAGE = (ROOT / "scripts/ci-build-mi50-bringup-image.sh").read_text()
 VERIFY = (ROOT / "scripts/verify-mi50-bringup-image.sh").read_text()
@@ -164,7 +165,7 @@ def component_artifact_freshness_regression() -> bool:
         stale_rejected = not module.artifact_is_newer_than_marker(artifact, marker)
         os.utime(artifact, ns=(2_000_000_001, 2_000_000_001))
         current_accepted = module.artifact_is_newer_than_marker(artifact, marker)
-        artifact_link = root / "kernel-package-link.tar"
+        artifact_link = root / "component-package-link.deb"
         artifact_link.symlink_to(artifact)
         symlink_rejected = not module.artifact_is_newer_than_marker(artifact_link, marker)
         return stale_rejected and current_accepted and symlink_rejected
@@ -1215,6 +1216,13 @@ checks = {
         and "artifact_is_newer_than_marker(package, build_start_marker)" in AUDIT
         and COMPONENT_ARTIFACT_FRESHNESS_REGRESSION
         and "self.armbian_uboot_checkout_from_command_log(" in AUDIT
+    ),
+    "firmware bypasses Armbian package caches and rejects stale full-firmware packages": (
+        "PREFER_DOCKER=yes ARTIFACT_IGNORE_CACHE=yes" in FIRMWARE_COMMAND
+        and "firmware-artifact-built-after-stage-start" in AUDIT
+        and "artifact_is_newer_than_marker(package, build_start_marker)" in AUDIT
+        and COMPONENT_ARTIFACT_FRESHNESS_REGRESSION
+        and 'do_checkout="no" fetch_from_repo' in (ROOT / "tests/fixtures/mi50-headless/firmware-deb-at-3342199060c4d79079e2bca39b31ef089697429a.sh").read_text()
     ),
     "component audit and attestation bind thread count and builder revision": (
         '"--build-threads", type=int, required=True' in AUDIT
