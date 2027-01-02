@@ -861,7 +861,7 @@ def prior_amdgpu_extension_migration_is_hash_pinned() -> bool:
     if (
         any(hashlib.sha256(path.read_bytes()).hexdigest() != expected_sha256
             for path, expected_sha256, _commit, _label in legacy_fixtures)
-        or any(commit not in PREPARE
+        or any(len(commit) != 40 or commit not in PREPARE
                for _path, _sha256, commit, _label in legacy_fixtures)
         or migration_call not in PREPARE
         or b"kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm" in LEGACY_AMDGPU_EXTENSION_FIXTURE.read_bytes()
