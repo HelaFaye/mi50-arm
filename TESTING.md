@@ -243,21 +243,29 @@ offset `0x3794` return a live register value.
 ### Current branch and validation
 
 The current diagnostic branch is
-`fix/rk3588-mi50-firstboot-diagnostics`. Its implementation snapshot is
-`e7c4e3c8d31ee4a27ec252bd9a38a2aab3ca3c71`; the branch's current tip is
-`b35a3ccf1bba6c1a56b250b77333f50ddc931f49`, a documentation-only update
-to `TESTING.md`. The tip is one commit ahead of the implementation snapshot
-and has no code divergence.
+`fix/rk3588-mi50-firstboot-diagnostics`. Its latest code-bearing
+implementation snapshot is
+`e7c4e3c8d31ee4a27ec252bd9a38a2aab3ca3c71`. The subsequent branch changes
+recorded during this report review are documentation-only updates to
+`TESTING.md` and `docs/HARDWARE-TESTS.md`; there is no code divergence from
+the tested implementation snapshot.
 
-Exact-tip standard CI run
-[52870815771](https://github.com/HelaFaye/mi50-arm/actions/runs/52870815771)
-passed all four jobs: standard checks, ARM64 QEMU discovery/KFD/service
-paths, ARM64 AMDGPU object compilation, and native ARM64 Resolute customizer.
-The exact-tip supplemental run
+Exact implementation-snapshot standard CI run
+[52266960471](https://github.com/HelaFaye/mi50-arm/actions/runs/52266960471)
+passed all four required jobs: standard checks, ARM64 QEMU discovery/KFD
+service paths, ARM64 AMDGPU object compilation, and native ARM64 Resolute
+customizer. The subsequent documentation-only branch head also passed its
+then-exact standard CI run
+[52870815771](https://github.com/HelaFaye/mi50-arm/actions/runs/52870815771).
+Supplemental gfx906/libdrm compile run
 [52870815764](https://github.com/HelaFaye/mi50-arm/actions/runs/52870815764)
-passed gfx906 compile, bitsandbytes compile and libdrm x86-64/ARM64 builds;
-its self-hosted physical-MI50 job was skipped. These results do not constitute
-a local Armbian image build or physical board qualification.
+passed its compile jobs; the self-hosted physical-MI50 job was skipped.
+
+The one-shot local image builder requires successful standard CI for the exact
+selected branch SHA, not merely for an ancestor. Therefore rerun CI on the
+latest documentation-only branch head and wait for all four required jobs
+before running the builder's `--check-only` preflight. These CI results do
+not constitute a local Armbian image build or physical board qualification.
 
 ### Next steps
 
