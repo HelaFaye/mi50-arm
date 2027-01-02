@@ -42,6 +42,18 @@ def artifact_is_newer_than_marker(artifact_path: Path, marker_path: Path) -> boo
         return False
 
 
+def object_is_newer_than_source(object_path: Path, source_path: Path) -> bool:
+    """Require a compiled object to postdate the patched source it was built from."""
+    try:
+        if object_path.is_symlink() or source_path.is_symlink():
+            return False
+        if not object_path.is_file() or not source_path.is_file():
+            return False
+        return object_path.stat().st_mtime_ns > source_path.stat().st_mtime_ns
+    except OSError:
+        return False
+
+
 def vega20_diagnostic_source_evidence(
     virt_source_text: str, device_source_text: str
 ) -> dict[str, bool]:
@@ -982,6 +994,10 @@ class Audit:
             device_source_path.read_text(encoding="utf-8", errors="replace")
             if device_source_path.is_file() else ""
         )
+        virt_object_path = kernel_source / "drivers/gpu/drm/amd/amdgpu/amdgpu_virt.o"
+        device_object_path = kernel_source / "drivers/gpu/drm/amd/amdgpu/amdgpu_device.o"
+        virt_object_rebuilt = object_is_newer_than_source(virt_object_path, virt_source_path)
+        device_object_rebuilt = object_is_newer_than_source(device_object_path, device_source_path)
         diagnostic_source_evidence = vega20_diagnostic_source_evidence(
             virt_source_text, device_source_text
         )
@@ -1009,11 +1025,28 @@ class Audit:
         )
         self.check(
             "vega20-sriov-diagnostic-objects-in-log",
-            "amdgpu_virt.o" in command_text and "amdgpu_device.o" in command_text,
-            "Armbian's raw component log records compilation of both AMDGPU objects instrumented by the Vega20 diagnostic patch",
+            (
+                "amdgpu_virt.o" in command_text
+                and "amdgpu_device.o" in command_text
+                and virt_object_rebuilt
+                and device_object_rebuilt
+            ),
+            "Armbian's raw component log records compilation of both Vega20 diagnostic objects, and both object files postdate their patched sources",
             objects=[
-                "drivers/gpu/drm/amd/amdgpu/amdgpu_virt.o",
-                "drivers/gpu/drm/amd/amdgpu/amdgpu_device.o",
+                {
+                    "path": str(virt_object_path),
+                    "compile_marker": "amdgpu_virt.o" in command_text,
+                    "newer_than_patched_source": virt_object_rebuilt,
+                    "object_mtime_ns": virt_object_path.stat().st_mtime_ns if virt_object_path.is_file() and not virt_object_path.is_symlink() else None,
+                    "source_mtime_ns": virt_source_path.stat().st_mtime_ns if virt_source_path.is_file() and not virt_source_path.is_symlink() else None,
+                },
+                {
+                    "path": str(device_object_path),
+                    "compile_marker": "amdgpu_device.o" in command_text,
+                    "newer_than_patched_source": device_object_rebuilt,
+                    "object_mtime_ns": device_object_path.stat().st_mtime_ns if device_object_path.is_file() and not device_object_path.is_symlink() else None,
+                    "source_mtime_ns": device_source_path.stat().st_mtime_ns if device_source_path.is_file() and not device_source_path.is_symlink() else None,
+                },
             ],
             log=str(command_log),
         )
