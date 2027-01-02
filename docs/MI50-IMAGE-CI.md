@@ -131,19 +131,22 @@ During the kernel component stage, `prepare-mi50-bringup-image.sh` stages both
 `0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` and
 `0002-amdgpu-log-vega20-sriov-detection.patch` into
 `userpatches/kernel/archive/rockchip64-6.18`. Armbian's
-`kernel_post_patching` extension hook verifies the GTT change is present and
-refreshes only `amdgpu_ttm.c`'s modification time, so an incremental cache
-must rebuild `amdgpu_ttm.o` after patch application. The kernel audit requires
-that object's compile marker in the current command log.
+`kernel_post_patching` extension hook verifies the GTT, VF/IOV and MCBP
+diagnostic source markers, then refreshes the modification times of
+`amdgpu_ttm.c`, `amdgpu_virt.c` and `amdgpu_device.c`. This invalidates
+only the three patched translation units in Kbuild's incremental object
+cache; it does not delete source, object or package caches. The kernel audit
+requires fresh compile markers for TTM and both Vega20 objects.
 
 The audit checks both patch hashes and the GTT source implementation. For the
 Vega20 diagnostics it verifies the final patched source still contains the
 PCI_COMMAND read, raw VF/IOV register state, BAR0/BAR2/BAR5 resource windows,
 and MCBP decision markers. It does not require the original diagnostic diff to
 reverse cleanly after Armbian's subsequent kernel patch series have modified
-surrounding context. The command log must still record the diagnostic patch
-and compilation of `amdgpu_virt.o` and `amdgpu_device.o`; missing source or
-object evidence fails the kernel-stage audit.
+surrounding context. The command log must record the diagnostic patch and
+compilation of `amdgpu_virt.o` and `amdgpu_device.o`; additionally, each
+object file's modification time must postdate its corresponding patched
+source. Missing log or freshness evidence fails the kernel-stage audit.
 
 The target rootfs installs `mi50-bringup-pci.py` beside the collector. On
 first boot, `mi50-bringup-collect.service` writes a protected report directory
