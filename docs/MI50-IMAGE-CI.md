@@ -1486,3 +1486,88 @@ retained run directory. Exact-head standard CI must pass before writing a new
 building the final image. The successful image is then boot-tested with a
 pinned `clanker-rkqemu` revision. Emulator results remain distinct from
 physical Orange Pi 5 Plus/MI50 qualification.
+
+
+## 2027-01-02 — Retained headless image-stage recovery checkpoint
+
+The retained local run
+`local-20270102T082627Z-1162386-1-67ae2b90e2cbccdce4c233a6f9f30491e49d0301`
+now has passing kernel, RK3588 boot-chain and firmware stage gates. The
+firmware re-audit at auditor commit
+`0415ca3cdfd63010fecad2fcafe731f4e47630e2` passed all 26 checks and its
+attestation records the original platform/builder commit
+`67ae2b90e2cbccdce4c233a6f9f30491e49d0301`, Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a`, runner
+`local-hela-hpprobook`, attempt 1 and six build threads.
+
+Exact-commit free-CI run
+[53281987893](https://github.com/HelaFaye/mi50-arm/actions/runs/53281987893)
+completed successfully on
+`fix/firmware-source-pin-evidence-20270102@0415ca3cdfd63010fecad2fcafe731f4e47630e2`.
+The four required jobs all concluded successfully: `checks`, ARM64 QEMU
+discovery/KFD/Resolute support paths, ARM64 AMDGPU TTM object compilation,
+and the ARM64 Resolute image customizer. The locally retained CI evidence is
+`mi50-bringup-ci-evidence/53281987893-0415ca3cdfd63010fecad2fcafe731f4e47630e2.json`,
+SHA-256
+`ce12e2aa35dc80cd4b50468a8794c0ea594f0b0fd74b6b43206f454190a38a64`.
+
+The image-host preflight passed the cache-reuse threshold with approximately
+85 GiB free, 30.7 GiB RAM and 16 online CPUs. The dockerd-selected containerd
+root was verified as
+`/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7/containerd-root`;
+Docker's data root and containerd store share the builder filesystem. These
+are pre-image-attempt measurements, not a current free-space measurement.
+
+The pre-existing Dec 27 Armbian image set (raw image, compressed image,
+Armbian sidecar, checksums and notes) was moved without modification to
+`mi50-bringup-runs/<run>/pre-image-output-archive-0415ca3cdfd6/`.
+Its six files passed the retained `SHA256SUMS` check after the move.
+
+An Armbian image assembly attempt then reached Armbian's own
+`TARGET-REACHED: Done building image [orangepi5-plus]` marker. Its log is
+`output/logs/log-build-62f0e7cf-f44b-4197-8c32-5a4d3fb1f3df.log.ans`.
+Armbian copied a new raw candidate,
+`output/images/Armbian-unofficial_27.02.0-trunk_Orangepi5-plus_resolute_current_6.18.70_minimal.img`
+(4,852,809,728 bytes as last observed), plus its `.sha` and `.txt`
+sidecars. This confirms Armbian reached its internal image-completion marker;
+it does **not** mean the outer MI50 image runner, its read-only rootfs audit,
+compression, final manifest, or image attestation completed. The candidate
+has not yet passed `verify-mi50-bringup-image.sh`, emulation, or physical
+hardware testing.
+
+The outer image-stage workspace remains in an incomplete state and must be
+recovered before another invocation:
+
+- The pinned Armbian worktree remains at the exact framework commit and
+  canonical origin, but has only the two expected temporary modifications:
+  `extensions/rkbin-tools.sh` and `lib/functions/host/mountpoints.sh`.
+  Both `git apply --reverse --check` operations passed against the
+  corresponding committed MI50 patches.
+- Armbian `.tmp` is still mounted read-write on `/dev/loop0` from the
+  24 GiB sparse scratch image
+  `ArmbianOPi5P/mi50-bringup-tmp-0415ca3cdfd63010fecad2fcafe731f4e47630e2.ext4`.
+  The mounted filesystem reports 32 KiB used and contains only
+  `lost+found` at its top level.
+- Process inspection found no active image runner, Armbian compile, or
+  Docker container; `fuser` showed only the kernel mount. The persistent
+  dockerd/containerd daemons are running normally.
+- Do not start another build, detach the loop device, or remove the scratch
+  file until the mount is cleanly unmounted and both exact temporary patches
+  have been reversed. Verify the worktree is clean and the loop device no
+  longer references the scratch file before removing that temporary disk.
+
+A latent wrapper issue was also identified in this pinned source: 
+`scripts/ci-build-mi50-bringup-image.sh` reads `KERNEL_LOG_TEXT` in its
+retired-HDMI-patch guard without assigning the variable. Under the script's
+`set -u`, a caller must currently supply
+`KERNEL_LOG_TEXT=<run-dir>/kernel/armbian-build.log` or the wrapper can
+terminate at that check. The observed mounted-workspace state does not prove
+that this issue caused the earlier incomplete attempt; its exact termination
+point was not captured.
+
+Next steps: recover the idle mounted workspace without deleting caches;
+preserve and hash the new raw candidate; run the read-only image verifier;
+then either complete final manifest/compression staging from that verified
+candidate or rerun image assembly only after a fresh storage check. Keep
+physical hardware validation `not_tested` until the exact raw image SHA-256
+is exercised on the Orange Pi 5 Plus with the MI50.
