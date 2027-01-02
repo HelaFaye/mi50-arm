@@ -21,6 +21,7 @@ PINS = dict(
 )
 FAMILY = (ROOT / "armbian/config/sources/families/rockchip-rk3588.conf").read_text()
 PREPARE = (ROOT / "scripts/prepare-mi50-bringup-image.sh").read_text()
+EXTENSION = (ROOT / "armbian/extensions/mi50-amdgpu.sh").read_text()
 LEGACY_FAMILY_SHA256 = "87bf3350cf39e028c05e86ff05dab463eaa52641e29121e0e2ce5f0dab74dd92"
 LEGACY_FAMILY_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-before-late-uboot-hook-at-6f41cf8.conf"
 LEGACY_FAMILY_RESTORE_SHA256 = "10dd912d007ddce7e21e471829f378276093df4c5cca23a86a4d1ff13dfda40d"
@@ -864,6 +865,58 @@ artifact obtained from remote cache: armbian-firmware-full {artifact_tag}
 FIRMWARE_CACHE_EVIDENCE_PASSES = firmware_cache_evidence_regressions_pass()
 
 
+def vega20_source_audit_regression() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit_source_test", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load component audit source helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    virt_source = """\\
+#include <linux/pci.h>
+u16 pci_command = 0;
+int pci_command_status;
+pci_command_status = pci_read_config_word(adev->pdev, PCI_COMMAND, &pci_command);
+"SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]=0x%08x all_ones=%u VF=%u IOV=%u PCI_COMMAND_status=%d PCI_COMMAND=0x%04x Mem=%u BusMaster=%u BAR0={start=0x%llx,end=0x%llx,flags=0x%lx} BAR2={start=0x%llx,end=0x%llx,flags=0x%lx} BAR5={start=0x%llx,end=0x%llx,flags=0x%lx}\\n"
+reg == 0xffffffffU
+!!(reg & 1)
+!!(reg & 0x80000000)
+pci_resource_start(adev->pdev, 0)
+pci_resource_end(adev->pdev, 0)
+pci_resource_flags(adev->pdev, 0)
+pci_resource_start(adev->pdev, 2)
+pci_resource_end(adev->pdev, 2)
+pci_resource_flags(adev->pdev, 2)
+pci_resource_start(adev->pdev, 5)
+pci_resource_end(adev->pdev, 5)
+pci_resource_flags(adev->pdev, 5)
+"""
+    device_source = """\\
+if (adev->asic_type == CHIP_VEGA20)
+"MCBP diagnostic: parameter=%d detected_vf=%u enabled=%u\\n"
+amdgpu_mcbp
+amdgpu_sriov_vf(adev)
+adev->gfx.mcbp
+"""
+    evidence = module.vega20_diagnostic_source_evidence(virt_source, device_source)
+    missing_bar = module.vega20_diagnostic_source_evidence(
+        virt_source.replace("pci_resource_flags(adev->pdev, 5)", "pci_resource_flags(adev->pdev, 4)"),
+        device_source,
+    )
+    missing_mcbp = module.vega20_diagnostic_source_evidence(
+        virt_source, device_source.replace("amdgpu_mcbp", "missing_parameter")
+    )
+    return (
+        all(evidence.values())
+        and not missing_bar["bar_resource_windows"]
+        and not missing_mcbp["mcbp_decision"]
+    )
+
+
+VEGA20_SOURCE_AUDIT_REGRESSION = vega20_source_audit_regression()
+
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -996,18 +1049,28 @@ checks = {
         and "kernel-source-framework-selection" in IMAGE
         and "KERNEL_FETCH_MARKER" not in IMAGE
     ),
-    "kernel audit verifies the canonical and staged GTT patch hashes, reverse-check, and TTM compilation log": (
+    "kernel audit verifies staged GTT patch hashes, final source markers, reverse-check, and TTM compilation log": (
         "gtt-patch-applied-to-kernel-source" in AUDIT
         and 'self.repo_root / "patches" / patch_filename' in AUDIT
         and 'self.build_root / "userpatches/kernel/archive"' in AUDIT
         and "source_patch_sha256 == staged_patch_sha256" in AUDIT
+        and "gtt_source_markers_present" in AUDIT
         and '[\"apply\", \"--reverse\", \"--check\", str(staged_patch_path)]' in AUDIT
         and "gtt-patch-in-log" in AUDIT
         and "amdgpu-ttm-compile-in-log" in AUDIT
         and '--command-log "$STAGE_DIR/command.log"' in COMPONENT
     ),
-    "kernel audit verifies the diagnostic-only Vega20 patch in the staged Armbian source and compile log": (
-        "vega20-sriov-diagnostic-patch-applied-to-kernel-source" in AUDIT
+    "Armbian post-patching hook forces recompilation of patched TTM object without deleting cache data": (
+        "function kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm()" in EXTENSION
+        and 'grep -Fq \'if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))\'' in EXTENSION
+        and 'touch -- "${ttm_source}"' in EXTENSION
+        and "PATCH_ONLY" in EXTENSION
+    ),
+    "kernel audit verifies Vega20 VF/BAR/MCBP source markers after later Armbian patch series": (
+        VEGA20_SOURCE_AUDIT_REGRESSION
+        and "def vega20_diagnostic_source_evidence" in AUDIT
+        and "final_source_evidence=diagnostic_source_evidence" in AUDIT
+        and '["apply", "--reverse", "--check", str(diagnostic_staged_patch)]' not in AUDIT
         and "vega20-sriov-diagnostic-patch-in-log" in AUDIT
         and "vega20-sriov-diagnostic-objects-in-log" in AUDIT
         and "amdgpu_virt.o" in AUDIT

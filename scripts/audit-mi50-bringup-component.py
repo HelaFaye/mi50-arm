@@ -30,6 +30,49 @@ def strip_ansi_csi(text: str) -> str:
     return ANSI_CSI_ESCAPE.sub("", text)
 
 
+def vega20_diagnostic_source_evidence(
+    virt_source_text: str, device_source_text: str
+) -> dict[str, bool]:
+    """Verify the diagnostic patch's semantic additions in the final patched source.
+
+    Armbian applies subsequent kernel patch series after the MI50 patch, so a
+    reverse-diff check can fail even when these additions remain intact.
+    """
+    bar_resource_windows = all(
+        f"pci_resource_{operation}(adev->pdev, {index})" in virt_source_text
+        for index in (0, 2, 5)
+        for operation in ("start", "end", "flags")
+    )
+    return {
+        "pci_header": bool(re.search(
+            r"(?m)^#include\\s+<linux/pci\\.h>\\s*$", virt_source_text
+        )),
+        "vf_register_state": all(token in virt_source_text for token in (
+            "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]",
+            "reg == 0xffffffffU",
+            "!!(reg & 1)",
+            "!!(reg & 0x80000000)",
+        )),
+        "pci_command_state": all(token in virt_source_text for token in (
+            "pci_read_config_word(adev->pdev,",
+            "PCI_COMMAND_status=%d",
+            "PCI_COMMAND_MEMORY",
+            "PCI_COMMAND_MASTER",
+        )),
+        "bar_resource_windows": (
+            bar_resource_windows
+            and all(f"BAR{index}={{start=" in virt_source_text for index in (0, 2, 5))
+        ),
+        "mcbp_decision": all(token in device_source_text for token in (
+            "if (adev->asic_type == CHIP_VEGA20)",
+            "MCBP diagnostic: parameter=%d detected_vf=%u enabled=%u",
+            "amdgpu_mcbp",
+            "amdgpu_sriov_vf(adev)",
+            "adev->gfx.mcbp",
+        )),
+    }
+
+
 def bootchain_command_log_evidence(command_log_text: str, pins: dict[str, str]) -> dict[str, bool]:
     """Parse Armbian lifecycle markers from a color-free copy of command.log."""
     text = strip_ansi_csi(command_log_text)
@@ -862,11 +905,21 @@ class Audit:
         except (OSError, subprocess.CalledProcessError, ValueError) as exc:
             reverse_check_ok = False
             patch_error = str(exc)
-        patch_is_applied = source_matches_staged and reverse_check_ok
+        gtt_source_path = kernel_source / "drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c"
+        gtt_source_text = (
+            gtt_source_path.read_text(encoding="utf-8", errors="replace")
+            if gtt_source_path.is_file() else ""
+        )
+        gtt_source_markers_present = (
+            "#include <linux/dma-map-ops.h>" in gtt_source_text
+            and "if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))" in gtt_source_text
+            and "caching = ttm_write_combined;" in gtt_source_text
+        )
+        patch_is_applied = source_matches_staged and reverse_check_ok and gtt_source_markers_present
         self.check(
             "gtt-patch-applied-to-kernel-source",
             patch_is_applied,
-            "The committed MI50 GTT patch matches Armbian's staged copy and reverses cleanly against the built kernel source",
+            "The canonical/staged GTT patch hashes match, reverse-check succeeds, and the non-coherent write-combined logic is present in final kernel source",
             source_patch=str(source_patch_path),
             staged_patch=str(staged_patch_path) if staged_patch_path is not None else None,
             staged_patch_candidates=[str(path) for path in staged_patch_paths],
@@ -909,39 +962,33 @@ class Audit:
             and diagnostic_staged_sha256 is not None
             and diagnostic_source_sha256 == diagnostic_staged_sha256
         )
-        try:
-            if not diagnostic_source_patch.is_file():
-                raise FileNotFoundError(
-                    f"Canonical Vega20 diagnostic patch is missing: {diagnostic_source_patch}"
-                )
-            if len(diagnostic_staged_paths) != 1:
-                raise FileNotFoundError(
-                    "Expected exactly one staged Vega20 diagnostic patch; found: "
-                    + ", ".join(str(path) for path in diagnostic_staged_paths)
-                )
-            if not diagnostic_source_matches_staged:
-                raise ValueError("Staged Vega20 diagnostic patch differs from canonical source")
-            self.git_at(
-                kernel_source,
-                ["apply", "--reverse", "--check", str(diagnostic_staged_patch)],
-            )
-            diagnostic_reverse_check_ok = True
-            diagnostic_patch_error = None
-        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
-            diagnostic_reverse_check_ok = False
-            diagnostic_patch_error = str(exc)
+        virt_source_path = kernel_source / "drivers/gpu/drm/amd/amdgpu/amdgpu_virt.c"
+        device_source_path = kernel_source / "drivers/gpu/drm/amd/amdgpu/amdgpu_device.c"
+        virt_source_text = (
+            virt_source_path.read_text(encoding="utf-8", errors="replace")
+            if virt_source_path.is_file() else ""
+        )
+        device_source_text = (
+            device_source_path.read_text(encoding="utf-8", errors="replace")
+            if device_source_path.is_file() else ""
+        )
+        diagnostic_source_evidence = vega20_diagnostic_source_evidence(
+            virt_source_text, device_source_text
+        )
+        diagnostic_source_is_instrumented = all(diagnostic_source_evidence.values())
         self.check(
             "vega20-sriov-diagnostic-patch-applied-to-kernel-source",
-            diagnostic_source_matches_staged and diagnostic_reverse_check_ok,
-            "The Vega20 VF/MCBP diagnostic patch matches its canonical SHA-256 and reverses cleanly against the built Linux source",
+            diagnostic_source_matches_staged and diagnostic_source_is_instrumented,
+            "The canonical Vega20 diagnostic patch matches its staged SHA-256 and all expected VF/BAR/MCBP additions remain in the final patched Linux source",
             source_patch=str(diagnostic_source_patch),
             staged_patch=str(diagnostic_staged_patch) if diagnostic_staged_patch is not None else None,
             staged_patch_candidates=[str(path) for path in diagnostic_staged_paths],
             source_patch_sha256=diagnostic_source_sha256,
             staged_patch_sha256=diagnostic_staged_sha256,
             source_matches_staged=diagnostic_source_matches_staged,
-            reverse_check_ok=diagnostic_reverse_check_ok,
-            reverse_check_error=diagnostic_patch_error,
+            final_source_evidence=diagnostic_source_evidence,
+            virt_source=str(virt_source_path),
+            device_source=str(device_source_path),
         )
         self.check(
             "vega20-sriov-diagnostic-patch-in-log",

@@ -130,12 +130,20 @@ rather than requiring interactive commands on the Orange Pi 5 Plus.
 During the kernel component stage, `prepare-mi50-bringup-image.sh` stages both
 `0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch` and
 `0002-amdgpu-log-vega20-sriov-detection.patch` into
-`userpatches/kernel/archive/rockchip64-6.18`. The component audit checks the
-canonical/staged SHA-256, verifies the diagnostic patch reverse-applies
-against the built Linux source, and requires the Armbian command log to show
-the patch and compilation of `amdgpu_virt.o` and `amdgpu_device.o`. A missing
-diagnostic patch therefore fails the kernel-stage audit rather than silently
-producing another image without the raw VF register log.
+`userpatches/kernel/archive/rockchip64-6.18`. Armbian's
+`kernel_post_patching` extension hook verifies the GTT change is present and
+refreshes only `amdgpu_ttm.c`'s modification time, so an incremental cache
+must rebuild `amdgpu_ttm.o` after patch application. The kernel audit requires
+that object's compile marker in the current command log.
+
+The audit checks both patch hashes and the GTT source implementation. For the
+Vega20 diagnostics it verifies the final patched source still contains the
+PCI_COMMAND read, raw VF/IOV register state, BAR0/BAR2/BAR5 resource windows,
+and MCBP decision markers. It does not require the original diagnostic diff to
+reverse cleanly after Armbian's subsequent kernel patch series have modified
+surrounding context. The command log must still record the diagnostic patch
+and compilation of `amdgpu_virt.o` and `amdgpu_device.o`; missing source or
+object evidence fails the kernel-stage audit.
 
 The target rootfs installs `mi50-bringup-pci.py` beside the collector. On
 first boot, `mi50-bringup-collect.service` writes a protected report directory
@@ -1262,3 +1270,31 @@ is additionally hash-bound through the audit, attestation and stage-gate
 verifier. The existing package and logs are reused; this correction does not
 rerun the firmware build. No final image, physical Orange Pi boot, MI50 PCIe/KFD
 detection, or GPU workload qualification is implied.
+
+## 2027-01-01 — Kernel patch audit and incremental TTM rebuild correction
+
+The retained local kernel run
+`local-20270102T054201Z-990437-1-aa51dc60893fef128100cb10b551eaf6f885b78c`
+produced the pinned kernel package, but its audit failed two checks and no
+kernel attestation was created. The final Linux worktree contains the
+non-coherent write-combined GTT implementation and the Vega20 PCI/BAR/MCBP
+diagnostics. Armbian's command log records the Vega20 source patch and
+compilation of `amdgpu_virt.o` and `amdgpu_device.o`; it did not record a
+current-run compilation of `amdgpu_ttm.o`. The retained TTM object timestamp
+is later than the patched source timestamp, but that alone is not accepted as
+proof of the packaged object's contents.
+
+The pinned Armbian framework calls `kernel_post_patching` after applying all
+kernel patch series and before configuration/build. The MI50 extension now
+uses that hook to verify the GTT source marker and refresh only the TTM source
+mtime, forcing the incremental build to compile the patched object without
+deleting the cache. The auditor also validates the Vega20 diagnostic additions
+in the final source rather than requiring a reverse-patch check whose context
+can be changed by later kernel patches. Regression checks cover both behaviors.
+
+The previous run, package, logs, audit report, and source/build caches remain
+preserved. It is not resumable because it has no passing kernel attestation.
+The next run must use the corrected source snapshot and produce a fresh kernel
+stage audit before boot-chain work can begin. No physical Orange Pi boot,
+MI50 PCIe/AMDGPU probe, KFD, ROCm, or workload qualification is implied.
+
