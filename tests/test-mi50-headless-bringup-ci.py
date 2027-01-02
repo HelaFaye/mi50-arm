@@ -503,7 +503,6 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
             f"Skipping checkout [ armbian-firmware-git {selected_armbian} ]\n"
             f"Getting sources from Git [ linux-firmware-git 20261224 ]\n"
             "From https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware\n"
-            " * tag 20261224 -> FETCH_HEAD\n"
             " * tag 20261224 -> FETCH_HEAD\n",
             encoding="utf-8",
         )
@@ -529,9 +528,9 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
         original_command_log = command_log.read_text(encoding="utf-8")
         command_log.write_text(
             original_command_log.replace(
-                f" * branch {selected_armbian} -> FETCH_HEAD\\n",
-                f" * branch {selected_armbian} -> FETCH_HEAD\\n"
-                + f"Fetched revision: fetched_revision: {'0' * 40}\\n",
+                f" * branch {selected_armbian} -> FETCH_HEAD\n",
+                f" * branch {selected_armbian} -> FETCH_HEAD\n"
+                + f"Fetched revision: fetched_revision: {'0' * 40}\n",
             ),
             encoding="utf-8",
         )
