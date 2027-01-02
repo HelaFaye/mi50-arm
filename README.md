@@ -7,6 +7,19 @@ on an M.2 to OCuLink adapter. Most of it also applies to other aarch64 hosts.
 
 > **Status: first physical OPi5Plus + MI50 enumeration boot completed; GPU initialization is not yet qualified.** The GPU enumerates behind a PCIe switch, with the RK3588 uplink at Gen3 x4. The first boot exposed an unassigned 16 GiB BAR0 and 2 MiB BAR2; AMDGPU did not reach its initialization-complete marker. The next diagnostic image automatically records the BAR/VBIOS/VF/MMIO evidence. See [TESTING.md](TESTING.md) for observed results and remaining qualification gates.
 
+## Shared local builder and cross-distribution reuse
+
+The MI50 platform repository owns the canonical build-host contract for MI50
+bring-up and downstream Carbide/VexRock image builds. Armbian source/package
+downloads and the verified active Docker/containerd image store may be shared;
+mutable Armbian worktrees, product customizers, component attestations, image
+outputs, manifests and release evidence remain isolated. Reuse is permitted
+only when immutable source pins, patch/configuration hashes, target ABI and
+artifact SHA-256 match. A directory name is not proof that Docker is using it:
+the active containerd process selected by dockerd must be inspected and its
+canonical root must match the requested external root. See
+[docs/SHARED-BUILDER.md](docs/SHARED-BUILDER.md).
+
 ## The short version
 
 ```

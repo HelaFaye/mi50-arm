@@ -63,7 +63,9 @@ jobs:
       - name: Verify QEMU uses the explicitly selected published image
         run: python3 tests/test-mi50-resolute-qemu-contract.py
       - name: Docker/containerd external-store capacity regression tests
-        run: tests/test-mi50-containerd-storage.sh
+        run: |
+          tests/test-mi50-containerd-storage.sh
+          python3 tests/test-inspect-containerd-root.py
       - name: shellcheck MI50 Armbian image integration
         run: >-
           shellcheck -x armbian/image/*.sh

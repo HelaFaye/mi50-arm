@@ -1147,6 +1147,25 @@ checks = {
         and 'CI_EVIDENCE_PATH="$CI_EVIDENCE_DIR/$RUN_ID-$SOURCE_SHA.json"' in LOCAL
     ),
     "Docker .tmp patch applies and reverses with standard git apply against the pinned Armbian excerpt": DOCKER_TMP_PATCH_ROUNDTRIP,
+    "fresh MI50 builds retain 120 GiB while explicit validated cache reuse permits 80 GiB": (
+        "MIN_FREE_GIB=120" in LOCAL
+        and "MIN_FREE_GIB=80" in LOCAL
+        and "MI50_ARMBIAN_BUILD_ROOT" in LOCAL
+        and "Existing output is not accepted as stage evidence" in LOCAL
+    ),
+    "Armbian cache reuse is bound to exact origin, framework SHA, clean tracked tree and non-empty cache": all(
+        token in LOCAL for token in (
+            'remote get-url origin', 'https://github.com/armbian/build.git',
+            'rev-parse HEAD', 'MI50_ARMBIAN_FRAMEWORK_COMMIT',
+            'status --porcelain --untracked-files=no',
+            'find "$ARMBIAN_REUSE_ROOT/cache"',
+            'mountpoint -q "$ARMBIAN_REUSE_ROOT/.tmp"',
+        )
+    ),
+    "external containerd path is checked against the live dockerd-selected daemon": (
+        "inspect-containerd-root.py" in (ROOT / "scripts/mi50-docker-storage.sh").read_text()
+        and "active_root" in (ROOT / "scripts/mi50-docker-storage.sh").read_text()
+    ),
     "CI evidence requires ARM64 QEMU, AMDGPU TTM, and Resolute customizer": all(
         name in CI_EVIDENCE for name in (
             "MI50 discovery, KFD ABI and Resolute support paths (ARM64 QEMU)",

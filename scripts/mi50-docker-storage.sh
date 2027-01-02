@@ -47,6 +47,47 @@ mi50_check_docker_storage() {
       || fail "MI50_CONTAINERD_ROOT is not a directory (or sudo needs refreshing with sudo -v): $containerd_root"
     containerd_root=$(sudo -n realpath -e -- "$containerd_root") \
       || fail 'Could not resolve MI50_CONTAINERD_ROOT; refresh sudo with sudo -v.'
+
+    # A directory on the desired volume is not proof that Docker uses it.
+    local inspector active_containerd active_root containerd_bin
+    inspector="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/inspect-containerd-root.py"
+    [ -s "$inspector" ] || fail "Missing containerd root inspector: $inspector"
+    containerd_bin=$(command -v containerd) || fail 'containerd executable is required to verify the active Docker snapshotter root.'
+    active_containerd=$(sudo -n python3 "$inspector" --proc-root /proc --containerd-bin "$containerd_bin") \
+      || fail 'Could not identify the containerd daemon selected by dockerd; refusing an unverified external root.'
+    active_root=${active_containerd#*      || fail 'Could not identify the containerd storage filesystem; refresh sudo with sudo -v.'
+    mi50_require_storage_capacity "$containerd_root" "$containerd_fs" "$min_primary" 'containerd image/snapshot storage'
+
+    # DockerRootDir still contains daemon metadata, volumes, and other state
+    # when the containerd image/snapshot store is on a separate filesystem.
+    if [ "$docker_fs" = "$containerd_fs" ]; then
+      mi50_require_storage_capacity "$DOCKER_ROOT" "$docker_fs" "$min_primary" 'Docker/containerd storage'
+    else
+      mi50_require_storage_capacity "$DOCKER_ROOT" "$docker_fs" "$min_metadata" 'Docker data root'
+    fi
+    primary_path=$containerd_root
+    primary_fs=$containerd_fs
+    log "Docker data root: $DOCKER_ROOT"
+    log "Containerd storage root: $containerd_root"
+  else
+    mi50_require_storage_capacity "$DOCKER_ROOT" "$docker_fs" "$min_primary" 'Docker storage'
+    primary_path=$DOCKER_ROOT
+    primary_fs=$docker_fs
+    log "Docker data root: $DOCKER_ROOT"
+  fi
+
+  if [ "$primary_fs" = "$builder_fs" ]; then
+    DOCKER_FREE_KB=$FREE_KB
+  else
+    DOCKER_FREE_KB=$(sudo -n df -Pk "$primary_path" | awk 'NR == 2 {print $4}')
+    [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space on primary container storage: $primary_path"
+  fi
+}
+\t'}
+    [ "$active_root" = "$containerd_root" ] \
+      || fail "MI50_CONTAINERD_ROOT does not match the active dockerd-selected root (requested $containerd_root; active $active_root)."
+    log "Verified active dockerd-selected containerd root: $active_root"
+
     containerd_fs=$(sudo -n stat -f -c '%d' "$containerd_root") \
       || fail 'Could not identify the containerd storage filesystem; refresh sudo with sudo -v.'
     mi50_require_storage_capacity "$containerd_root" "$containerd_fs" "$min_primary" 'containerd image/snapshot storage'

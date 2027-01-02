@@ -1,3 +1,96 @@
+## 2027-01-01 — physical bring-up evidence review and shared builder reuse
+
+### Hardware report provenance and findings
+
+The EndeavourOS host copied both directories from the MicroSD root filesystem
+in read-only mode (ext4,ro,noload) into ~/mi50-bringup-evidence/. The archive
+was 267 KiB and contained 20261230T134907Z-1097 and
+20261230T151148Z-6284. The latest symlink resolved to the latter. These are
+two collector snapshots of the **same Linux boot**, not two independent
+hardware boots: both identify the same 13:46:51 boot record and image/kernel
+identity.
+
+Recorded image provenance: mi50-arm
+b0fb9fc2bd79fcb9e25fb07f72df2d6df59a3be7, Armbian framework
+3342199060c4d79079e2bca39b31ef089697429a, and Linux/Rockchip kernel
+6.18.70-current-rockchip64 (source abbreviated faea3d7). The old collector
+emitted 16-vbios.json and 17-opencl.txt; it predates the diagnostic branch's
+16-pci-vbios.json and 18-bar5-probe.json. This is an image-provenance mismatch,
+not a collector failure.
+
+Confirmed from the raw journal and PCI report:
+
+- The MI50 endpoint enumerates as 1002:66a1; link training is present
+  (GPU-side link reports Gen4 x16, RK3588 uplink Gen3 x4).
+- BAR0 requests 16 GiB and BAR2 requests 2 MiB; both allocation attempts
+  report no space against the root bridge's described 1 GiB prefetchable
+  aperture. BAR5, 512 KiB, is assigned. This establishes a resource-allocation
+  failure, not that 1 GiB is the silicon's absolute limit.
+- AMDGPU binds, maps BAR5 at 0xf0200000, reports MCBP enabled, then loops on
+  trn=2 ACK should not assert! wait again !. The later journal has 10,190
+  occurrences. No [drm] Initialized amdgpu marker or KFD gfx906 topology
+  registration is present.
+- The old report's VBIOS EIO came from a helper that toggled the PCI ROM
+  sysfs enable attribute and read the ROM; the exact failing operation is
+  unknown. The new collector uses the driver's cached debugfs VBIOS blob
+  read-only and does not enable PCI ROM or write PCI configuration.
+- The AER HeaderLog was recorded as
+  40000001 00000001 f0203978 00000000. It is a clue to correlate, not proof
+  by itself that a BAR5 read failed.
+- rocminfo is absent by design in this headless image, which records
+  rocm_payload_included=false; that absence is not a ROCm runtime failure.
+
+### Shared build-host assessment
+
+The removable ext4 builder volume is mounted at
+/run/media/hela/19c7eeb5-52f1-4c37-8483-e37745655fc7; at inspection it had
+97 GiB available. Existing mi50-builder/ArmbianOPi5P occupied 45 GiB,
+including a 25 GiB Armbian cache and 7.6 GiB output in the checkout keyed by
+the older platform SHA. Prior kernel/bootchain/firmware attestations belong to
+cc82aff216c9cce86785b89d571647857ef26104, not the new diagnostic source;
+they are historical evidence and are not reusable stage attestations for
+this diagnostic run.
+
+The developer mi50-arm checkout is intentionally left untouched at dirty/
+divergent branch feat/cross-rocblas-hipblas; the mi50-arm-bringup detached
+checkout at b0fb9fc2 contains the uploaded evidence as untracked user data.
+The local scripts at those two revisions do not include the diagnostic
+branch's headless runner. The build runner fetches an exact detached source
+snapshot and will not switch either checkout.
+
+Docker currently selects /run/containerd/containerd.sock; both /var/lib/docker
+and /var/lib/containerd are on the encrypted system filesystem (54 GiB
+available at inspection). The external containerd-root is not yet active or
+verified. Do not set MI50_CONTAINERD_ROOT to it until the docker-armbian
+profile is activated and the live containerd process is confirmed to use that
+root.
+
+### CI and next steps
+
+At diagnostic branch head 4e9856c898ac4cf7de7923197347b9c219053ee8:
+standard CI run [53247770923](https://github.com/HelaFaye/mi50-arm/actions/runs/53247770923)
+passed all four required jobs (checks, ARM64 QEMU discovery/KFD,
+AMDGPU TTM/virt/device object compile, and Resolute customizer). gfx906
+compile run [53247771020](https://github.com/HelaFaye/mi50-arm/actions/runs/53247771020)
+also passed; it is not the headless image's CI prerequisite.
+
+The headless runner is being extended with an explicit, validated Armbian
+cache-reuse mode: a caller-supplied existing build checkout must match the
+pinned framework commit, exact Armbian origin, clean tracked state, and
+populated cache. The reuse threshold is 80 GiB; fresh checkouts retain
+120 GiB. Component and image stage checks remain in place, and old outputs
+and attestations do not satisfy the diagnostic patch audit. The containerd
+storage helper now requires an exact match with the live dockerd-selected
+daemon root before accepting an external path.
+
+No new Armbian build or physical boot has been started. Next: run the read-only
+preflight with the verified existing Armbian checkout selected; activate and
+verify external containerd before supplying its path; inspect and preserve
+existing stage runs; then start the kernel stage. On the next hardware boot,
+paste summary.txt, results.json, 16-pci-vbios.json, 18-bar5-probe.json, and
+selected SR-IOV/MCBP lines from 06-dmesg.txt / 07-kernel-journal.txt.
+Uploads are not a prerequisite for this handoff.
+
 # Testing
 
 This records what has been tested, how, and what still needs the real

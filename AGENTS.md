@@ -67,6 +67,13 @@ This repository targets AMD Instinct MI50/gfx906 acceleration from ARM64 hosts, 
 - Preserve patch provenance, hashes, license notices, and reproducible overlay application/check scripts. Do not replace a validated overlay with a stale or unverified archive.
 - For kernel/cache-coherency, DMA, VRAM BAR, PCIe, and GPU memory behavior, state the precise target hardware assumptions and keep the result marked unverified until exercised on the actual RK3588/MI50 system.
 
+## Shared local builder and product isolation
+
+- Keep Armbian source/package caches and the verified active Docker/containerd image store on the shared external builder volume where available. Never infer that a directory is active containerd storage; inspect the containerd process selected by dockerd and require an exact canonical-root match.
+- Keep product build outputs, mutable Armbian customization worktrees, source pins, stage attestations, manifests and image release outputs isolated by product and immutable input identity. Share only artifacts whose complete source pins, patch/configuration hashes, architecture/ABI and content digests match.
+- The headless bring-up runner keeps a 120 GiB fresh-build threshold. Its 80 GiB cache-reuse mode is accepted only for an explicitly selected existing Armbian checkout that passes origin, exact-framework-SHA, tracked-cleanliness, populated-cache, real-directory and unmounted-.tmp checks; per-stage capacity and artifact audits remain mandatory.
+- Serialize builds that share mutable Armbian worktrees or containerd state. Do not run MI50, Carbide and VexRock image assembly concurrently against the same mutable worktree. Preserve existing cache directories and run outputs; no automatic prune/cleanup is permitted.
+
 ## Upstream/dependency scope
 
 Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and llama.cpp. Track exact versions, patch applicability, and gfx906/ARM64 support; upstream main is not automatically compatible.

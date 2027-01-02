@@ -37,12 +37,26 @@ esac
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
 printf '/dev/fake 100000000 1000 %s 1%% %s\n' "$available" "${@: -1}"
 SH
+cat > "$BIN/python3" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *inspect-containerd-root.py*)
+    printf '123\\t%s\\n' "$TEST_ACTIVE_CONTAINERD_ROOT"
+    ;;
+  *) exec /usr/bin/python3 "$@" ;;
+esac
+SH
+cat > "$BIN/containerd" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
 chmod +x "$BIN"/*
 
 export PATH="$BIN:$PATH"
 export TEST_BUILDER_ROOT="$TMP/builder"
 export TEST_DOCKER_ROOT="$TMP/docker-data"
 export TEST_CONTAINERD_ROOT="$TMP/containerd-root"
+export TEST_ACTIVE_CONTAINERD_ROOT="$TMP/containerd-root"
 export TEST_DOCKER_FREE_KB=12000000
 export TEST_CONTAINERD_FREE_KB=60000000
 export TEST_SUDO_LOG="$TMP/sudo.log"
@@ -63,12 +77,18 @@ unset -f cd
 grep -qx "realpath -e -- $TEST_CONTAINERD_ROOT" "$TEST_SUDO_LOG" \
   || fail 'The containerd root was not resolved with sudo.'
 printf 'PASS: external containerd root carries image/snapshot capacity; Docker metadata root is checked separately.\n'
+printf 'PASS: requested external root matches the dockerd-selected active daemon root.\n'
 printf 'PASS: a containerd root the builder user cannot enter is resolved with sudo.\n'
 
 if (MI50_CONTAINERD_ROOT="$TMP/missing" mi50_check_docker_storage "$TEST_BUILDER_ROOT" image) 2>/dev/null; then
   fail 'A missing containerd root was accepted.'
 fi
 
+TEST_ACTIVE_CONTAINERD_ROOT="$TMP/wrong-containerd-root"
+if (mi50_check_docker_storage "$TEST_BUILDER_ROOT" image) 2>/dev/null; then
+  fail 'An inactive containerd directory was accepted as the active Docker store.'
+fi
+TEST_ACTIVE_CONTAINERD_ROOT="$TEST_CONTAINERD_ROOT"
 TEST_CONTAINERD_FREE_KB=40000000
 if (mi50_check_docker_storage "$TEST_BUILDER_ROOT" image) 2>/dev/null; then
   fail 'Image mode accepted less than 50 GiB on the external containerd root.'

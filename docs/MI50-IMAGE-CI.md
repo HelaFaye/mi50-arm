@@ -74,6 +74,40 @@ party Actions app, `gh`, or paid compute. The script:
    manifest. Raw image, compressed image, checksums, manifest, evidence,
    component attestations and logs remain in the local builder root.
 
+### Reusing an existing Armbian checkout without weakening the build gate
+
+The headless runner keeps the default **120 GiB** free-space requirement for a
+fresh Armbian worktree. It has a narrower cache-reuse mode when
+MI50_ARMBIAN_BUILD_ROOT explicitly names an existing directory under
+$MI50_BUILDER_ROOT/ArmbianOPi5P/build-mi50-bringup-*. Before accepting the
+lower **80 GiB** builder-space threshold, the launcher verifies that the path
+is not a symlink; its Git origin is exactly
+https://github.com/armbian/build.git; its HEAD equals the exact pinned
+MI50_ARMBIAN_FRAMEWORK_COMMIT; its tracked files are clean; its cache directory
+is real and non-empty; its output directory exists; and its Armbian .tmp path
+is not already mounted. The selected path is exported to every component and
+image stage so they cannot silently create a second Armbian worktree.
+
+The 80 GiB threshold is a bounded reuse mode, not an unconditional bypass:
+kernel and final-image stages still recheck their own 50 GiB minimum, and
+boot-chain/firmware stages recheck 20 GiB. The kernel audit must still prove
+that the current diagnostic patch was applied and required objects compiled;
+old output files and old attestations are not accepted as evidence for the new
+run. If a reuse check fails, use the fresh-build path only after providing its
+120 GiB free-space requirement. Do not delete or prune old caches to make
+preflight pass.
+
+When MI50_CONTAINERD_ROOT is supplied, the storage helper now runs
+scripts/inspect-containerd-root.py against the live process table and requires
+the inspected containerd daemon selected by dockerd to use exactly that
+canonical root. A directory on the external volume is not proof that Docker
+is using it. Capacity is then checked separately: at least 50 GiB on the
+active containerd image/snapshot filesystem and 10 GiB on a distinct Docker
+data-root. On the inspected EndeavourOS host, Docker still uses the default
+containerd root on the encrypted system filesystem. Activate the existing
+docker-armbian profile and verify its active root before setting
+MI50_CONTAINERD_ROOT.
+
 ### What is reused from free CI
 
 The standard CI workflow is the source of reusable *validation results*,

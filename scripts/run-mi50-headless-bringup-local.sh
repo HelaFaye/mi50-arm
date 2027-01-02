@@ -28,12 +28,15 @@ Environment:
   MI50_RESUME_RUN_ID    Original local run ID (e.g. local-20261227T195950Z-1619137).
   MI50_RESUME_RUN_ATTEMPT Original run attempt (default: 1).
   MI50_ARMBIAN_BUILD_ROOT
-                        Optional existing pinned checkout below ArmbianOPi5.
+                        Existing pinned checkout below ArmbianOPi5; enables
+                        cache-reuse mode after strict origin/pin/cache validation.
   GH_TOKEN or GITHUB_TOKEN  Optional GitHub token for Actions API rate limits.
   MI50_CONTAINERD_ROOT  Optional external Docker containerd image/snapshot root.
 
 Requirements:
-  x86_64 Linux, 24 GiB RAM, 120 GiB free builder storage, Docker, curl, Git,
+  x86_64 Linux, 24 GiB RAM, Docker, curl, Git, and build utilities. Fresh
+  Armbian worktrees require 120 GiB free; verified existing cache reuse
+  requires 80 GiB free.
   Python 3, Zstandard, ext4/loop/mount utilities, and sudo access for loop
   mounts. Arch Linux is supported via Armbian's Debian Trixie Docker build path.
 
@@ -100,10 +103,6 @@ if [ -L "$BUILDER_ROOT" ]; then
 fi
 mkdir -p "$BUILDER_ROOT"
 BUILDER_ROOT=$(cd "$BUILDER_ROOT" && pwd -P)
-FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
-[[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space at $BUILDER_ROOT"
-MIN_FREE_KB=$((120 * 1024 * 1024))
-[ "$FREE_KB" -ge "$MIN_FREE_KB" ] || fail "Need at least 120 GiB free at $BUILDER_ROOT; found $((FREE_KB / 1024 / 1024)) GiB."
 
 MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 [[ "$MEM_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine system RAM.'
@@ -213,6 +212,55 @@ done
 [ "$MI50_ARMBIAN_FIRMWARE_REF" = "commit:$MI50_ARMBIAN_FIRMWARE_COMMIT" ] || fail 'Armbian firmware ref/commit mismatch.'
 [[ "$MI50_LINUX_FIRMWARE_REF" == tag:* ]] || fail 'Linux firmware ref must remain an explicit tag.'
 PINS_SHA256=$(sha256sum "$REPO_ROOT/armbian/config/mi50-bringup-source-pins.env" | awk '{print $1}')
+
+# Reuse an explicitly selected Armbian checkout only after validating its
+# immutable framework pin, origin, tracked cleanliness and populated cache.
+ARMBIAN_AREA="$BUILDER_ROOT/ArmbianOPi5P"
+ARMBIAN_REUSE_ROOT=$(printenv MI50_ARMBIAN_BUILD_ROOT 2>/dev/null || true)
+if [ -n "$ARMBIAN_REUSE_ROOT" ]; then
+  [ ! -L "$ARMBIAN_AREA" ] || fail "Refusing symlink Armbian cache area: $ARMBIAN_AREA"
+  [ -d "$ARMBIAN_AREA" ] || fail "Armbian cache area does not exist: $ARMBIAN_AREA"
+  ARMBIAN_AREA=$(cd "$ARMBIAN_AREA" && pwd -P)
+  [ ! -L "$ARMBIAN_REUSE_ROOT" ] || fail "Refusing symlink Armbian reuse root: $ARMBIAN_REUSE_ROOT"
+  [ -d "$ARMBIAN_REUSE_ROOT" ] || fail "Requested Armbian reuse root does not exist: $ARMBIAN_REUSE_ROOT"
+  ARMBIAN_REUSE_ROOT=$(cd "$ARMBIAN_REUSE_ROOT" && pwd -P)
+  case "$ARMBIAN_REUSE_ROOT" in
+    "$ARMBIAN_AREA"/build-mi50-bringup-*) ;;
+    *) fail "Armbian reuse root must be an existing build-mi50-bringup-* checkout inside $ARMBIAN_AREA" ;;
+  esac
+  [ -d "$ARMBIAN_REUSE_ROOT/.git" ] || [ -f "$ARMBIAN_REUSE_ROOT/.git" ] \
+    || fail "Armbian reuse root is not a Git checkout: $ARMBIAN_REUSE_ROOT"
+  [ "$(git -C "$ARMBIAN_REUSE_ROOT" remote get-url origin)" = "https://github.com/armbian/build.git" ] \
+    || fail "Armbian reuse root has an unexpected origin: $ARMBIAN_REUSE_ROOT"
+  [ "$(git -C "$ARMBIAN_REUSE_ROOT" rev-parse HEAD)" = "$MI50_ARMBIAN_FRAMEWORK_COMMIT" ] \
+    || fail "Armbian reuse root is not at the pinned framework commit $MI50_ARMBIAN_FRAMEWORK_COMMIT"
+  [ -z "$(git -C "$ARMBIAN_REUSE_ROOT" status --porcelain --untracked-files=no)" ] \
+    || fail "Tracked modifications exist in Armbian reuse root: $ARMBIAN_REUSE_ROOT"
+  [ ! -L "$ARMBIAN_REUSE_ROOT/cache" ] && [ -d "$ARMBIAN_REUSE_ROOT/cache" ] \
+    || fail "Armbian reuse root has no real cache directory: $ARMBIAN_REUSE_ROOT/cache"
+  [ -n "$(find "$ARMBIAN_REUSE_ROOT/cache" -mindepth 1 -maxdepth 1 -print -quit)" ] \
+    || fail "Armbian reuse cache is empty: $ARMBIAN_REUSE_ROOT/cache"
+  [ ! -L "$ARMBIAN_REUSE_ROOT/output" ] && [ -d "$ARMBIAN_REUSE_ROOT/output" ] \
+    || fail "Armbian reuse root has no real output directory: $ARMBIAN_REUSE_ROOT/output"
+  [ ! -L "$ARMBIAN_REUSE_ROOT/.tmp" ] || fail "Refusing symlink Armbian .tmp path: $ARMBIAN_REUSE_ROOT/.tmp"
+  if mountpoint -q "$ARMBIAN_REUSE_ROOT/.tmp"; then
+    fail "Armbian .tmp is already mounted; inspect the previous build before reuse: $ARMBIAN_REUSE_ROOT/.tmp"
+  fi
+  export MI50_ARMBIAN_BUILD_ROOT="$ARMBIAN_REUSE_ROOT"
+  MIN_FREE_GIB=80
+  log "Verified reusable Armbian checkout: $ARMBIAN_REUSE_ROOT"
+  log "Armbian framework pin: $MI50_ARMBIAN_FRAMEWORK_COMMIT"
+  log "Existing output is not accepted as stage evidence; current patches must pass audits."
+else
+  MIN_FREE_GIB=120
+  log "No explicit Armbian reuse checkout; using fresh-build storage threshold."
+fi
+FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
+[[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space at $BUILDER_ROOT"
+MIN_FREE_KB=$((MIN_FREE_GIB * 1024 * 1024))
+[ "$FREE_KB" -ge "$MIN_FREE_KB" ] \
+  || fail "Need at least $MIN_FREE_GIB GiB free at $BUILDER_ROOT; found $((FREE_KB / 1024 / 1024)) GiB."
+log "Builder storage threshold: $MIN_FREE_GIB GiB."
 
 log "Pulled mi50-arm source: $SOURCE_SHA"
 log "MI50 platform source identity: $BUILD_SOURCE_SHA"
