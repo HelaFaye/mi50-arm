@@ -360,3 +360,41 @@ the host validation track.
 This is an integration plan, not a claim that the WIP branch has been
 synchronized or merged. Current branch status and CI are verified separately
 from physical laptop/MI50 execution.
+
+
+## 2027-01-01 — Ryzen host RADV exact-head CI follow-up
+
+The host RADV helper's parity-log guard was restored after a truncated shell
+conditional was detected by ShellCheck. The duplicate QEMU probe and duplicate
+completion footer left by that truncation were removed. The root-refusal
+assertion in the mock suite was aligned with the helper's actual fail-closed
+message. The helper retains a final newline.
+
+The corrected branch head
+`c4b5dff5a1f574a8d92a4687606335293bafe5c7` passed both PR-event workflows:
+- Standard CI:
+  [53259255224](https://github.com/HelaFaye/mi50-arm/actions/runs/53259255224)
+  — all four jobs passed, including ShellCheck, the host RADV mock suite,
+  the WIP integration contract, ARM64 QEMU discovery/KFD ABI, the Linux
+  v6.18 AMDGPU TTM translation-unit build, and the Resolute ARM64 customizer.
+- gfx906 compile checks:
+  [53259255293](https://github.com/HelaFaye/mi50-arm/actions/runs/53259255293)
+  — x86_64 and aarch64 libdrm builds and gfx906 HSACO/bitsandbytes HIP
+  compilation passed. The optional full self-hosted MI50
+  ROCm/PyTorch/bitsandbytes job was skipped because no self-hosted MI50 runner
+  is configured.
+
+The matching push-event runs also passed:
+[standard CI 53259250907](https://github.com/HelaFaye/mi50-arm/actions/runs/53259250907)
+and [gfx906 compile checks 53259250830](https://github.com/HelaFaye/mi50-arm/actions/runs/53259250830).
+
+These are CI/compile/mock results only. The laptop's actual Ryzen 7 7730U
+RADV inventory and GPU-backed llama.cpp parity have not yet been run; no
+physical Orange Pi 5 Plus + MI50 qualification is implied.
+
+PR #31 remains a separate draft WIP. Its head
+`b2f279b470ae6acc9460d61d0dc32bb392d01f1f` is still 140 commits ahead and
+25 behind current `main`, with merge base
+`d726bbe0bb03b419bb91cdadd6ecf048d5cb8758`. Do not transfer or merge the
+RADV changes onto that branch until its reviewed catch-up to current `main`
+is complete. Re-run the exact-head CI after that future reconciliation.
