@@ -1295,8 +1295,9 @@ checks = {
         and "artifact_is_newer_than_marker(package, build_start_marker)" in AUDIT
         and COMPONENT_ARTIFACT_FRESHNESS_REGRESSION
         and "./compile.sh firmware-full" in FIRMWARE_COMMAND
-        and '"git archive" in log_text' in AUDIT
-        and '"make DESTDIR=" in log_text' in AUDIT
+        and '"firmware-package-source-contract"' in AUDIT
+        and '"armbian_archive_uses_fetched_commit"' in AUDIT
+        and '"linux_firmware_installs_from_pinned_checkout"' in AUDIT
     ),
     "component audit and attestation bind thread count and builder revision": (
         '"--build-threads", type=int, required=True' in AUDIT
@@ -1476,9 +1477,11 @@ checks = {
         "$RUN_DIR/kernel/armbian-build.log" in IMAGE
         and "KERNEL_STAGE_LOG_ANS" in IMAGE
     ),
-    "firmware audit checks the exact archive and Linux firmware install commands": (
-        '"git archive" in log_text' in AUDIT
-        and '"make DESTDIR=" in log_text' in AUDIT
+    "firmware audit checks the pinned Armbian archive and Linux firmware install source contract": (
+        '"firmware-package-source-contract"' in AUDIT
+        and '"armbian_archive_uses_fetched_commit"' in AUDIT
+        and '"linux_firmware_installs_from_pinned_checkout"' in AUDIT
+        and "firmware-deb.sh" in AUDIT
     ),
     "firmware remote-cache provenance validates source commits, framework hash, artifact tag and OCI digest": (
         FIRMWARE_CACHE_EVIDENCE_PASSES
@@ -1495,8 +1498,11 @@ checks = {
     "firmware cache and source-checkout provenance paths remain distinct and fail closed": (
         "verified-remote-oci-cache" in AUDIT
         and "local-source-checkout" in AUDIT
-        and "source checkout state is partial" in AUDIT
-        and "Armbian firmware archive commit exists in the fetched Git object database" in AUDIT
+        and "local-fetched-git-object" in AUDIT
+        and "Firmware source cache is partial" in AUDIT
+        and "find_firmware_git_source_from_fetch_log" in AUDIT
+        and "FETCH_HEAD" in AUDIT
+        and "firmware-package-source-contract" in AUDIT
     ),
     'source lookup recursively searches .git worktrees': 'rglob(".git")' in AUDIT,
     "kernel bootchain and firmware stages each run their own audit": (
