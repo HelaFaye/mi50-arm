@@ -875,7 +875,7 @@ def prior_amdgpu_extension_migration_is_hash_pinned() -> bool:
         return False
 
     function_start = PREPARE.find("stage_file() {")
-    function_end = PREPARE.find('\\n}\\n\\nlog "Staging', function_start)
+    function_end = PREPARE.find('\n}\n\nlog "Staging', function_start)
     if function_start < 0 or function_end < 0:
         return False
     stage_function = PREPARE[function_start:function_end + 2]
@@ -885,12 +885,12 @@ def prior_amdgpu_extension_migration_is_hash_pinned() -> bool:
         source = root / "new-mi50-amdgpu.sh"
         source.write_text(EXTENSION, encoding="utf-8")
         shell = (
-            'set -e\\n'
-            'fail() { printf "%s\\n" "$*" >&2; exit 1; }\\n'
-            'log() { :; }\\n'
+            'set -e\n'
+            'fail() { printf "%s\n" "$*" >&2; exit 1; }\n'
+            'log() { :; }\n'
             + stage_function
-            + '\\nstage_file "$1" "$2" 0644 "$3" "$4"\\n'
-            + 'cmp -s "$1" "$2"\\n'
+            + '\nstage_file "$1" "$2" 0644 "$3" "$4"\n'
+            + 'cmp -s "$1" "$2"\n'
         )
         for fixture, _expected_sha256, _commit, label in legacy_fixtures:
             destination = root / f"known-{label}-legacy-extension.sh"
