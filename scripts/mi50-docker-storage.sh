@@ -50,7 +50,7 @@ mi50_check_docker_storage() {
 
     # A directory on the desired volume is not proof that Docker uses it.
     local inspector active_containerd active_root containerd_bin
-    inspector="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/inspect-containerd-root.py"
+    inspector="${BASH_SOURCE[0]%/*}/inspect-containerd-root.py"
     [ -s "$inspector" ] || fail "Missing containerd root inspector: $inspector"
     containerd_bin=$(command -v containerd) || fail 'containerd executable is required to verify the active Docker snapshotter root.'
     active_containerd=$(sudo -n python3 "$inspector" --proc-root /proc --containerd-bin "$containerd_bin") \
