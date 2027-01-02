@@ -1014,6 +1014,112 @@ adev->gfx.mcbp
 VEGA20_SOURCE_AUDIT_REGRESSION = vega20_source_audit_regression()
 
 
+def patched_amdgpu_source_invalidation_regression() -> bool:
+    """Run the real extension hook and prove all patched sources invalidate stale objects."""
+    sources = {
+        "amdgpu_ttm.c": "if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))",
+        "amdgpu_virt.c": "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]",
+        "amdgpu_device.c": "MCBP diagnostic: parameter=%d detected_vf=%u enabled=%u",
+    }
+    with tempfile.TemporaryDirectory(prefix="mi50-amdgpu-object-invalidation-test-") as temp:
+        root = Path(temp) / "drivers/gpu/drm/amd/amdgpu"
+        root.mkdir(parents=True)
+        original = {}
+        objects = []
+        for name, marker in sources.items():
+            source = root / name
+            source.write_text(marker + "\\n", encoding="utf-8")
+            original[source] = source.read_bytes()
+            obj = root / (source.stem + ".o")
+            obj.write_bytes(b"pre-patch object fixture")
+            os.utime(source, ns=(1_600_000_000_000_000_000, 1_600_000_000_000_000_000))
+            os.utime(obj, ns=(1_500_000_000_000_000_000, 1_500_000_000_000_000_000))
+            objects.append((source, obj))
+
+        hook = r"""
+source "$1"
+display_alert() { :; }
+exit_with_error() { printf '%s\\n' "$*" >&2; exit 1; }
+kernel_work_dir="$2"
+PATCH_ONLY=no
+CREATE_PATCHES=no
+kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm
+"""
+        subprocess.run(
+            ["bash", "-c", hook, "mi50-hook-test", str(ROOT / "armbian/extensions/mi50-amdgpu.sh"),
+             str(Path(temp) / "kernel-work")],
+            check=True, capture_output=True, text=True,
+        ) if False else None
+
+        kernel_root = Path(temp) / "kernel-work"
+        kernel_amdgpu = kernel_root / "drivers/gpu/drm/amd/amdgpu"
+        kernel_amdgpu.parent.mkdir(parents=True)
+        for source, _ in objects:
+            target = kernel_amdgpu / source.name
+            target.write_bytes(source.read_bytes())
+            os.utime(target, ns=(1_600_000_000_000_000_000, 1_600_000_000_000_000_000))
+        kernel_objects = []
+        for source, obj in objects:
+            target_obj = kernel_amdgpu / obj.name
+            target_obj.write_bytes(obj.read_bytes())
+            os.utime(target_obj, ns=(1_500_000_000_000_000_000, 1_500_000_000_000_000_000))
+            kernel_objects.append((kernel_amdgpu / source.name, target_obj))
+
+        extension = ROOT / "armbian/extensions/mi50-amdgpu.sh"
+        subprocess.run(
+            ["bash", "-c", hook, "mi50-hook-test", str(extension), str(kernel_root)],
+            check=True, capture_output=True, text=True,
+        )
+        rebuilt = all(obj.stat().st_mtime_ns > source.stat().st_mtime_ns
+                      for source, obj in kernel_objects)
+        sources_unchanged = all(
+            source.read_bytes() == original[Path(temp) / "drivers/gpu/drm/amd/amdgpu" / source.name]
+            for source, _ in kernel_objects
+        )
+
+        after_hook = tuple(source.stat().st_mtime_ns for source, _ in kernel_objects)
+        skip_hook = hook.replace("PATCH_ONLY=no", "PATCH_ONLY=yes")
+        subprocess.run(
+            ["bash", "-c", skip_hook, "mi50-hook-test", str(extension), str(kernel_root)],
+            check=True, capture_output=True, text=True,
+        )
+        patch_only_skips = after_hook == tuple(
+            source.stat().st_mtime_ns for source, _ in kernel_objects
+        )
+        return rebuilt and sources_unchanged and patch_only_skips
+
+
+PATCHED_AMDGPU_INVALIDATION_REGRESSION = patched_amdgpu_source_invalidation_regression()
+
+
+def kernel_object_freshness_regression() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit_object_freshness", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load component audit object-freshness helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-kernel-object-freshness-test-") as temp:
+        root = Path(temp)
+        source = root / "amdgpu_virt.c"
+        obj = root / "amdgpu_virt.o"
+        source.write_text("patched source", encoding="utf-8")
+        obj.write_bytes(b"compiled object")
+        os.utime(source, ns=(2_000_000_000, 2_000_000_000))
+        os.utime(obj, ns=(1_999_999_999, 1_999_999_999))
+        stale_rejected = not module.object_is_newer_than_source(obj, source)
+        os.utime(obj, ns=(2_000_000_001, 2_000_000_001))
+        fresh_accepted = module.object_is_newer_than_source(obj, source)
+        link = root / "amdgpu_virt-link.o"
+        link.symlink_to(obj)
+        symlink_rejected = not module.object_is_newer_than_source(link, source)
+        return stale_rejected and fresh_accepted and symlink_rejected
+
+
+KERNEL_OBJECT_FRESHNESS_REGRESSION = kernel_object_freshness_regression()
+
+
 checks = {
     "all source SHA pins are immutable": all(
         re.fullmatch(r"[0-9a-f]{40}", PINS[key])
@@ -1167,11 +1273,20 @@ checks = {
         and "amdgpu-ttm-compile-in-log" in AUDIT
         and '--command-log "$STAGE_DIR/command.log"' in COMPONENT
     ),
-    "Armbian post-patching hook forces recompilation of patched TTM object without deleting cache data": (
-        "function kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm()" in EXTENSION
+    "Armbian post-patching hook invalidates all three MI50-patched AMDGPU objects without deleting cache data": (
+        PATCHED_AMDGPU_INVALIDATION_REGRESSION
+        and "function kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm()" in EXTENSION
         and 'grep -Fq "if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))"' in EXTENSION
-        and 'touch -- "${ttm_source}"' in EXTENSION
+        and 'grep -Fq "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]"' in EXTENSION
+        and 'grep -Fq "MCBP diagnostic: parameter=%d detected_vf=%u enabled=%u"' in EXTENSION
+        and 'touch -- "${ttm_source}" "${virt_source}" "${device_source}"' in EXTENSION
         and "PATCH_ONLY" in EXTENSION
+    ),
+    "kernel audit rejects stale Vega20 diagnostic object files by source mtime": (
+        KERNEL_OBJECT_FRESHNESS_REGRESSION
+        and "def object_is_newer_than_source" in AUDIT
+        and "virt_object_rebuilt and device_object_rebuilt" in AUDIT
+        and "newer_than_patched_source" in AUDIT
     ),
     "kernel audit verifies Vega20 VF/BAR/MCBP source markers after later Armbian patch series": (
         VEGA20_SOURCE_AUDIT_REGRESSION
