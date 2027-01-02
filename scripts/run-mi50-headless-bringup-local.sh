@@ -103,6 +103,8 @@ if [ -L "$BUILDER_ROOT" ]; then
 fi
 mkdir -p "$BUILDER_ROOT"
 BUILDER_ROOT=$(cd "$BUILDER_ROOT" && pwd -P)
+FREE_KB=$(df -Pk "$BUILDER_ROOT" | awk 'NR == 2 {print $4}')
+[[ "$FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space at $BUILDER_ROOT"
 
 MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 [[ "$MEM_KB" =~ ^[0-9]+$ ]] || fail 'Could not determine system RAM.'
