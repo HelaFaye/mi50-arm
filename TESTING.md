@@ -189,16 +189,22 @@ The raw kernel journal records:
 - The host/root uplink and switch upstream port are Gen3 x4 (8 GT/s x4);
   the switch downstream port and GPU endpoint are Gen4 x16 (16 GT/s x16).
 
-The live `lspci` bridge view is important: the root bridge reports a 2 MiB
-32-bit non-prefetchable memory window and its 64-bit prefetchable window as
-`[disabled]`. The two intervening switch bridges each report a 1 MiB
-non-prefetchable window and a disabled prefetchable window. The pinned DTS
-describes a 1 GiB 64-bit prefetchable host resource, but this report does not
-show a prefetchable forwarding window successfully programmed through the
-root/switch bridge chain. Do not equate a DTS resource declaration with a
-successfully assigned endpoint bridge aperture. Resolve the root resource,
-bridge-window and DesignWare iATU accounting from the exact live DT and
-kernel logs before changing any window.
+The kernel log explicitly confirms that the root bus was given the
+1 GiB prefetchable resource from the pinned DTS:
+`[mem 0x900000000-0x93fffffff]`. It also reports the DesignWare iATU
+as 8 outbound windows, 8 inbound windows, 64 KiB alignment and an 8 GiB
+region-boundary limit. The `lspci` bridge view reports a 2 MiB 32-bit
+non-prefetchable forwarding window at the RK3588 root bridge, 1 MiB at each
+intervening switch bridge, and the prefetchable forwarding window as
+`[disabled]`. These observations are consistent: Linux has the 1 GiB
+prefetchable root-bus resource, but cannot program the bridge windows for the
+requested aggregate prefetchable demand of 16 GiB + 2 MiB. The DesignWare
+`limit 8G` log field is a region-boundary constraint, not evidence that the
+available prefetchable aperture is 8 GiB; the root-bus resource actually
+listed by this boot is 1 GiB. A BAR0 ReBAR size small enough to fit, plus BAR2,
+could change the bridge-window assignment outcome, but this report says the
+endpoint exposed no ReBAR capability. Do not infer that a 16 GiB BAR can be
+mapped by enlarging the DTS range alone or adjust the DTS/iATU speculatively.
 
 The old VBIOS JSON reports `resizable_bar_capability=false` and
 `resource0_resize=null`. This is evidence that this endpoint/image did not
