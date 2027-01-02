@@ -34,8 +34,10 @@ function extension_prepare_config__mi50_amdgpu_firmware() {
 function kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm() {
 	[[ "${PATCH_ONLY:-no}" != "yes" && "${CREATE_PATCHES:-no}" != "yes" ]] || return 0
 
+	[[ -n "${kernel_work_dir:-}" ]] \
+		|| exit_with_error "mi50-amdgpu: kernel work directory is unset"
 	declare ttm_source="${kernel_work_dir}/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c"
-	[[ -n "${kernel_work_dir:-}" && -f "${ttm_source}" ]] \
+	[[ -f "${ttm_source}" ]] \
 		|| exit_with_error "mi50-amdgpu: patched TTM source is missing" "${ttm_source}"
 	grep -Fq 'if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))' "${ttm_source}" \
 		|| exit_with_error "mi50-amdgpu: non-coherent GTT patch is absent after kernel patching" "${ttm_source}"
