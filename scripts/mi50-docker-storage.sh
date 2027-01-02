@@ -55,7 +55,8 @@ mi50_check_docker_storage() {
     containerd_bin=$(command -v containerd) || fail 'containerd executable is required to verify the active Docker snapshotter root.'
     active_containerd=$(sudo -n python3 "$inspector" --proc-root /proc --containerd-bin "$containerd_bin") \
       || fail 'Could not identify the containerd daemon selected by dockerd; refusing an unverified external root.'
-    active_root=${active_containerd#*      || fail 'Could not identify the containerd storage filesystem; refresh sudo with sudo -v.'
+    IFS=$'\t' read -r _ active_root <<< "$active_containerd"
+    [ -n "$active_root" ] || fail 'Containerd root inspector returned no active root.'
     mi50_require_storage_capacity "$containerd_root" "$containerd_fs" "$min_primary" 'containerd image/snapshot storage'
 
     # DockerRootDir still contains daemon metadata, volumes, and other state

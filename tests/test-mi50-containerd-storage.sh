@@ -41,7 +41,7 @@ cat > "$BIN/python3" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
   *inspect-containerd-root.py*)
-    printf '123\\t%s\\n' "$TEST_ACTIVE_CONTAINERD_ROOT"
+    printf '123\t%s\n' "$TEST_ACTIVE_CONTAINERD_ROOT"
     ;;
   *) exec /usr/bin/python3 "$@" ;;
 esac
