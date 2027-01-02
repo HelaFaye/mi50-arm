@@ -583,6 +583,92 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
 ARMBIAN_FIRMWARE_OBJECT_FOUND = fetched_firmware_commit_is_found_without_checkout()
 
 
+def firmware_source_pin_evidence_uses_verified_git_metadata() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load audit helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    armbian_url = "https://github.com/armbian/firmware.git"
+    linux_url = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git"
+    armbian_commit = "a" * 40
+    linux_commit = "b" * 40
+    pins = {
+        "MI50_ARMBIAN_FIRMWARE_SOURCE_URL": armbian_url,
+        "MI50_ARMBIAN_FIRMWARE_REF": f"commit:{armbian_commit}",
+        "MI50_ARMBIAN_FIRMWARE_COMMIT": armbian_commit,
+        "MI50_LINUX_FIRMWARE_SOURCE_URL": linux_url,
+        "MI50_LINUX_FIRMWARE_REF": "tag:20261224",
+        "MI50_LINUX_FIRMWARE_COMMIT": linux_commit,
+    }
+
+    def source_evidence(repository: str, ref: str, commit: str) -> dict:
+        canonical = repository.removesuffix(".git")
+        return {
+            "repository": repository,
+            "ref": ref,
+            "commit": commit,
+            "fetch_head_match": {"commit": commit, "url": canonical},
+            "logged_fetch_urls": [canonical],
+        }
+
+    fetches = {
+        "armbian_firmware": source_evidence(armbian_url, armbian_commit, armbian_commit),
+        "linux_firmware": source_evidence(linux_url, "20261224", linux_commit),
+    }
+    local = module.firmware_source_pin_evidence(
+        pins, "local-fetched-git-source", fetches, {}
+    )
+
+    wrong_ref = json.loads(json.dumps(fetches))
+    wrong_ref["linux_firmware"]["ref"] = "20261223"
+    rejected_ref = module.firmware_source_pin_evidence(
+        pins, "local-fetched-git-source", wrong_ref, {}
+    )
+
+    wrong_commit = json.loads(json.dumps(fetches))
+    wrong_commit["armbian_firmware"]["fetch_head_match"]["commit"] = "c" * 40
+    rejected_commit = module.firmware_source_pin_evidence(
+        pins, "local-fetched-git-source", wrong_commit, {}
+    )
+
+    missing_url = json.loads(json.dumps(fetches))
+    missing_url["linux_firmware"]["logged_fetch_urls"] = []
+    rejected_url = module.firmware_source_pin_evidence(
+        pins, "local-fetched-git-source", missing_url, {}
+    )
+
+    cache_passes = module.firmware_source_pin_evidence(
+        pins,
+        "verified-remote-oci-cache",
+        {},
+        {"valid": True, "checks": {"manifest_source_revisions": True, "immutable_source_selection": True}},
+    )
+    cache_fails = module.firmware_source_pin_evidence(
+        pins,
+        "verified-remote-oci-cache",
+        {},
+        {"valid": True, "checks": {"manifest_source_revisions": True, "immutable_source_selection": False}},
+    )
+    unknown_mode = module.firmware_source_pin_evidence(pins, "unknown", {}, {})
+
+    return (
+        local["valid"]
+        and not rejected_ref["valid"]
+        and not rejected_commit["valid"]
+        and not rejected_url["valid"]
+        and cache_passes["valid"]
+        and not cache_fails["valid"]
+        and not unknown_mode["valid"]
+    )
+
+
+FIRMWARE_PIN_EVIDENCE_REGRESSION = firmware_source_pin_evidence_uses_verified_git_metadata()
+
+
 def docker_tmp_patch_applies_and_reverses() -> bool:
     # The fixture is an exact excerpt from armbian/build at the immutable
     # MI50_ARMBIAN_FRAMEWORK_COMMIT. Exercise Git's normal context-aware mode.
@@ -1507,6 +1593,11 @@ checks = {
         and '"armbian_archive_uses_fetched_commit"' in AUDIT
         and '"linux_firmware_installs_from_pinned_checkout"' in AUDIT
         and "firmware-deb.sh" in AUDIT
+    ),
+    "firmware pin audit uses verified FETCH_HEAD metadata for local builds and immutable manifest checks for cache builds": (
+        FIRMWARE_PIN_EVIDENCE_REGRESSION
+        and "source_pin_evidence = firmware_source_pin_evidence(" in AUDIT
+        and '"firmware-pin-in-build-evidence"' in AUDIT
     ),
     "firmware remote-cache provenance validates source commits, framework hash, artifact tag and OCI digest": (
         FIRMWARE_CACHE_EVIDENCE_PASSES

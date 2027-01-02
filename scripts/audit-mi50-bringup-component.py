@@ -242,6 +242,98 @@ def firmware_cache_command_log_evidence(
     }
 
 
+def firmware_source_pin_evidence(
+    pins: dict[str, str],
+    provenance_mode: str,
+    source_fetches: dict[str, Any],
+    cache_evidence: dict[str, Any],
+) -> dict[str, Any]:
+    """Bind firmware refs and commits to fetched Git metadata or an OCI manifest.
+
+    Armbian's normal console log may omit the peeled commit SHA because its
+    "git" verbosity is suppressed. Local-source mode therefore relies on the
+    exact FETCH_HEAD/object resolution and source-marker checks performed by
+    find_firmware_git_source_from_fetch_log(), not on a redundant log substring.
+    """
+    if provenance_mode == "verified-remote-oci-cache":
+        cache_checks = cache_evidence.get("checks", {})
+        checks = {
+            "remote_cache_manifest_valid": cache_evidence.get("valid") is True,
+            "remote_cache_checks_present": isinstance(cache_checks, dict) and bool(cache_checks),
+            "remote_cache_checks_pass": (
+                isinstance(cache_checks, dict)
+                and bool(cache_checks)
+                and all(value is True for value in cache_checks.values())
+            ),
+        }
+        return {
+            "valid": all(checks.values()),
+            "provenance_mode": provenance_mode,
+            "checks": checks,
+        }
+
+    if provenance_mode != "local-fetched-git-source":
+        return {
+            "valid": False,
+            "provenance_mode": provenance_mode,
+            "checks": {"recognized_provenance_mode": False},
+        }
+
+    expected_sources = {
+        "armbian_firmware": {
+            "repository": pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
+            "ref": pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+            "commit": pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+        },
+        "linux_firmware": {
+            "repository": pins["MI50_LINUX_FIRMWARE_SOURCE_URL"],
+            "ref": pins["MI50_LINUX_FIRMWARE_REF"].removeprefix("tag:"),
+            "commit": pins["MI50_LINUX_FIRMWARE_COMMIT"],
+        },
+    }
+
+    def normalized_url(value: Any) -> str:
+        if not isinstance(value, str):
+            return ""
+        return value.removesuffix(".git").rstrip("/")
+
+    checks: dict[str, bool] = {
+        "armbian_ref_matches_commit_pin": (
+            pins["MI50_ARMBIAN_FIRMWARE_REF"]
+            == f'commit:{pins["MI50_ARMBIAN_FIRMWARE_COMMIT"]}'
+        ),
+        "linux_firmware_ref_is_tag": pins["MI50_LINUX_FIRMWARE_REF"].startswith("tag:"),
+    }
+    for name, expected in expected_sources.items():
+        actual = source_fetches.get(name, {})
+        if not isinstance(actual, dict):
+            actual = {}
+        fetch_head = actual.get("fetch_head_match", {})
+        if not isinstance(fetch_head, dict):
+            fetch_head = {}
+        expected_url = normalized_url(expected["repository"])
+        checks[f"{name}_repository"] = (
+            normalized_url(actual.get("repository")) == expected_url
+        )
+        checks[f"{name}_ref"] = actual.get("ref") == expected["ref"]
+        checks[f"{name}_commit"] = actual.get("commit") == expected["commit"]
+        checks[f"{name}_fetch_head_commit"] = (
+            fetch_head.get("commit") == expected["commit"]
+        )
+        checks[f"{name}_fetch_head_url"] = (
+            normalized_url(fetch_head.get("url")) == expected_url
+        )
+        checks[f"{name}_logged_fetch_url"] = (
+            actual.get("logged_fetch_urls") == [expected_url]
+        )
+
+    return {
+        "valid": bool(checks) and all(checks.values()),
+        "provenance_mode": provenance_mode,
+        "checks": checks,
+    }
+
+
 class Audit:
     def __init__(self, stage: str, repo_root: Path, build_root: Path, run_id: str):
         self.stage = stage
@@ -1669,18 +1761,23 @@ class Audit:
             log=str(build_log),
         )
         combined_log_text = raw_command_log_text + "\n" + log_text
+        source_pin_evidence = firmware_source_pin_evidence(
+            pins,
+            provenance_mode,
+            self.details.get("firmware_source_fetches", {}),
+            self.details.get("firmware_cache_provenance", {}),
+        )
+        self.details["firmware_pin_evidence"] = source_pin_evidence
         self.check(
             "firmware-pin-in-build-evidence",
-            pins["MI50_ARMBIAN_FIRMWARE_REF"] in combined_log_text
-            and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in combined_log_text
-            and pins["MI50_LINUX_FIRMWARE_REF"] in combined_log_text
-            and pins["MI50_LINUX_FIRMWARE_COMMIT"] in combined_log_text,
-            "Retained firmware command/build logs record both immutable refs and resolved commits",
+            source_pin_evidence["valid"],
+            "Retained Git fetch metadata or immutable OCI manifest binds both firmware refs and resolved commits",
             armbian_firmware_ref=pins["MI50_ARMBIAN_FIRMWARE_REF"],
             armbian_firmware_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
             linux_firmware_ref=pins["MI50_LINUX_FIRMWARE_REF"],
             linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"],
             provenance_mode=provenance_mode,
+            evidence_checks=source_pin_evidence["checks"],
         )
 
     def as_document(self) -> dict[str, Any]:
