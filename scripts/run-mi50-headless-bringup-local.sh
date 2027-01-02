@@ -236,12 +236,14 @@ if [ -n "$ARMBIAN_REUSE_ROOT" ]; then
     || fail "Armbian reuse root is not at the pinned framework commit $MI50_ARMBIAN_FRAMEWORK_COMMIT"
   [ -z "$(git -C "$ARMBIAN_REUSE_ROOT" status --porcelain --untracked-files=no)" ] \
     || fail "Tracked modifications exist in Armbian reuse root: $ARMBIAN_REUSE_ROOT"
-  [ ! -L "$ARMBIAN_REUSE_ROOT/cache" ] && [ -d "$ARMBIAN_REUSE_ROOT/cache" ] \
-    || fail "Armbian reuse root has no real cache directory: $ARMBIAN_REUSE_ROOT/cache"
+  if [ -L "$ARMBIAN_REUSE_ROOT/cache" ] || [ ! -d "$ARMBIAN_REUSE_ROOT/cache" ]; then
+    fail "Armbian reuse root has no real cache directory: $ARMBIAN_REUSE_ROOT/cache"
+  fi
   [ -n "$(find "$ARMBIAN_REUSE_ROOT/cache" -mindepth 1 -maxdepth 1 -print -quit)" ] \
     || fail "Armbian reuse cache is empty: $ARMBIAN_REUSE_ROOT/cache"
-  [ ! -L "$ARMBIAN_REUSE_ROOT/output" ] && [ -d "$ARMBIAN_REUSE_ROOT/output" ] \
-    || fail "Armbian reuse root has no real output directory: $ARMBIAN_REUSE_ROOT/output"
+  if [ -L "$ARMBIAN_REUSE_ROOT/output" ] || [ ! -d "$ARMBIAN_REUSE_ROOT/output" ]; then
+    fail "Armbian reuse root has no real output directory: $ARMBIAN_REUSE_ROOT/output"
+  fi
   [ ! -L "$ARMBIAN_REUSE_ROOT/.tmp" ] || fail "Refusing symlink Armbian .tmp path: $ARMBIAN_REUSE_ROOT/.tmp"
   if mountpoint -q "$ARMBIAN_REUSE_ROOT/.tmp"; then
     fail "Armbian .tmp is already mounted; inspect the previous build before reuse: $ARMBIAN_REUSE_ROOT/.tmp"

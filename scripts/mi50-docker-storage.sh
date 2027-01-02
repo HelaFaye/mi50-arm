@@ -48,15 +48,15 @@ mi50_check_docker_storage() {
     containerd_root=$(sudo -n realpath -e -- "$containerd_root") \
       || fail 'Could not resolve MI50_CONTAINERD_ROOT; refresh sudo with sudo -v.'
 
-    # A directory on the desired volume is not proof that Docker uses it.
+    # Verify that this is the live daemon selected by dockerd, not merely an
+    # existing directory with enough free space.
     local inspector active_containerd active_root containerd_bin
     inspector="${BASH_SOURCE[0]%/*}/inspect-containerd-root.py"
     [ -s "$inspector" ] || fail "Missing containerd root inspector: $inspector"
     containerd_bin=$(command -v containerd) || fail 'containerd executable is required to verify the active Docker snapshotter root.'
     active_containerd=$(sudo -n python3 "$inspector" --proc-root /proc --containerd-bin "$containerd_bin") \
       || fail 'Could not identify the containerd daemon selected by dockerd; refusing an unverified external root.'
-    IFS=$'\t' read -r _ active_root <<< "$active_containerd"
-    [ -n "$active_root" ] || fail 'Containerd root inspector returned no active root.'
+    IFS=
     mi50_require_storage_capacity "$containerd_root" "$containerd_fs" "$min_primary" 'containerd image/snapshot storage'
 
     # DockerRootDir still contains daemon metadata, volumes, and other state
@@ -84,11 +84,11 @@ mi50_check_docker_storage() {
     [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space on primary container storage: $primary_path"
   fi
 }
-\t'}
+\t' read -r _ active_root <<< "$active_containerd"
+    [ -n "$active_root" ] || fail 'Containerd root inspector returned no active root.'
     [ "$active_root" = "$containerd_root" ] \
       || fail "MI50_CONTAINERD_ROOT does not match the active dockerd-selected root (requested $containerd_root; active $active_root)."
     log "Verified active dockerd-selected containerd root: $active_root"
-
     containerd_fs=$(sudo -n stat -f -c '%d' "$containerd_root") \
       || fail 'Could not identify the containerd storage filesystem; refresh sudo with sudo -v.'
     mi50_require_storage_capacity "$containerd_root" "$containerd_fs" "$min_primary" 'containerd image/snapshot storage'
