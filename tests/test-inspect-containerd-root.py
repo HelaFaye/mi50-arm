@@ -44,7 +44,7 @@ def run() -> None:
         try:
             MODULE.inspect(ambiguous, "/unused/containerd")
         except RuntimeError as error:
-            assert "multiple containerd" in str(error)
+            assert "ambiguous" in str(error)
         else:
             raise AssertionError("ambiguous containerd daemons were accepted")
 
