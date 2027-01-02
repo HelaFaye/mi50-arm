@@ -455,33 +455,105 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
     )
     if spec is None or spec.loader is None:
-        raise RuntimeError("could not load component audit helper")
+        raise RuntimeError("could not load audit helper")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     with tempfile.TemporaryDirectory(prefix="mi50-firmware-object-test-") as temp:
         build_root = Path(temp)
-        checkout = build_root / "cache/sources/armbian-firmware-git"
-        checkout.mkdir(parents=True)
-        subprocess.run(["git", "init", str(checkout)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(checkout), "config", "user.name", "MI50 test"], check=True)
-        subprocess.run(["git", "-C", str(checkout), "config", "user.email", "mi50-test@example.invalid"], check=True)
-        readme = checkout / "README"
-        readme.write_text("selected archive commit\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
-        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "selected"], check=True, capture_output=True)
-        selected = subprocess.run(
-            ["git", "-C", str(checkout), "rev-parse", "HEAD"],
-            check=True, capture_output=True, text=True,
-        ).stdout.strip()
-        readme.write_text("later working tree head\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(checkout), "add", "README"], check=True)
-        subprocess.run(["git", "-C", str(checkout), "commit", "-m", "later head"], check=True, capture_output=True)
-        repository = "https://github.com/armbian/firmware.git"
-        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", repository], check=True)
-        audit = module.Audit("firmware", ROOT, build_root, "test-run")
-        found = audit.find_git_source(repository, selected, require_head=False)
-        return found == checkout and audit.git_commit(found) != selected
+        source_root = build_root / "cache/sources"
+        source_root.mkdir(parents=True)
+        armbian = source_root / "armbian-firmware-git"
+        linux = source_root / "linux-firmware-git"
+        repository_armbian = "https://github.com/armbian/firmware.git"
+        repository_linux = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git"
 
+        def initialize_source(path: Path, content: str) -> str:
+            path.mkdir()
+            subprocess.run(["git", "init", str(path)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(path), "config", "user.name", "MI50 test"], check=True)
+            subprocess.run(["git", "-C", str(path), "config", "user.email", "mi50-test@example.invalid"], check=True)
+            (path / "README").write_text(content, encoding="utf-8")
+            subprocess.run(["git", "-C", str(path), "add", "README"], check=True)
+            subprocess.run(["git", "-C", str(path), "commit", "-m", "selected"], check=True, capture_output=True)
+            return subprocess.run(
+                ["git", "-C", str(path), "rev-parse", "HEAD"],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+
+        selected_armbian = initialize_source(armbian, "selected armbian archive commit\n")
+        (armbian / "README").write_text("later working tree head\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(armbian), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(armbian), "commit", "-m", "later head"], check=True, capture_output=True)
+        (armbian / ".git" / "FETCH_HEAD").write_text(
+            f"{selected_armbian}\t\tbranch '{selected_armbian}' of https://github.com/armbian/firmware\n",
+            encoding="utf-8",
+        )
+
+        selected_linux = initialize_source(linux, "selected linux firmware tag commit\n")
+        (linux / ".git" / "FETCH_HEAD").write_text(
+            f"{selected_linux}\t\ttag '20261224' of https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware\n",
+            encoding="utf-8",
+        )
+
+        command_log = build_root / "command.log"
+        command_log.write_text(
+            f"Getting sources from Git [ armbian-firmware-git {selected_armbian} ]\n"
+            "From https://github.com/armbian/firmware\n"
+            f" * branch {selected_armbian} -> FETCH_HEAD\n"
+            f"Fetched revision: fetched_revision: {selected_armbian}\n"
+            f"Skipping checkout [ armbian-firmware-git {selected_armbian} ]\n"
+            f"Getting sources from Git [ linux-firmware-git 20261224 ]\n"
+            "From https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware\n"
+            " * tag 20261224 -> FETCH_HEAD\n"
+            f"Fetched revision: fetched_revision: {selected_linux}\n",
+            encoding="utf-8",
+        )
+        audit = module.Audit("firmware", ROOT, build_root, "test-run")
+        found_armbian, arm_evidence = audit.find_firmware_git_source_from_fetch_log(
+            command_log,
+            source_name="armbian-firmware-git",
+            repository=repository_armbian,
+            ref_name=selected_armbian,
+            expected_commit=selected_armbian,
+            require_head=False,
+        )
+        found_linux, linux_evidence = audit.find_firmware_git_source_from_fetch_log(
+            command_log,
+            source_name="linux-firmware-git",
+            repository=repository_linux,
+            ref_name="20261224",
+            expected_commit=selected_linux,
+            require_head=True,
+        )
+        wrong_url = armbian / ".git" / "FETCH_HEAD"
+        correct_fetch_head = wrong_url.read_text(encoding="utf-8")
+        wrong_url.write_text(
+            correct_fetch_head.replace("https://github.com/armbian/firmware", "https://example.invalid/firmware"),
+            encoding="utf-8",
+        )
+        try:
+            audit.find_firmware_git_source_from_fetch_log(
+                command_log,
+                source_name="armbian-firmware-git",
+                repository=repository_armbian,
+                ref_name=selected_armbian,
+                expected_commit=selected_armbian,
+                require_head=False,
+            )
+        except ValueError:
+            wrong_url_rejected = True
+        else:
+            wrong_url_rejected = False
+
+        return (
+            found_armbian == armbian
+            and found_linux == linux
+            and arm_evidence["head"] != selected_armbian
+            and linux_evidence["head"] == selected_linux
+            and not arm_evidence["configured_remotes"]
+            and not linux_evidence["configured_remotes"]
+            and wrong_url_rejected
+        )
 
 ARMBIAN_FIRMWARE_OBJECT_FOUND = fetched_firmware_commit_is_found_without_checkout()
 

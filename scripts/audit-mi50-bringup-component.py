@@ -726,6 +726,185 @@ class Audit:
         return checkout
 
 
+    def find_firmware_git_source_from_fetch_log(
+        self,
+        command_log: Path,
+        *,
+        source_name: str,
+        repository: str,
+        ref_name: str,
+        expected_commit: str,
+        require_head: bool,
+    ) -> tuple[Path, dict[str, Any]]:
+        """Bind Armbian's direct-URL firmware fetch to its canonical local Git cache.
+
+        The pinned Armbian framework does not add an origin remote when it
+        calls fetch_from_repo(). The full firmware recipe also deliberately
+        fetches armbian-firmware with do_checkout=no, so the selected commit
+        must be verified as an object rather than as HEAD.
+        """
+        if source_name not in {"armbian-firmware-git", "linux-firmware-git"}:
+            raise ValueError(f"Unexpected firmware source directory: {source_name!r}")
+        if command_log.is_symlink() or not command_log.is_file():
+            raise FileNotFoundError(f"Firmware command log is missing or symlinked: {command_log}")
+
+        source_root = self.build_root / "cache/sources"
+        if source_root.is_symlink() or not source_root.is_dir():
+            raise FileNotFoundError(f"Armbian source cache is missing or symlinked: {source_root}")
+        unresolved = source_root / source_name
+        if unresolved.is_symlink():
+            raise ValueError(f"Firmware Git source directory is a symlink: {unresolved}")
+        checkout = unresolved.resolve()
+        if checkout.parent != source_root.resolve() or not checkout.is_dir():
+            raise FileNotFoundError(
+                f"Firmware Git source directory is missing or outside cache/sources: {checkout}"
+            )
+
+        git_dir = checkout / ".git"
+        if git_dir.is_symlink() or not git_dir.is_dir():
+            raise ValueError(f"Expected a standalone firmware Git repository at {git_dir}")
+        top_level = Path(self.git_at(checkout, ["rev-parse", "--show-toplevel"]).stdout.strip()).resolve()
+        common_dir = Path(self.git_at(
+            checkout, ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ).stdout.strip()).resolve()
+        if top_level != checkout or common_dir != git_dir.resolve():
+            raise ValueError(
+                f"Firmware source is not a standalone Git checkout: top={top_level}, common={common_dir}"
+            )
+
+        self.git_at(checkout, ["cat-file", "-e", f"{expected_commit}^{{commit}}"])
+        head_result = subprocess.run(
+            [
+                "git", "-c", f"safe.directory={checkout}",
+                "-C", str(checkout), "rev-parse", "HEAD",
+            ],
+            check=False, text=True, errors="replace",
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        actual_head = head_result.stdout.strip() if head_result.returncode == 0 else None
+        if require_head and actual_head != expected_commit:
+            raise ValueError(
+                f"{source_name} HEAD mismatch: expected {expected_commit}, found {actual_head}"
+            )
+        if require_head:
+            worktree_status = self.git_at(
+                checkout, ["status", "--porcelain", "--untracked-files=normal"]
+            ).stdout
+            if worktree_status.strip():
+                raise ValueError(f"{source_name} worktree is not clean: {worktree_status.strip()}")
+
+        def normalized_url(value: str) -> str:
+            return value.strip().removesuffix(".git").rstrip("/")
+
+        expected_url = normalized_url(repository)
+        remote_names = self.git_at(checkout, ["remote"]).stdout.splitlines()
+        configured_remotes: dict[str, str] = {}
+        for remote_name in remote_names:
+            remote_url = self.git_at(
+                checkout, ["config", "--get", f"remote.{remote_name}.url"]
+            ).stdout.strip()
+            configured_remotes[remote_name] = remote_url
+            if normalized_url(remote_url) != expected_url:
+                raise ValueError(
+                    f"{source_name} has an unexpected configured remote {remote_name!r}: {remote_url}"
+                )
+
+        fetch_head = git_dir / "FETCH_HEAD"
+        if fetch_head.is_symlink() or not fetch_head.is_file():
+            raise FileNotFoundError(f"{source_name} FETCH_HEAD is missing or symlinked: {fetch_head}")
+        fetch_matches: list[dict[str, str]] = []
+        for raw_line in fetch_head.read_text(encoding="utf-8", errors="replace").splitlines():
+            fields = raw_line.split("\t")
+            if not fields or not re.fullmatch(r"[0-9a-f]{40}", fields[0]):
+                continue
+            description = fields[-1]
+            url_match = re.search(r"\bof\s+(https?://\S+)$", description)
+            if url_match is None or normalized_url(url_match.group(1)) != expected_url:
+                continue
+            try:
+                resolved_commit = self.git_at(
+                    checkout, ["rev-parse", f"{fields[0]}^{{commit}}"]
+                ).stdout.strip()
+            except subprocess.CalledProcessError:
+                continue
+            if resolved_commit == expected_commit:
+                fetch_matches.append({
+                    "object": fields[0],
+                    "commit": resolved_commit,
+                    "description": description,
+                    "url": url_match.group(1),
+                })
+        if len(fetch_matches) != 1:
+            raise ValueError(
+                f"{source_name} FETCH_HEAD does not uniquely bind {expected_commit} to {repository}"
+            )
+
+        log_text = strip_ansi_csi(command_log.read_text(encoding="utf-8", errors="replace"))
+        lines = log_text.splitlines()
+        source_marker = re.compile(
+            r"Getting sources from Git\s*\[\s*"
+            + re.escape(source_name) + r"\s+" + re.escape(ref_name) + r"\s*\]",
+            flags=re.IGNORECASE,
+        )
+        source_starts = [index for index, line in enumerate(lines) if source_marker.search(line)]
+        if len(source_starts) != 1:
+            raise ValueError(
+                f"{source_name} command log must identify exactly one fetch for ref {ref_name}"
+            )
+        start = source_starts[0]
+        end = next(
+            (
+                index for index in range(start + 1, len(lines))
+                if re.search(r"Getting sources from Git\s*\[", lines[index], flags=re.IGNORECASE)
+            ),
+            len(lines),
+        )
+        source_block = "\n".join(lines[start:end])
+        fetched_revisions = re.findall(
+            r"Fetched revision:\s*fetched_revision:\s*([0-9a-f]{40})",
+            source_block,
+            flags=re.IGNORECASE,
+        )
+        if fetched_revisions != [expected_commit]:
+            raise ValueError(
+                f"{source_name} command log does not resolve uniquely to {expected_commit}: {fetched_revisions}"
+            )
+        logged_urls = {
+            normalized_url(match)
+            for line in lines[start:end]
+            for match in re.findall(r"\bFrom\s+(https?://\S+)", line, flags=re.IGNORECASE)
+        }
+        if logged_urls and logged_urls != {expected_url}:
+            raise ValueError(
+                f"{source_name} command log names an unexpected fetch URL: {sorted(logged_urls)}"
+            )
+        if source_name == "armbian-firmware-git" and not re.search(
+            r"Skipping checkout\s*\[\s*armbian-firmware-git\s+"
+            + re.escape(ref_name) + r"\b",
+            source_block,
+            flags=re.IGNORECASE,
+        ):
+            raise ValueError(
+                "Armbian firmware fetch did not record the pinned framework's expected do_checkout=no behavior"
+            )
+
+        tree = self.git_at(checkout, ["rev-parse", f"{expected_commit}^{{tree}}"]).stdout.strip()
+        evidence = {
+            "repository": repository,
+            "ref": ref_name,
+            "commit": expected_commit,
+            "tree": tree,
+            "source_directory": str(checkout),
+            "git_common_dir": str(common_dir),
+            "head": actual_head,
+            "require_head": require_head,
+            "configured_remotes": configured_remotes,
+            "fetch_head": str(fetch_head),
+            "fetch_head_match": fetch_matches[0],
+            "logged_fetch_urls": sorted(logged_urls),
+        }
+        return checkout, evidence
+
     def package_tar_members(self, package_tar: Path, target: Path) -> list[Path]:
         extracted: list[Path] = []
         with tarfile.open(package_tar, "r:*") as archive:
@@ -1300,51 +1479,73 @@ class Audit:
         }
 
         source_specs = (
-            ("armbian_firmware", pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
-             pins["MI50_ARMBIAN_FIRMWARE_COMMIT"], False),
-            ("linux_firmware", pins["MI50_LINUX_FIRMWARE_SOURCE_URL"],
-             pins["MI50_LINUX_FIRMWARE_COMMIT"], True),
-        )
-        source_paths: dict[str, Path | None] = {}
-        missing_sources: list[str] = []
-        for name, repository, commit, require_head in source_specs:
-            try:
-                source_paths[name] = self.find_git_source(
-                    repository, commit, require_head=require_head
-                )
-            except FileNotFoundError:
-                source_paths[name] = None
-                missing_sources.append(name)
-
-        if not missing_sources:
-            armbian_path = source_paths["armbian_firmware"]
-            linux_path = source_paths["linux_firmware"]
-            assert armbian_path is not None and linux_path is not None
-            armbian_head = self.git_commit(armbian_path)
-            self.sources["armbian_firmware"]["checkout"] = str(armbian_path)
-            self.sources["armbian_firmware"]["checkout_head"] = armbian_head
-            self.sources["armbian_firmware"]["provenance"] = "local-source-checkout"
-            self.check(
-                "armbian-firmware-commit-object",
+            (
+                "armbian_firmware",
+                pins["MI50_ARMBIAN_FIRMWARE_SOURCE_URL"],
+                pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+                pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
+                "armbian-firmware-git",
+                False,
+            ),
+            (
+                "linux_firmware",
+                pins["MI50_LINUX_FIRMWARE_SOURCE_URL"],
+                pins["MI50_LINUX_FIRMWARE_COMMIT"],
+                pins["MI50_LINUX_FIRMWARE_REF"].removeprefix("tag:"),
+                "linux-firmware-git",
                 True,
-                "Exact Armbian firmware archive commit exists in the fetched Git object database",
-                expected=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
-                checkout_head=armbian_head,
-                path=str(armbian_path),
-            )
-            linux_head = self.git_commit(linux_path)
-            self.sources["linux_firmware"]["checkout"] = str(linux_path)
-            self.sources["linux_firmware"]["provenance"] = "local-source-checkout"
-            self.check(
-                "linux-firmware-source-commit",
-                linux_head == pins["MI50_LINUX_FIRMWARE_COMMIT"],
-                "Linux firmware checkout matches its immutable pin",
-                expected=pins["MI50_LINUX_FIRMWARE_COMMIT"],
-                actual=linux_head,
-                path=str(linux_path),
-            )
-            provenance_mode = "local-source-checkout"
-        elif len(missing_sources) == len(source_specs):
+            ),
+        )
+        source_candidates = {
+            name: self.build_root / "cache/sources" / source_dir
+            for name, _repository, _commit, _ref_name, source_dir, _require_head in source_specs
+        }
+        source_present = {
+            name: path.exists() or path.is_symlink()
+            for name, path in source_candidates.items()
+        }
+        source_paths: dict[str, Path | None] = {}
+        if all(source_present.values()):
+            for name, repository, commit, ref_name, source_dir, require_head in source_specs:
+                try:
+                    source_path, source_evidence = self.find_firmware_git_source_from_fetch_log(
+                        command_log,
+                        source_name=source_dir,
+                        repository=repository,
+                        ref_name=ref_name,
+                        expected_commit=commit,
+                        require_head=require_head,
+                    )
+                except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                    self.check(
+                        f"{name.replace('_', '-')}-source-provenance",
+                        False,
+                        "Pinned firmware source is bound to its canonical Git cache, FETCH_HEAD URL, ref and commit",
+                        source_directory=str(source_candidates[name]),
+                        repository=repository,
+                        ref=ref_name,
+                        expected_commit=commit,
+                        error=f"{type(exc).__name__}: {exc}",
+                    )
+                    raise
+                source_paths[name] = source_path
+                self.details.setdefault("firmware_source_fetches", {})[name] = source_evidence
+                self.check(
+                    f"{name.replace('_', '-')}-source-provenance",
+                    True,
+                    "Pinned firmware source is bound to its canonical Git cache, FETCH_HEAD URL, ref and commit",
+                    **source_evidence,
+                )
+                if name == "armbian_firmware":
+                    self.sources[name]["git_object_database"] = str(source_path)
+                    self.sources[name]["provenance"] = "local-fetched-git-object"
+                else:
+                    self.sources[name]["checkout"] = str(source_path)
+                    self.sources[name]["provenance"] = "local-source-checkout"
+                self.sources[name]["commit"] = commit
+                self.sources[name]["tree"] = source_evidence["tree"]
+            provenance_mode = "local-fetched-git-source"
+        elif not any(source_present.values()):
             evidence = firmware_cache_command_log_evidence(
                 raw_command_log_text, pins, package_original_hash
             )
@@ -1371,10 +1572,47 @@ class Audit:
             self.sources["linux_firmware"]["oci_manifest_digest"] = evidence["oci_manifest_digest"]
             provenance_mode = "verified-remote-oci-cache"
         else:
+            missing_sources = [name for name, present in source_present.items() if not present]
             raise FileNotFoundError(
-                "Firmware source checkout state is partial; refusing to mix local Git evidence "
+                "Firmware source cache is partial; refusing to mix local Git evidence "
                 f"with remote-cache evidence (missing: {missing_sources})"
             )
+
+        firmware_script = self.build_root / "lib/functions/compilation/packages/firmware-deb.sh"
+        firmware_script_text = (
+            firmware_script.read_text(encoding="utf-8", errors="replace")
+            if firmware_script.is_file() and not firmware_script.is_symlink()
+            else ""
+        )
+        firmware_contract = {
+            "armbian_fetch_without_checkout": (
+                'do_checkout="no"' in firmware_script_text
+                and "armbian-firmware-git" in firmware_script_text
+                and "fetch_from_repo" in firmware_script_text
+            ),
+            "armbian_archive_uses_fetched_commit": (
+                "armbian_firmware_git_sha1" in firmware_script_text
+                and "archive --format=tar" in firmware_script_text
+            ),
+            "linux_firmware_installs_from_pinned_checkout": (
+                "linux-firmware-git" in firmware_script_text
+                and "run_host_command_logged make DESTDIR=" in firmware_script_text
+                and "FIRMWAREDIR=/lib/firmware install" in firmware_script_text
+            ),
+        }
+        self.details["firmware_package_source_contract"] = {
+            "path": str(firmware_script),
+            **firmware_contract,
+        }
+        self.check(
+            "firmware-package-source-contract",
+            all(firmware_contract.values()),
+            "Pinned Armbian firmware packaging logic archives the selected Armbian commit and installs from the selected Linux firmware checkout",
+            path=str(firmware_script),
+            **firmware_contract,
+        )
+        if not all(firmware_contract.values()):
+            raise ValueError("Pinned Armbian firmware package source contract did not match the expected fetch/archive/install logic")
 
         with tempfile.TemporaryDirectory(prefix="mi50-firmware-audit-") as tmp:
             root = Path(tmp)
@@ -1438,18 +1676,6 @@ class Audit:
             linux_firmware_commit=pins["MI50_LINUX_FIRMWARE_COMMIT"],
             provenance_mode=provenance_mode,
         )
-        if provenance_mode == "local-source-checkout":
-            self.check(
-                "armbian-firmware-archive-log",
-                "git archive" in log_text and pins["MI50_ARMBIAN_FIRMWARE_COMMIT"] in log_text,
-                "Armbian build log shows the pinned firmware commit being archived into the package",
-                expected_commit=pins["MI50_ARMBIAN_FIRMWARE_COMMIT"],
-            )
-            self.check(
-                "linux-firmware-install-log",
-                "make DESTDIR=" in log_text and "FIRMWAREDIR=/lib/firmware install" in log_text,
-                "Armbian build log shows make install from the exact checked-out Linux firmware tree",
-            )
 
     def as_document(self) -> dict[str, Any]:
         return {
