@@ -878,6 +878,8 @@ def vega20_source_audit_regression() -> bool:
 u16 pci_command = 0;
 int pci_command_status;
 pci_command_status = pci_read_config_word(adev->pdev, PCI_COMMAND, &pci_command);
+!!(pci_command & PCI_COMMAND_MEMORY)
+!!(pci_command & PCI_COMMAND_MASTER)
 "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]=0x%08x all_ones=%u VF=%u IOV=%u PCI_COMMAND_status=%d PCI_COMMAND=0x%04x Mem=%u BusMaster=%u BAR0={start=0x%llx,end=0x%llx,flags=0x%lx} BAR2={start=0x%llx,end=0x%llx,flags=0x%lx} BAR5={start=0x%llx,end=0x%llx,flags=0x%lx}\\n"
 reg == 0xffffffffU
 !!(reg & 1)
