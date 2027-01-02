@@ -16,6 +16,7 @@ Debian trixie **arm64** chroots under qemu-user.
 | `arm-cpu.sh` | `tests/test-arm-cpu.sh`: 9 cases on fake `/proc/cpuinfo` and capacity trees (RK3588, a mixed machine where only the fast cores have i8mm, a uniform Neoverse-V2 server, x86) and fake llama.cpp builds (portable, i8mm, ARMv8.6, native, missing) | 9/9 on x86 |
 | `cpu-threads-bench.sh` | `tests/test-cpu-threads-bench.sh`: a stand-in `llama-bench` whose speed depends on threads, pinning and spin; fake RK3588 and uniform-core trees. Checks the setups, the masks, that the spin goes only to `+spin` runs (`GOMP_SPINCOUNT` for OpenMP builds, `--poll 100` otherwise), the reversed second round, the averages and the named winners, and the failure exits | 9/9 on x86 |
 | `gpu-parity.sh` | `tests/test-gpu-parity.sh`: a stand-in `test-backend-ops` for a matching GPU, a mismatching one and a CPU-only build; plus a real `test-backend-ops` from llama.cpp b12242 on a CPU-only machine (exit 3, "no GPU backend") | 4/4; the real binary behaved as the stand-in |
+| Host RADV preflight | `scripts/test-host-radv.sh` inventories and selects an integrated AMD RADV physical device, isolates llama.cpp Vulkan parity, and optionally probes QEMU VirtIO-GPU; `tests/test-host-radv.sh` uses mocked Vulkan/QEMU/llama.cpp fixtures | 9/9 local mock scenarios passed; no laptop GPU was used and actual Ryzen 7 7730U execution remains pending |
 | Test suite sensitivity | Mutation test: broke BAR detection on purpose | suite caught it (5/6) |
 | Kernel patch | `patch --dry-run` against `amdgpu_ttm.c` from v6.12, v6.18, v7.3, master (7.4-rc1) | applies to all 4 |
 | Kernel patch | Cross-compiled `amdgpu_ttm.o` for arm64 against v6.12 with `DRM_AMDGPU=m` and `HSA_AMD=y` | compiles |
@@ -286,3 +287,114 @@ contracts. The manual headless run remains the first real component build
 attempt; component outputs and audits, final image, peak disk consumption,
 and stage timings remain unmeasured. No physical Orange Pi 5 Plus or MI50
 qualification is implied.
+
+
+## 2027-01-01 — Ryzen 7 7730U host RADV validation
+
+A separate host-side test track was added on branch
+`docs/ryzen-7730u-radv-validation`. The helper
+`scripts/test-host-radv.sh` captures non-invasive host inventory, identifies
+an integrated AMD physical device using Mesa RADV, rejects ambiguity and
+software/discrete-only candidates, and optionally builds llama.cpp in a
+separate checkout and runs GPU-vs-CPU parity with
+`GGML_VK_VISIBLE_DEVICES` restricted to the selected Vulkan index. It
+refuses root execution and does not bind VFIO, change DRM permissions,
+restart KWin, or alter GPU power settings. The optional QEMU probe inspects
+VirtIO-GPU GL/Venus capabilities without starting a guest.
+
+The mock regression suite `tests/test-host-radv.sh` passed 8/8 scenarios
+locally using synthetic Vulkan-device lists and stand-in llama.cpp/QEMU
+executables. Shell syntax checks passed. These are harness/regression results,
+not execution on the laptop's Radeon GPU. The actual Ryzen 7 7730U RADV
+inventory, hardware-backed llama.cpp parity, QEMU VirGL/Venus runtime, and
+continued interactive KDE Wayland behavior under GPU load remain to be
+observed on the laptop.
+
+Keep this evidence separate from gfx906 code-object compilation and physical
+Orange Pi 5 Plus + MI50 qualification. It must not satisfy MI50 ROCm/KFD,
+PCIe/BAR/coherency, board boot, or GPU workload release gates.
+
+
+## Host RADV integration readiness for the image/bring-up WIP
+
+The host RADV work is intentionally maintained as an independent topic branch
+and PR against current `main`; it is not stacked on the stale
+`feat/local-headless-bringup` work-in-progress branch. At the time of this
+audit, that WIP branch (PR #31) diverged from current `main` at
+`d726bbe0bb03b419bb91cdadd6ecf048d5cb8758`: the WIP side has 140 commits
+since the common base while current `main` has 25. PR #31 is still open as
+a draft. Its CI workflow, `AGENTS.md`, `README.md`, and `TESTING.md`
+overlap files touched by the host RADV work. Do not merge PR #41 into that
+stale branch or replace those files wholesale.
+
+When the bring-up WIP has caught up with current `main` and is ready to land:
+
+1. Keep the WIP integration operation separate from PR #41. Preserve the
+   current WIP branch/worktree and do not force-push or reset it as part of
+   this work.
+2. Integrate the WIP changes with current `main` using its own reviewed
+   conflict-resolution and CI cycle first. This ensures the image pipeline,
+   kernel/firmware changes, and local-builder contract have one settled base.
+3. Then update PR #41 against the new `main` merge base. Preserve the WIP
+   versions of shared files and reapply only the host RADV hunks: the
+   ShellCheck argument and mocked-test steps in `.github/workflows/ci.yml`,
+   the RADV evidence rule in `AGENTS.md`, the tooling rows in `README.md`,
+   and the host evidence/integration notes in `TESTING.md`.
+4. Keep `docs/HARDWARE-TESTS.md`, `scripts/test-host-radv.sh`, and
+   `tests/test-host-radv.sh` as additive host-test content. Review the final
+   diff for accidental loss of current bring-up, image, licensing, and
+   provenance instructions.
+5. Run `shellcheck`, both host RADV mock tests, the integration contract,
+   the existing standard CI suite, and the gfx906 compile checks on the
+   exact new PR head. Do not treat the gfx906 compile workflow as a host
+   RADV runtime test.
+6. Only after the new base is clean should the host RADV PR be merged. The
+   laptop inventory/build/parity and QEMU guest-runtime checks remain a later
+   user-host execution stage; the actual MI50 board gates remain separate.
+
+The new `tests/test-host-radv-contract.py` guards the key integration points
+so a future WIP catch-up that drops the helper, plan commands, evidence
+boundary, or CI registration fails standard CI instead of silently losing
+the host validation track.
+
+This is an integration plan, not a claim that the WIP branch has been
+synchronized or merged. Current branch status and CI are verified separately
+from physical laptop/MI50 execution.
+
+
+## 2027-01-01 — Ryzen host RADV exact-head CI follow-up
+
+The host RADV helper's parity-log guard was restored after a truncated shell
+conditional was detected by ShellCheck. The duplicate QEMU probe and duplicate
+completion footer left by that truncation were removed. The root-refusal
+assertion in the mock suite was aligned with the helper's actual fail-closed
+message. The helper retains a final newline.
+
+The corrected branch head
+`c4b5dff5a1f574a8d92a4687606335293bafe5c7` passed both PR-event workflows:
+- Standard CI:
+  [53259255224](https://github.com/HelaFaye/mi50-arm/actions/runs/53259255224)
+  — all four jobs passed, including ShellCheck, the host RADV mock suite,
+  the WIP integration contract, ARM64 QEMU discovery/KFD ABI, the Linux
+  v6.18 AMDGPU TTM translation-unit build, and the Resolute ARM64 customizer.
+- gfx906 compile checks:
+  [53259255293](https://github.com/HelaFaye/mi50-arm/actions/runs/53259255293)
+  — x86_64 and aarch64 libdrm builds and gfx906 HSACO/bitsandbytes HIP
+  compilation passed. The optional full self-hosted MI50
+  ROCm/PyTorch/bitsandbytes job was skipped because no self-hosted MI50 runner
+  is configured.
+
+The matching push-event runs also passed:
+[standard CI 53259250907](https://github.com/HelaFaye/mi50-arm/actions/runs/53259250907)
+and [gfx906 compile checks 53259250830](https://github.com/HelaFaye/mi50-arm/actions/runs/53259250830).
+
+These are CI/compile/mock results only. The laptop's actual Ryzen 7 7730U
+RADV inventory and GPU-backed llama.cpp parity have not yet been run; no
+physical Orange Pi 5 Plus + MI50 qualification is implied.
+
+PR #31 remains a separate draft WIP. Its head
+`b2f279b470ae6acc9460d61d0dc32bb392d01f1f` is still 140 commits ahead and
+25 behind current `main`, with merge base
+`d726bbe0bb03b419bb91cdadd6ecf048d5cb8758`. Do not transfer or merge the
+RADV changes onto that branch until its reviewed catch-up to current `main`
+is complete. Re-run the exact-head CI after that future reconciliation.

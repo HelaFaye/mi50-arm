@@ -63,6 +63,7 @@ This repository targets AMD Instinct MI50/gfx906 acceleration from ARM64 hosts, 
 
 - Read the current `README.md`, branch-specific plan/testing notes, build scripts, overlay manifests, and source patch provenance before changing compatibility code. Record the exact kernel, distro/toolchain, ROCm, Mesa, llama.cpp, GPU and host revisions.
 - Keep ARM64 cross-compilation, x86-64 host tests, QEMU guest tests, and real RK3588+MI50 execution as separate evidence categories. QEMU can test generic ARM64 userspace/kernel paths; it cannot emulate the gfx906 GPU, its VRAM, PCIe behavior, KFD, or ROCm execution.
+- Treat optional x86-64 host RADV validation on an integrated AMD GPU as generic Vulkan/llama.cpp evidence only. Keep it separate from gfx906 compile/HSACO checks and physical RK3588+MI50 validation. Host test scripts must not VFIO-bind the display iGPU or alter KWin/DRM/power settings; parity must explicitly select and record the host RADV device index.
 - Use CI to compile the supported gfx906/ARM64 combinations, validate patch application, run static checks and host tests, and retain build artifacts/logs. Do not claim GPU runtime support from a successful cross-build.
 - Preserve patch provenance, hashes, license notices, and reproducible overlay application/check scripts. Do not replace a validated overlay with a stale or unverified archive.
 - For kernel/cache-coherency, DMA, VRAM BAR, PCIe, and GPU memory behavior, state the precise target hardware assumptions and keep the result marked unverified until exercised on the actual RK3588/MI50 system.
