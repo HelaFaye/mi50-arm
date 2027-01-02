@@ -44,9 +44,7 @@ def vega20_diagnostic_source_evidence(
         for operation in ("start", "end", "flags")
     )
     return {
-        "pci_header": bool(re.search(
-            "#include <linux/pci.h>" in virt_source_text, virt_source_text
-        )),
+        "pci_header": "#include <linux/pci.h>" in virt_source_text,
         "vf_register_state": all(token in virt_source_text for token in (
             "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]",
             "reg == 0xffffffffU",
