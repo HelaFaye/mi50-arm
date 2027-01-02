@@ -27,6 +27,8 @@ jobs:
         run: ./tests/test-gpu-parity.sh
       - name: Host RADV preflight against mock Vulkan/device fixtures
         run: bash tests/test-host-radv.sh
+      - name: Host RADV WIP catch-up integration contract
+        run: python3 tests/test-host-radv-contract.py
       - name: MI50 Armbian image integration static checks
         run: python3 tests/test-mi50-armbian-image.py
       - name: Headless MI50 staged pipeline contract tests
