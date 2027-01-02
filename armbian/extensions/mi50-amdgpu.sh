@@ -28,20 +28,35 @@ function extension_prepare_config__mi50_amdgpu_firmware() {
 }
 
 # Armbian calls kernel_post_patching after every kernel patch series has been
-# applied and before kernel configuration/build. Refresh only this source file's
-# mtime so an incremental cache cannot reuse an amdgpu_ttm.o built before the
-# non-coherent GTT patch. The source content itself is not changed here.
+# applied and before kernel configuration/build. Invalidate each translation
+# unit changed by the MI50 patches so an incremental object cache cannot reuse
+# pre-patch objects. Touching source mtimes leaves source contents and cache
+# artifacts intact; Kbuild then recompiles the corresponding .o files.
 function kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm() {
 	[[ "${PATCH_ONLY:-no}" != "yes" && "${CREATE_PATCHES:-no}" != "yes" ]] || return 0
 
 	[[ -n "${kernel_work_dir:-}" ]] \
 		|| exit_with_error "mi50-amdgpu: kernel work directory is unset"
-	declare ttm_source="${kernel_work_dir}/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c"
+	declare amdgpu_dir="${kernel_work_dir}/drivers/gpu/drm/amd/amdgpu"
+	declare ttm_source="${amdgpu_dir}/amdgpu_ttm.c"
+	declare virt_source="${amdgpu_dir}/amdgpu_virt.c"
+	declare device_source="${amdgpu_dir}/amdgpu_device.c"
+
 	[[ -f "${ttm_source}" ]] \
 		|| exit_with_error "mi50-amdgpu: patched TTM source is missing" "${ttm_source}"
 	grep -Fq "if (caching == ttm_cached && !dev_is_dma_coherent(adev->dev))" "${ttm_source}" \
 		|| exit_with_error "mi50-amdgpu: non-coherent GTT patch is absent after kernel patching" "${ttm_source}"
 
-	touch -- "${ttm_source}"
-	display_alert "mi50-amdgpu" "invalidated cached amdgpu_ttm.o after GTT patching" "info"
+	[[ -f "${virt_source}" ]] \
+		|| exit_with_error "mi50-amdgpu: patched Vega20 virtualization source is missing" "${virt_source}"
+	grep -Fq "SR-IOV diagnostic: mmRCC_IOV_FUNC_IDENTIFIER[0xDE5]" "${virt_source}" \
+		|| exit_with_error "mi50-amdgpu: Vega20 VF diagnostic patch is absent after kernel patching" "${virt_source}"
+
+	[[ -f "${device_source}" ]] \
+		|| exit_with_error "mi50-amdgpu: patched Vega20 device source is missing" "${device_source}"
+	grep -Fq "MCBP diagnostic: parameter=%d detected_vf=%u enabled=%u" "${device_source}" \
+		|| exit_with_error "mi50-amdgpu: Vega20 MCBP diagnostic patch is absent after kernel patching" "${device_source}"
+
+	touch -- "${ttm_source}" "${virt_source}" "${device_source}"
+	display_alert "mi50-amdgpu" "invalidated cached AMDGPU TTM, virtualization and device objects after MI50 patching" "info"
 }
