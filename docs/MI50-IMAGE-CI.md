@@ -1455,3 +1455,34 @@ the migration regression requires the full prior commit SHA in the staging
 script, while its comment initially used only the abbreviated revision. The
 staging comment now records the full SHA; the fixture digest and fail-closed
 migration behavior are unchanged.
+
+## 2027-01-02 — Firmware fetch-log verbosity correction
+
+The retained run
+`local-20270102T082627Z-1162386-1-67ae2b90e2cbccdce4c233a6f9f30491e49d0301`
+has passing kernel and boot-chain attestations. Its firmware package is
+780,099,676 bytes with SHA-256
+`c7314603091b01ee2e4a59fd7f700df8a61215e05863805285a6bad9771e252c`.
+Firmware audit revalidation reached 19/21 checks; the two failures were the
+Armbian firmware source-log assertion and its dependent audit-execution check.
+
+The pinned Armbian framework emits `Fetched revision` through
+`display_alert` at the `git` verbosity level. That level is deliberately
+suppressed from normal terminal and logfile output unless `SHOW_GIT=yes`,
+so requiring the line in captured `command.log` was invalid. The auditor now
+treats it as optional and rejects it only when present and contradictory.
+Immutable evidence remains required: the selected source marker/ref in the
+command log, the canonical cache directory and standalone Git object
+database, the exact commit object, the matching `.git/FETCH_HEAD` repository
+URL and resolved commit, and Armbian's recorded `do_checkout=no` behavior.
+Linux firmware still requires the exact pinned checkout and clean worktree.
+The regression fixture omits the suppressed verbosity lines and verifies
+that a contradictory verbose revision is rejected.
+
+This changes only the evidence matcher and its tests. It does not modify the
+firmware package, source cache, build logs, original failed `audit.json`, or
+retained run directory. Exact-head standard CI must pass before writing a new
+`audit-revalidated.json`, creating the missing firmware attestation and
+building the final image. The successful image is then boot-tested with a
+pinned `clanker-rkqemu` revision. Emulator results remain distinct from
+physical Orange Pi 5 Plus/MI50 qualification.

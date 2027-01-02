@@ -860,14 +860,20 @@ class Audit:
             len(lines),
         )
         source_block = "\n".join(lines[start:end])
+        # Armbian emits "Fetched revision" through display_alert at the
+        # "git" verbosity level. The pinned framework suppresses that level
+        # from command.log unless SHOW_GIT=yes, so its absence is normal.
+        # FETCH_HEAD and the Git object DB above independently bind the exact
+        # commit and canonical repository URL. If the optional verbose line
+        # is present, reject it only when it contradicts that evidence.
         fetched_revisions = re.findall(
             r"Fetched revision:\s*fetched_revision:\s*([0-9a-f]{40})",
             source_block,
             flags=re.IGNORECASE,
         )
-        if fetched_revisions != [expected_commit]:
+        if fetched_revisions and fetched_revisions != [expected_commit]:
             raise ValueError(
-                f"{source_name} command log does not resolve uniquely to {expected_commit}: {fetched_revisions}"
+                f"{source_name} command log contradicts FETCH_HEAD commit {expected_commit}: {fetched_revisions}"
             )
         logged_urls = {
             normalized_url(match)

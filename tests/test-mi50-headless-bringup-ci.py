@@ -500,12 +500,11 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
             f"Getting sources from Git [ armbian-firmware-git {selected_armbian} ]\n"
             "From https://github.com/armbian/firmware\n"
             f" * branch {selected_armbian} -> FETCH_HEAD\n"
-            f"Fetched revision: fetched_revision: {selected_armbian}\n"
             f"Skipping checkout [ armbian-firmware-git {selected_armbian} ]\n"
             f"Getting sources from Git [ linux-firmware-git 20261224 ]\n"
             "From https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware\n"
             " * tag 20261224 -> FETCH_HEAD\n"
-            f"Fetched revision: fetched_revision: {selected_linux}\n",
+            " * tag 20261224 -> FETCH_HEAD\n",
             encoding="utf-8",
         )
         audit = module.Audit("firmware", ROOT, build_root, "test-run")
@@ -525,6 +524,32 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
             expected_commit=selected_linux,
             require_head=True,
         )
+        # A verbose revision line, when explicitly enabled, must not
+        # contradict the immutable commit recorded in FETCH_HEAD.
+        original_command_log = command_log.read_text(encoding="utf-8")
+        command_log.write_text(
+            original_command_log.replace(
+                f" * branch {selected_armbian} -> FETCH_HEAD\\n",
+                f" * branch {selected_armbian} -> FETCH_HEAD\\n"
+                + f"Fetched revision: fetched_revision: {'0' * 40}\\n",
+            ),
+            encoding="utf-8",
+        )
+        try:
+            audit.find_firmware_git_source_from_fetch_log(
+                command_log,
+                source_name="armbian-firmware-git",
+                repository=repository_armbian,
+                ref_name=selected_armbian,
+                expected_commit=selected_armbian,
+                require_head=False,
+            )
+        except ValueError:
+            contradictory_verbose_line_rejected = True
+        else:
+            contradictory_verbose_line_rejected = False
+        command_log.write_text(original_command_log, encoding="utf-8")
+
         wrong_url = armbian / ".git" / "FETCH_HEAD"
         correct_fetch_head = wrong_url.read_text(encoding="utf-8")
         wrong_url.write_text(
@@ -552,6 +577,7 @@ def fetched_firmware_commit_is_found_without_checkout() -> bool:
             and linux_evidence["head"] == selected_linux
             and not arm_evidence["configured_remotes"]
             and not linux_evidence["configured_remotes"]
+            and contradictory_verbose_line_rejected
             and wrong_url_rejected
         )
 
