@@ -1298,3 +1298,32 @@ The next run must use the corrected source snapshot and produce a fresh kernel
 stage audit before boot-chain work can begin. No physical Orange Pi boot,
 MI50 PCIe/AMDGPU probe, KFD, ROCm, or workload qualification is implied.
 
+## 2027-01-01 — Exact migration of the pre-TTM-hook MI50 extension
+
+The fresh kernel-stage attempt
+`local-20270102T063638Z-1027063-1-04aa9d4b672ac5329a48e6fa29721735c4906f25`
+passed source-pin, CI-evidence, Armbian-cache, and active external
+containerd-root validation, then stopped during preparation before kernel
+compilation. The existing staged `userpatches/extensions/mi50-amdgpu.sh`
+was from platform commit
+`aa51dc60893fef128100cb10b551eaf6f885b78c`, before the
+`kernel_post_patching` hook that forces a rebuild of the patched
+`amdgpu_ttm.o`.
+
+The staged extension SHA-256 was
+`1a2fb34d96b1053d380287806c8ea2b07d0f3e296d1af080457ae32d9a6407d0`, exactly matching the file at that commit. The
+current committed extension is different and contains the TTM invalidation
+hook. Preparation now recognizes only that exact historical extension digest
+and atomically stages the current extension through the existing
+`stage_file` migration path. All other unknown, changed, symlinked, or
+non-regular staged files remain rejected.
+
+A byte-exact historical fixture and a regression execute the actual extracted
+staging function: the known revision must migrate to the current extension,
+while an arbitrary modified copy must remain unchanged and be rejected. The
+failed run and existing Armbian cache remain preserved. After exact-head
+standard CI passes, rerun the launcher to create a new run and build/audit the
+kernel stage; do not resume the failed attempt because it has no kernel
+attestation. Boot-chain, firmware, final-image, and physical Orange Pi/MI50
+qualification remain gated on their preceding evidence.
+

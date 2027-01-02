@@ -89,7 +89,7 @@ stage_file() {
       if [ -e "$temporary" ] || [ -L "$temporary" ]; then
         fail "Refusing an existing staged migration temporary: $temporary"
       fi
-      log "Migrating the exact prior MI50 family override at $destination."
+      log "Migrating the exact prior MI50 staged file at $destination."
       install -m "$mode" "$source" "$temporary"
       if ! cmp -s "$source" "$temporary"; then
         rm -f -- "$temporary"
@@ -105,7 +105,9 @@ stage_file() {
 }
 
 log "Staging MI50 kernel config, firmware integration, GTT coherency and Vega20 diagnostics patches."
-stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" "$USERPATCHES/extensions/mi50-amdgpu.sh" 0644
+# The exact extension staged by aa51dc60893fef128100cb10b551eaf6f885b78c predates the
+# kernel_post_patching TTM invalidation hook. Migrate only its known SHA-256.
+stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" "$USERPATCHES/extensions/mi50-amdgpu.sh" 0644 1a2fb34d96b1053d380287806c8ea2b07d0f3e296d1af080457ae32d9a6407d0
 stage_file "$REPO_ROOT/patches/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" \
   "$KERNEL_USERPATCH_DIR/0001-drm-amdgpu-use-write-combined-GTT-on-non-coherent-hosts.patch" 0644
 stage_file "$REPO_ROOT/patches/0002-amdgpu-log-vega20-sriov-detection.patch" \

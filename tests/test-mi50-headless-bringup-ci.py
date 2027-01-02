@@ -29,6 +29,9 @@ LEGACY_FAMILY_RESTORE_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-fami
 LEGACY_FAMILY_KERNEL_BUILDER_SHA256 = "8ace0a06c74627596fc8cfffc5826770ea2412e3eee7f7da75297f7989a1f4c7"
 LEGACY_FAMILY_KERNEL_BUILDER_COMMIT = "8081d83bccc947a0bece035b031ba8da0fc3ae9c"
 LEGACY_FAMILY_KERNEL_BUILDER_FIXTURE = ROOT / "tests/fixtures/mi50-headless/rk3588-family-at-builder-8081d83.conf"
+LEGACY_AMDGPU_EXTENSION_SHA256 = "1a2fb34d96b1053d380287806c8ea2b07d0f3e296d1af080457ae32d9a6407d0"
+LEGACY_AMDGPU_EXTENSION_COMMIT = "aa51dc60893fef128100cb10b551eaf6f885b78c"
+LEGACY_AMDGPU_EXTENSION_FIXTURE = ROOT / "tests/fixtures/mi50-headless/mi50-amdgpu-before-ttm-rebuild-hook-at-aa51dc6.sh"
 AUDIT = (ROOT / "scripts/audit-mi50-bringup-component.py").read_text()
 COMPONENT = (ROOT / "scripts/ci-build-mi50-bringup-component.sh").read_text()
 GATES = (ROOT / "scripts/verify-mi50-bringup-stage-gates.py").read_text()
@@ -803,6 +806,70 @@ def prior_family_override_migration_is_hash_pinned() -> bool:
 
 PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED = prior_family_override_migration_is_hash_pinned()
 
+def prior_amdgpu_extension_migration_is_hash_pinned() -> bool:
+    fixture_bytes = LEGACY_AMDGPU_EXTENSION_FIXTURE.read_bytes()
+    fixture_sha256 = hashlib.sha256(fixture_bytes).hexdigest()
+    migration_call = (
+        'stage_file "$REPO_ROOT/armbian/extensions/mi50-amdgpu.sh" '
+        '"$USERPATCHES/extensions/mi50-amdgpu.sh" 0644 '
+        + LEGACY_AMDGPU_EXTENSION_SHA256
+    )
+    if (
+        fixture_sha256 != LEGACY_AMDGPU_EXTENSION_SHA256
+        or LEGACY_AMDGPU_EXTENSION_COMMIT not in PREPARE
+        or migration_call not in PREPARE
+        or b"kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm" in fixture_bytes
+        or "kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm" not in EXTENSION
+    ):
+        return False
+
+    function_start = PREPARE.find("stage_file() {")
+    function_end = PREPARE.find('\\n}\\n\\nlog "Staging', function_start)
+    if function_start < 0 or function_end < 0:
+        return False
+    stage_function = PREPARE[function_start:function_end + 2]
+
+    with tempfile.TemporaryDirectory(prefix="mi50-extension-stage-migration-test-") as temp:
+        root = Path(temp)
+        source = root / "new-mi50-amdgpu.sh"
+        source.write_text(EXTENSION, encoding="utf-8")
+        shell = (
+            'set -e\\n'
+            'fail() { printf "%s\\n" "$*" >&2; exit 1; }\\n'
+            'log() { :; }\\n'
+            + stage_function
+            + '\\nstage_file "$1" "$2" 0644 "$3"\\n'
+            + 'cmp -s "$1" "$2"\\n'
+        )
+        destination = root / "known-legacy-extension.sh"
+        destination.write_bytes(fixture_bytes)
+        migrated = subprocess.run(
+            ["bash", "-c", shell, "mi50-extension-migration-test",
+             str(source), str(destination), LEGACY_AMDGPU_EXTENSION_SHA256],
+            check=False, capture_output=True, text=True,
+        )
+        if (
+            migrated.returncode != 0
+            or destination.read_bytes() != source.read_bytes()
+            or (destination.stat().st_mode & 0o777) != 0o644
+        ):
+            return False
+
+        unknown = root / "unknown-staged-extension.sh"
+        unknown_bytes = fixture_bytes + bytes([10]) + b"# unrecognized local modification" + bytes([10])
+        unknown.write_bytes(unknown_bytes)
+        rejected = subprocess.run(
+            ["bash", "-c", shell, "mi50-extension-migration-test",
+             str(source), str(unknown), LEGACY_AMDGPU_EXTENSION_SHA256],
+            check=False, capture_output=True, text=True,
+        )
+        return rejected.returncode != 0 and unknown.read_bytes() == unknown_bytes
+
+
+PRIOR_AMDGPU_EXTENSION_MIGRATION_IS_HASH_PINNED = (
+    prior_amdgpu_extension_migration_is_hash_pinned()
+)
+
 
 def firmware_cache_evidence_regressions_pass() -> bool:
     spec = importlib.util.spec_from_file_location(
@@ -943,6 +1010,9 @@ checks = {
     ),
     "family override migration accepts only the exact prior committed file": (
         PRIOR_FAMILY_MIGRATION_IS_HASH_PINNED
+    ),
+    "MI50 extension migration accepts only the exact pre-TTM-hook revision": (
+        PRIOR_AMDGPU_EXTENSION_MIGRATION_IS_HASH_PINNED
     ),
     "Armbian readonly firmware ref is passed through the early CLI and not redeclared by the family override": (
         READONLY_ARMBIAN_FIRMWARE_PIN_PRESERVED
