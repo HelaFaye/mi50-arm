@@ -129,16 +129,33 @@ partition read-only (redact host/network identifiers first):
 ```bash
 RUN=/mnt/mi50-card/var/log/mi50-bringup/latest
 sudo cat "$RUN/summary.txt"
+sudo python3 - "$RUN/results.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+m = d.get("source_manifest", {})
+b = m.get("boot_chain", {})
+print(json.dumps({
+    "mi50_arm_commit": m.get("mi50_arm_commit"),
+    "kernel_source_ref": m.get("kernel_source_ref"),
+    "armbian_commit": m.get("armbian_commit"),
+    "u_boot_commit": b.get("u_boot_commit"),
+    "rkbin_commit": b.get("rkbin_commit"),
+    "profile": m.get("profile"),
+    "rocm_payload_included": m.get("rocm_payload_included"),
+}, indent=2))
+PY
 sudo cat "$RUN/16-pci-vbios.json"
 sudo cat "$RUN/18-bar5-probe.json"
 sudo grep -E 'SR-IOV diagnostic|MCBP diagnostic|Initialized amdgpu|gfx_target_version|ring .*test|IB test|trn=2 ACK' "$RUN/06-dmesg.txt" | tail -100
 ```
 
 The summary is the first-priority text artifact: it contains the run identity,
-image/board/kernel context, PCI_COMMAND, BAR/ReBAR state, kernel VF/MCBP lines,
-BAR5 userspace result and pass/warn/fail checks. The two JSON files preserve
-the structured PCI/VBIOS and isolated BAR5 evidence. Never share a cached
-proprietary `.rom` file.
+board/kernel context, PCI_COMMAND, BAR/ReBAR state, kernel VF/MCBP lines,
+BAR5 userspace result and pass/warn/fail checks. The short Python excerpt
+prints the immutable image source commit and boot-chain pins from
+`results.json`; these are not included in `summary.txt`. The two JSON files
+preserve the structured PCI/VBIOS and isolated BAR5 evidence. Never share a
+cached proprietary `.rom` file.
 
 ## Phase 3: Vulkan (no ROCm needed)
 
