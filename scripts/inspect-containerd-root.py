@@ -73,15 +73,21 @@ def inspect(proc_root: Path, containerd_bin: str) -> tuple[int, str]:
         option(argv, ("--containerd", "--containerd-address")) or DEFAULT_SOCKET
         for _, argv in dockerd
     }
-    matches = []
-    for pid, argv in containerd:
-        address = option(argv, ("--address",)) or DEFAULT_SOCKET
-        if address in docker_sockets:
-            matches.append((pid, argv))
-    if not matches:
-        raise RuntimeError("no containerd process matched dockerd's configured socket")
-    if len(matches) > 1:
-        raise RuntimeError("multiple containerd daemons matched dockerd; refusing to guess")
+    if not docker_sockets:
+        # If dockerd's command line is hidden, accept only one daemon.
+        if len(containerd) != 1:
+            raise RuntimeError("dockerd socket is unavailable and containerd daemon selection is ambiguous")
+        matches = containerd
+    else:
+        matches = []
+        for pid, argv in containerd:
+            address = option(argv, ("--address",)) or DEFAULT_SOCKET
+            if address in docker_sockets:
+                matches.append((pid, argv))
+        if not matches:
+            raise RuntimeError("no containerd process matched dockerd's configured socket")
+        if len(matches) > 1:
+            raise RuntimeError("multiple containerd daemons matched dockerd; refusing to guess")
 
     pid, argv = matches[0]
     root_arg = option(argv, ("--root",))
