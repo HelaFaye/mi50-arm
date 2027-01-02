@@ -166,8 +166,9 @@ fi
 if [ "$PARITY" -eq 1 ]; then
   LLAMA_DIR=${LLAMA_DIR:-$HOME/mi50-radv-llama.cpp}
   LLAMA_BIN=${LLAMA_BIN:-$LLAMA_DIR/build-vulkan/bin}
-  [ -x "$LLAMA_BIN/llama-cli" ] && [ -x "$LLAMA_BIN/test-backend-ops" ] || \
+  if ! { [ -x "$LLAMA_BIN/llama-cli" ] && [ -x "$LLAMA_BIN/test-backend-ops" ]; }; then
     fail "Vulkan llama.cpp binaries are missing from $LLAMA_BIN; run --build or set LLAMA_BIN."
+  fi
   if [ -d "$LLAMA_DIR/.git" ]; then git -C "$LLAMA_DIR" rev-parse HEAD > "$REPORT_DIR/llama-commit.txt" 2>&1 || true; fi
 
   note "listing only Vulkan physical device GPU$GPU_INDEX through llama.cpp"
@@ -175,8 +176,10 @@ if [ "$PARITY" -eq 1 ]; then
   LIST_STATUS=$?
   cat "$REPORT_DIR/llama-devices.txt"
   [ "$LIST_STATUS" -eq 0 ] || fail "llama-cli --list-devices failed ($LIST_STATUS); see $REPORT_DIR"
-  grep -q 'Vulkan0' "$REPORT_DIR/llama-devices.txt" && grep -Eqi 'AMD|Radeon' "$REPORT_DIR/llama-devices.txt" || \
+  if ! { grep -q 'Vulkan0' "$REPORT_DIR/llama-devices.txt" &&
+         grep -Eqi 'AMD|Radeon' "$REPORT_DIR/llama-devices.txt"; }; then
     fail "llama.cpp did not report the selected AMD Radeon as Vulkan0; refusing ambiguous parity."
+  fi
   if grep -Eq 'Vulkan[1-9][0-9]*' "$REPORT_DIR/llama-devices.txt"; then
     fail "llama.cpp exposed additional Vulkan devices after GGML_VK_VISIBLE_DEVICES selection; refusing a potentially unfiltered parity run."
   fi
@@ -187,9 +190,52 @@ if [ "$PARITY" -eq 1 ]; then
   PARITY_STATUS=$?
   cat "$REPORT_DIR/gpu-parity-console.log"
   [ "$PARITY_STATUS" -eq 0 ] || fail "GPU parity failed ($PARITY_STATUS); see $REPORT_DIR/gpu-parity.log"
-  grep -Eq '^Backend [0-9]+/[0-9]+: Vulkan0$' "$REPORT_DIR/gpu-parity.log" && \
-    grep -Eqi 'Device description:.*(AMD|Radeon)' "$REPORT_DIR/gpu-parity.log" || \
+  if ! { grep -Eq '^Backend [0-9]+/[0-9]+: Vulkan0
+  note "PASS: selected integrated AMD RADV device matched llama.cpp CPU reference on tested operations."
+fi
+
+if [ "$QEMU_PROBE" -eq 1 ]; then
+  QEMU=${QEMU_SYSTEM_AARCH64:-qemu-system-aarch64}
+  if ! command -v "$QEMU" >/dev/null 2>&1; then
+    note "qemu-system-aarch64 not found; skipping QEMU VirtIO-GPU probe."
+  else
+    "$QEMU" --version > "$REPORT_DIR/qemu-version.txt" 2>&1 || true
+    "$QEMU" -device help > "$REPORT_DIR/qemu-aarch64-devices.txt" 2>&1
+    QEMU_STATUS=$?
+    [ "$QEMU_STATUS" -eq 0 ] || fail "QEMU device-list probe failed; see $REPORT_DIR/qemu-aarch64-devices.txt"
+    if grep -q 'virtio-gpu-gl' "$REPORT_DIR/qemu-aarch64-devices.txt"; then
+      "$QEMU" -device virtio-gpu-gl,help > "$REPORT_DIR/qemu-virtio-gpu-gl-properties.txt" 2>&1
+      QEMU_STATUS=$?
+      [ "$QEMU_STATUS" -eq 0 ] || fail "QEMU VirtIO-GPU property probe failed; see $REPORT_DIR"
+      if grep -q 'venus' "$REPORT_DIR/qemu-virtio-gpu-gl-properties.txt"; then
+        note "QEMU exposes the Venus property; guest Vulkan still depends on host/guest compatibility."
+      else
+        note "QEMU does not expose Venus on this build; VirGL/OpenGL may still be available."
+      fi
+    else
+      note "QEMU does not advertise virtio-gpu-gl; no accelerated guest graphics path is available from this build."
+    fi
+  fi
+  vulkaninfo > "$REPORT_DIR/vulkan-full.txt" 2> "$REPORT_DIR/vulkan-full.stderr" || note "full Vulkan extension capture failed."
+  if grep -q 'VK_KHR_external_memory_fd' "$REPORT_DIR/vulkan-full.txt" 2>/dev/null; then
+    note "VK_KHR_external_memory_fd appears in the Vulkan dump; inspect selected-device support before Venus testing."
+  else
+    note "VK_KHR_external_memory_fd was not found; Venus may not be usable on this host."
+  fi
+  if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists virglrenderer; then
+    printf 'virglrenderer_version=%s\n' "$(pkg-config --modversion virglrenderer)" | tee "$REPORT_DIR/virglrenderer.txt"
+  else
+    note "virglrenderer pkg-config metadata is not visible; QEMU may package/link it differently."
+  fi
+  note "QEMU probe is discovery only: it does not launch a guest, and Venus runtime compatibility is not proven."
+fi
+
+printf '\nPASS: host RADV preflight complete. Report: %s\n' "$REPORT_DIR"
+printf 'Evidence is limited to the selected host integrated Radeon GPU; no MI50/RK3588 hardware gate is affected.\n'
+ "$REPORT_DIR/gpu-parity.log" &&
+         grep -Eqi 'Device description:.*(AMD|Radeon)' "$REPORT_DIR/gpu-parity.log"; }; then
     fail "parity log does not prove the AMD Radeon Vulkan backend was exercised."
+  fi
   note "PASS: selected integrated AMD RADV device matched llama.cpp CPU reference on tested operations."
 fi
 
