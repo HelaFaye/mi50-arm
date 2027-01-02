@@ -1064,8 +1064,8 @@ kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm
             ["bash", "-c", hook, "mi50-hook-test", str(extension), str(kernel_root)],
             check=True, capture_output=True, text=True,
         )
-        rebuilt = all(obj.stat().st_mtime_ns > source.stat().st_mtime_ns
-                      for source, obj in kernel_objects)
+        invalidated = all(source.stat().st_mtime_ns > obj.stat().st_mtime_ns
+                         for source, obj in kernel_objects)
         sources_unchanged = all(
             source.read_bytes() == original[Path(temp) / "drivers/gpu/drm/amd/amdgpu" / source.name]
             for source, _ in kernel_objects
@@ -1080,7 +1080,7 @@ kernel_post_patching__mi50_amdgpu_rebuild_noncoherent_ttm
         patch_only_skips = after_hook == tuple(
             source.stat().st_mtime_ns for source, _ in kernel_objects
         )
-        return rebuilt and sources_unchanged and patch_only_skips
+        return invalidated and sources_unchanged and patch_only_skips
 
 
 PATCHED_AMDGPU_INVALIDATION_REGRESSION = patched_amdgpu_source_invalidation_regression()
@@ -1279,7 +1279,8 @@ checks = {
     "kernel audit rejects stale Vega20 diagnostic object files by source mtime": (
         KERNEL_OBJECT_FRESHNESS_REGRESSION
         and "def object_is_newer_than_source" in AUDIT
-        and "virt_object_rebuilt and device_object_rebuilt" in AUDIT
+        and "and virt_object_rebuilt" in AUDIT
+        and "and device_object_rebuilt" in AUDIT
         and "newer_than_patched_source" in AUDIT
     ),
     "kernel audit verifies Vega20 VF/BAR/MCBP source markers after later Armbian patch series": (
