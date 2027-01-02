@@ -84,7 +84,7 @@ mi50_check_docker_storage() {
     [[ "$DOCKER_FREE_KB" =~ ^[0-9]+$ ]] || fail "Could not determine free space on primary container storage: $primary_path"
   fi
 }
-\t' read -r _ active_root <<< "$active_containerd"
+    active_root=$(printf "%s\n" "$active_containerd" | cut -f2-)
     [ -n "$active_root" ] || fail 'Containerd root inspector returned no active root.'
     [ "$active_root" = "$containerd_root" ] \
       || fail "MI50_CONTAINERD_ROOT does not match the active dockerd-selected root (requested $containerd_root; active $active_root)."
