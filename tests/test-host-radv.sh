@@ -175,7 +175,7 @@ if run_script "explicit integrated RADV selection" 0 "$WORK/multiple.txt" "$WORK
 fi
 
 if run_script "root execution rejected" 1 "$WORK/radv.txt" "$WORK/report-root" MOCK_ROOT=1; then
-  if grep -q 'Do not run this host test as root' "$WORK/output.txt"; then
+  if grep -q 'Do not run as root' "$WORK/output.txt"; then
     pass_case "root execution is refused"
   else
     fail_case "root refusal message missing"
