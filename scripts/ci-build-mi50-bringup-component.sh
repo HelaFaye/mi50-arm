@@ -198,6 +198,31 @@ free_loop=$(sudo -n losetup -f) || fail 'Could not create a free loop device bef
 [ -b "$free_loop" ] || fail "Loop device has no host node: $free_loop"
 
 mkdir "$STAGE_DIR" || fail "Could not create a fresh stage directory: $STAGE_DIR"
+if [ "$STAGE" = kernel ]; then
+  PRESERVED_CACHE_MANIFEST="$STAGE_DIR/prebuild-cache-manifest.tsv"
+  : > "$PRESERVED_CACHE_MANIFEST"
+  PRESERVED_CACHE_COUNT=0
+  for CACHE_ROOT in "$CLEAN/output/packages-hashed" "$CLEAN/output/debs" "$CLEAN/cache/packages-hashed"; do
+    [ -d "$CACHE_ROOT" ] || continue
+    [ ! -L "$CACHE_ROOT" ] || fail "Refusing symlinked kernel artifact cache root: $CACHE_ROOT"
+    SYMLINKED_CACHE_ARTIFACT=$(find "$CACHE_ROOT" -type l -name 'kernel-rockchip64-current_*.tar' -print -quit)
+    [ -z "$SYMLINKED_CACHE_ARTIFACT" ] || fail "Refusing symlinked cached kernel package: $SYMLINKED_CACHE_ARTIFACT"
+    while IFS= read -r -d '' CACHED_PACKAGE; do
+      [ -f "$CACHED_PACKAGE" ] && [ ! -L "$CACHED_PACKAGE" ] || fail "Cached kernel package is not a regular file: $CACHED_PACKAGE"
+      RELATIVE_CACHE_PATH="${CACHED_PACKAGE#"$CLEAN"/}"
+      PRESERVED_PACKAGE="$STAGE_DIR/prebuild-cache/$RELATIVE_CACHE_PATH"
+      mkdir -p "$(dirname "$PRESERVED_PACKAGE")"
+      CACHE_SHA256=$(sha256sum -- "$CACHED_PACKAGE" | awk '{print $1}')
+      cp -a --reflink=auto -- "$CACHED_PACKAGE" "$PRESERVED_PACKAGE"
+      PRESERVED_SHA256=$(sha256sum -- "$PRESERVED_PACKAGE" | awk '{print $1}')
+      [ "$CACHE_SHA256" = "$PRESERVED_SHA256" ] || fail "Preserved kernel cache copy failed SHA-256 verification: $CACHED_PACKAGE"
+      CACHE_SIZE=$(stat -c '%s' -- "$CACHED_PACKAGE")
+      printf '%s\t%s\t%s\n' "$CACHE_SHA256" "$CACHE_SIZE" "$RELATIVE_CACHE_PATH" >> "$PRESERVED_CACHE_MANIFEST"
+      PRESERVED_CACHE_COUNT=$((PRESERVED_CACHE_COUNT + 1))
+    done < <(find "$CACHE_ROOT" -type f -name 'kernel-rockchip64-current_*.tar' -print0 | sort -z)
+  done
+  log "Preserved $PRESERVED_CACHE_COUNT pre-build kernel package cache artifact(s) with SHA-256 manifest."
+fi
 LOG_MARKER="$STAGE_DIR/build-start.marker"
 : > "$LOG_MARKER"
 case "$STAGE" in
@@ -207,7 +232,7 @@ case "$STAGE" in
       CPUTHREADS="$BUILD_THREADS" ./compile.sh kernel BOARD=orangepi5-plus BRANCH=current RELEASE=resolute \
         ARMBIAN_FIRMWARE_BRANCH="$MI50_ARMBIAN_FIRMWARE_REF" \
         BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no ENABLE_EXTENSIONS=mi50-amdgpu \
-        PREFER_DOCKER=yes
+        PREFER_DOCKER=yes ARTIFACT_IGNORE_CACHE=yes
     ) 2>&1 | tee "$STAGE_DIR/command.log"
     ;;
   bootchain)

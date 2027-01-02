@@ -1327,3 +1327,38 @@ kernel stage; do not resume the failed attempt because it has no kernel
 attestation. Boot-chain, firmware, final-image, and physical Orange Pi/MI50
 qualification remain gated on their preceding evidence.
 
+## 2027-01-01 — Kernel artifact cache bypass and freshness gate
+
+The first complete local kernel-stage invocation after exact-commit CI passed
+ran the Armbian Docker wrapper successfully but failed four log-evidence
+checks: the GTT patch marker, patched TTM compile marker, Vega20 diagnostic
+patch marker, and both Vega20 object compile markers were absent. The
+kernel package SHA-256 matched the package from the earlier pre-TTM-hook
+attempt, and the Docker build wrapper completed in seconds. Together these
+observations identify an Armbian kernel artifact-cache reuse path: the
+artifact layer can return a previously packaged kernel before it calls
+`compile_kernel`, which means the kernel patch series and
+`kernel_post_patching` invalidation hook are not run for that attempt.
+
+The kernel component command now passes `ARTIFACT_IGNORE_CACHE=yes` to
+Armbian. This bypasses only Armbian's completed kernel-package artifact cache;
+the existing Git source and incremental object caches remain available, so
+the pinned kernel source is patched and the invalidated `amdgpu_ttm.o`
+is rebuilt without deleting cache data. Boot-chain and firmware stages retain
+their existing cache policy.
+
+Before invoking Armbian, the runner now copies any existing matching kernel
+package cache artifacts into the new run's `kernel/prebuild-cache/` tree,
+verifies each copy against its SHA-256, and records a manifest. The kernel
+auditor independently requires the selected package artifact's modification
+time to be newer than that run's `build-start.marker`. A cache hit or stale
+package therefore fails closed even if other source checks pass.
+
+The failed run `local-20270102T064733Z-1028249`, its 30/34 audit report,
+command/build logs, and original package remain retained. Do not resume that
+run: it has no valid kernel attestation. After the new source commit passes
+the exact-commit CI gate, launch a fresh one-shot run. Its next kernel audit
+must show the cache-bypass build's patch/object log evidence and the
+current-run artifact freshness check before boot-chain Stage 2 can begin.
+No physical Orange Pi boot, MI50 PCIe/AMDGPU probe, KFD, ROCm, or workload
+qualification is implied by the kernel package audit.

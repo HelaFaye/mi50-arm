@@ -30,6 +30,18 @@ def strip_ansi_csi(text: str) -> str:
     return ANSI_CSI_ESCAPE.sub("", text)
 
 
+def artifact_is_newer_than_marker(artifact_path: Path, marker_path: Path) -> bool:
+    """Reject an artifact that predates this stage's explicit build-start marker."""
+    try:
+        if artifact_path.is_symlink() or marker_path.is_symlink():
+            return False
+        if not artifact_path.is_file() or not marker_path.is_file():
+            return False
+        return artifact_path.stat().st_mtime_ns > marker_path.stat().st_mtime_ns
+    except OSError:
+        return False
+
+
 def vega20_diagnostic_source_evidence(
     virt_source_text: str, device_source_text: str
 ) -> dict[str, bool]:
@@ -1008,6 +1020,17 @@ class Audit:
 
         artifact = self.latest_package("kernel-rockchip64-current_*.tar")
         self.record_artifact(artifact, "kernel-deb-tar")
+        build_start_marker = build_log.parent / "build-start.marker"
+        artifact_is_fresh = artifact_is_newer_than_marker(artifact, build_start_marker)
+        self.check(
+            "kernel-artifact-built-after-stage-start",
+            artifact_is_fresh,
+            "Kernel package artifact was materialized after this stage started; stale pre-build cache artifacts are rejected",
+            artifact_path=str(artifact),
+            artifact_mtime_ns=artifact.stat().st_mtime_ns if artifact.is_file() and not artifact.is_symlink() else None,
+            build_start_marker=str(build_start_marker),
+            build_start_mtime_ns=build_start_marker.stat().st_mtime_ns if build_start_marker.is_file() and not build_start_marker.is_symlink() else None,
+        )
         with tempfile.TemporaryDirectory(prefix="mi50-kernel-audit-") as tmp:
             extracted = Path(tmp)
             debs = self.package_tar_members(artifact, extracted)

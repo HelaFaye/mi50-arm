@@ -141,6 +141,34 @@ def armbian_linked_worktree_is_found_without_origin() -> bool:
 ARMBIAN_LINKED_WORKTREE_FOUND = armbian_linked_worktree_is_found_without_origin()
 
 
+def kernel_artifact_freshness_regression() -> bool:
+    spec = importlib.util.spec_from_file_location(
+        "mi50_component_audit_freshness", ROOT / "scripts/audit-mi50-bringup-component.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load component audit freshness helper")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory(prefix="mi50-kernel-artifact-freshness-test-") as temp:
+        root = Path(temp)
+        marker = root / "build-start.marker"
+        artifact = root / "kernel-package.tar"
+        marker.write_text("stage start\\n", encoding="utf-8")
+        artifact.write_bytes(b"cached kernel package")
+        os.utime(marker, ns=(2_000_000_000, 2_000_000_000))
+        os.utime(artifact, ns=(1_999_999_999, 1_999_999_999))
+        stale_rejected = not module.artifact_is_newer_than_marker(artifact, marker)
+        os.utime(artifact, ns=(2_000_000_001, 2_000_000_001))
+        current_accepted = module.artifact_is_newer_than_marker(artifact, marker)
+        artifact_link = root / "kernel-package-link.tar"
+        artifact_link.symlink_to(artifact)
+        symlink_rejected = not module.artifact_is_newer_than_marker(artifact_link, marker)
+        return stale_rejected and current_accepted and symlink_rejected
+
+
+KERNEL_ARTIFACT_FRESHNESS_REGRESSION = kernel_artifact_freshness_regression()
+
+
 def armbian_rkbin_checkout_is_bound_from_command_log() -> bool:
     spec = importlib.util.spec_from_file_location(
         "mi50_component_audit", ROOT / "scripts/audit-mi50-bringup-component.py"
@@ -1042,6 +1070,13 @@ checks = {
         and 'getconf _NPROCESSORS_ONLN' in COMPONENT
         and 'CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT' in COMPONENT
         and 'CLEAN_OVERRIDE=$(printenv MI50_ARMBIAN_BUILD_ROOT' in IMAGE
+    ),
+    "kernel stage bypasses stale package cache, preserves prior artifacts, and rejects stale package timestamps": (
+        "PREFER_DOCKER=yes ARTIFACT_IGNORE_CACHE=yes" in COMPONENT
+        and "prebuild-cache-manifest.tsv" in COMPONENT
+        and "cp -a --reflink=auto" in COMPONENT
+        and "kernel-artifact-built-after-stage-start" in AUDIT
+        and KERNEL_ARTIFACT_FRESHNESS_REGRESSION
     ),
     "component audit and attestation bind thread count and builder revision": (
         '"--build-threads", type=int, required=True' in AUDIT
