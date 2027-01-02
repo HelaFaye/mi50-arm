@@ -1,3 +1,60 @@
+## 2027-01-02 — package release architecture and CI review
+
+Reviewed the exact branch head
+`fix/rk3588-mi50-firstboot-diagnostics@7c9e4a0908d3cf7201da0267e20f9c3dbfba725a`.
+Standard CI run
+[53270098986](https://github.com/HelaFaye/mi50-arm/actions/runs/53270098986)
+completed successfully: the static/checks job, ARM64 QEMU discovery/KFD job,
+ARM64 AMDGPU TTM compile job and native ARM64 Resolute customizer job all
+passed. Optional gfx906 workflow
+[53270098943](https://github.com/HelaFaye/mi50-arm/actions/runs/53270098943)
+passed the HSACO/bitsandbytes compile and both x86_64/aarch64 libdrm experiment
+jobs; the self-hosted MI50 job was skipped. These results validate source and
+compile contracts, not a fresh local package build, image build or physical GPU
+operation.
+
+Reviewed the exact pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a` and confirmed its
+`custom_apt_repo` extension hook in
+`lib/functions/rootfs/distro-specific.sh`. The hook exposes
+`CUSTOM_REPO_WHEN` for `rootfs`, `image-early` and `image-late`. Its
+contract warns against adding repositories containing Armbian-produced
+packages during `rootfs` and recommends avoiding possibly conflicting
+sources during `image-early`; `image-late` follows the package installation
+phase. The current MI50 extension does not yet implement this hook.
+
+Added the canonical package release plan at
+`docs/MI50-PACKAGE-RELEASE-PLAN.md` and linked it from the README, image build
+guide, release-readiness policy and AGENTS guidance. The plan establishes a
+first-party signed APT archive as the primary channel for Debian- and
+Ubuntu-based Armbian, with an optional Launchpad PPA only for properly
+source-packaged Ubuntu builds. It keeps image-time installation on the exact
+audited local Armbian package artifacts and schedules APT source/keyring
+injection for `image-late` only.
+
+This is a documentation and architecture milestone, not a deployed package
+repository. No public archive URL, storage host, signing key/fingerprint,
+package manifest generator, publisher, PPA or `custom_apt_repo` integration
+has been provisioned. The package inventory and kernel/firmware package-name
+collision policy remain to be established from a successful fresh Armbian
+build.
+
+The previous local run
+`local-20270102T080202Z-1108630-1-354fe8c2ad1503100a3946e37d13add7ed65f5e0`
+still has passing kernel and boot-chain attestations but a failed firmware
+audit: cache/source provenance was not established. The firmware cache-bypass
+and freshness correction is present at the current branch head and has passed
+standard CI; a new exact-head local firmware build/audit is still required.
+Do not publish or reuse the failed firmware package.
+
+Next: verify the documentation commit's exact-head CI, then create a new
+source-bound local headless run and obtain a passing firmware attestation.
+Inventory the actual packages from that run before choosing final package
+names, dependencies and archive contents. Preserve all previous run
+directories, caches, logs, packages and attestations.
+
+---
+
 ## 2027-01-02 — headless firmware artifact-cache correction
 
 The local run

@@ -137,6 +137,19 @@ hipcc --offload-arch=gfx906 tests/hip-smoke.hip -o /tmp/hip-smoke && /tmp/hip-sm
 | `docs/PROXMOX.md` | Proxmox: official arm64 vs community port, patched kernel, LXC GPU sharing |
 
 
+## Platform package releases
+
+The platform is being prepared for distribution as signed ARM64 Debian
+packages, independently of bootable images. The intended primary package
+channel is a first-party APT archive for Debian- and Ubuntu-based Armbian
+systems. An Ubuntu Launchpad PPA is an optional source-package build route,
+not a destination for uploading existing Armbian-built binary packages.
+
+The package archive is not deployed yet; there is no usable public MI50 APT
+source or installation command at this stage. The release plan covers package
+ownership, provenance, testing, Armbian integration and publication gates:
+[docs/MI50-PACKAGE-RELEASE-PLAN.md](docs/MI50-PACKAGE-RELEASE-PLAN.md).
+
 ## Downstream distributions
 
 The shared platform image can accept an optional, separately pinned downstream

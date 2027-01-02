@@ -454,6 +454,54 @@ disk-backed default.
 The workspace is unmounted and the Armbian source patch is reversed after the
 compile, including on normal failure cleanup.
 
+## MI50 APT package repository integration
+
+The intended package channel for Armbian systems is a first-party signed MI50
+APT archive that serves validated Debian and Ubuntu suites. The archive is
+independent of image publication: each package must pass its component audit,
+source-provenance checks, package metadata/dependency review, license/SBOM
+checks and package-specific install/upgrade tests before publication. The
+complete plan is in
+[MI50 platform package release plan](MI50-PACKAGE-RELEASE-PLAN.md).
+
+### Armbian extension hook and timing
+
+The pinned Armbian framework
+`3342199060c4d79079e2bca39b31ef089697429a` implements
+`custom_apt_repo` in
+`lib/functions/rootfs/distro-specific.sh`. The framework invokes the hook
+after preparing the Debian/Ubuntu and Armbian sources and sets
+`CUSTOM_REPO_WHEN` to `rootfs`, `image-early` or `image-late`.
+Its own hook contract warns extensions not to add repositories containing
+packages produced by `armbian/build` during `rootfs`; it also recommends
+avoiding potentially conflicting sources during `image-early`. The
+`image-late` invocation occurs after the final package installation/upgrade
+phase.
+
+The MI50 integration is planned to follow that contract:
+
+- Continue installing the exact local, audited Armbian-built kernel and
+  firmware packages during image assembly. Do not make the build dependent on
+  availability of a live MI50 package server.
+- Do not enable the MI50 binary archive at `rootfs` or `image-early`.
+  Publish its keyring and source definition only at `image-late`, for
+  subsequent updates on the installed board.
+- Keep official Debian/Ubuntu and Armbian repositories intact. Use a
+  dedicated `Signed-By` keyring, explicit supported suite and ARM64
+  architecture, and fail closed for unknown combinations.
+- Make repository injection opt-in until the public URL, signing-key
+  fingerprint and supported suite matrix are provisioned.
+
+The current `armbian/extensions/mi50-amdgpu.sh` does **not** implement
+`custom_apt_repo` yet. Only the pinned framework hook has been verified;
+there is no active MI50 APT source, keyring or public archive. Image builds
+continue to use their locally staged package artifacts.
+
+A Launchpad PPA may later host Ubuntu source packages that Launchpad can
+rebuild for a validated series/architecture. It does not replace the
+first-party APT archive for Debian-based Armbian and is not a binary upload
+route for prebuilt Armbian packages.
+
 ## Optional downstream distribution layer
 
 The core image builder accepts one optional, pinned downstream customization

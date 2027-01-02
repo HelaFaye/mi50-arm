@@ -163,6 +163,52 @@ image has been built, audited, checksummed, and published. Workflow YAML
 validation, source tests, and component CI jobs alone are not an image
 artifact.
 
+## Independent platform package release readiness
+
+The image maturity score above applies only to bootable images. A package does
+not inherit an image's alpha/beta/RC status, and a passing image-integrity
+audit does not prove that each package can be upgraded, removed or recovered
+safely. A package may be released independently only after its own evidence
+gates pass.
+
+Package release gates are:
+
+1. **Provenance and binary audit:** exact source/framework refs, configuration
+   and patch hashes, current-run package freshness, verified source/cache
+   provenance, package control metadata, ARM64 architecture, dependency
+   closure, payload checks and SHA-256.
+2. **Repository integrity:** signed `Release`/`InRelease` metadata,
+   package-index hashes, a separately provisioned keyring and successful
+   `apt-secure` verification. Never use `trusted=yes` or disable signature
+   checks.
+3. **Installation and upgrade:** clean ARM64 install, dependency resolution,
+   upgrade from the prior package set, remove/reinstall and documented
+   recovery on every advertised Debian/Ubuntu suite.
+4. **Licensing and notices:** exact source/package license texts, firmware
+   redistribution review and artifact-bound SBOM/notice records.
+5. **Hardware evidence:** tracked per package family. Kernel, firmware,
+   AMDGPU/KFD and ROCm hardware claims require relevant physical Orange Pi
+   5 Plus/MI50 tests. User-space diagnostic packages do not acquire GPU
+   qualification merely by being installed in a tested image.
+6. **Promotion:** stable promotion copies the exact tested binary package
+   files from testing; it does not rebuild them. Package SHA-256 values must
+   remain identical across promotion.
+
+Package alpha requires gates 1–4 and a successful clean installation. Package
+beta additionally requires upgrade/removal/recovery tests across its full
+advertised matrix. Hardware-qualified status requires the relevant physical
+tests for that package family. Stable release requires explicit project
+acceptance, a supported update path and no unresolved release-blocking
+security, licensing or ownership issue.
+
+The first-party signed MI50 APT archive is the planned primary route for both
+Debian- and Ubuntu-based Armbian. A Launchpad PPA is optional and limited to
+proper Debian source packages built for validated Ubuntu series and
+architectures; it is not a destination for existing Armbian binary packages.
+The repository-specific architecture, Armbian `custom_apt_repo` hook timing,
+package ownership and remaining decisions are documented in
+[MI50-PACKAGE-RELEASE-PLAN.md](MI50-PACKAGE-RELEASE-PLAN.md).
+
 ## QEMU and protocol-validation scope
 
 The hosted ARM64 QEMU job exercises MI50 discovery fixtures against synthetic

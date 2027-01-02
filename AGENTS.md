@@ -155,6 +155,16 @@ Major integrations include Linux kernel/amdgpu/KFD, ROCm/LLVM, Mesa/Vulkan, and 
   reassembly evidence, and Armbian log.
 
 
+## MI50 platform package releases
+
+- Read `docs/MI50-PACKAGE-RELEASE-PLAN.md` before changing package ownership, versioning, repository generation, signing, publication or downstream consumption.
+- The primary Armbian package channel is a first-party signed APT archive for validated Debian- and Ubuntu-based suites. A Launchpad PPA is optional for properly source-packaged Ubuntu builds; it does not accept our existing Armbian-built binary packages as a substitute.
+- Keep image assembly on the exact local Armbian package artifacts and their audits. Do not make image builds depend on a live public MI50 APT archive.
+- When implementing Armbian repository integration, use the pinned framework's `custom_apt_repo` hook, honor `CUSTOM_REPO_WHEN`, and add the MI50 source/keyring only at `image-late`, after package installation. Never add the MI50 package source at `rootfs` or `image-early` when it contains packages produced by Armbian. Preserve official Debian/Ubuntu and Armbian sources.
+- Keep repository injection and publication opt-in. Require an explicit supported suite/architecture, `Signed-By` keyring, verified repository signatures, exact package hashes, source attestations and licensing/SBOM evidence. Never use `trusted=yes` or weaken `apt-secure`.
+- Audit package-name/version collisions with official Armbian and distribution archives before publishing kernel or firmware packages. Do not use global APT pinning or permit routine APT upgrades to replace RK3588 boot-chain assets until a safe upgrade/recovery contract exists.
+- Promote identical package bytes from testing to stable; record per-family physical hardware qualification separately from build and image-integrity checks.
+
 ## Isolated TheRock ARM64/gfx906 experiment
 
 - Read `experiments/therock/README.md`, its immutable `lock.json`, the source audit, and the native build script before changing this track.
