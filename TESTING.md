@@ -288,17 +288,32 @@ project conversation after redacting host/network identifiers:
 ```bash
 RUN=/mnt/mi50-card/var/log/mi50-bringup/latest
 sudo cat "$RUN/summary.txt"
+sudo python3 - "$RUN/results.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+m = d.get("source_manifest", {})
+b = m.get("boot_chain", {})
+print(json.dumps({
+    "mi50_arm_commit": m.get("mi50_arm_commit"),
+    "kernel_source_ref": m.get("kernel_source_ref"),
+    "armbian_commit": m.get("armbian_commit"),
+    "u_boot_commit": b.get("u_boot_commit"),
+    "rkbin_commit": b.get("rkbin_commit"),
+    "profile": m.get("profile"),
+    "rocm_payload_included": m.get("rocm_payload_included"),
+}, indent=2))
+PY
 sudo cat "$RUN/16-pci-vbios.json"
 sudo cat "$RUN/18-bar5-probe.json"
 sudo grep -E 'SR-IOV diagnostic|MCBP diagnostic|Initialized amdgpu|gfx_target_version|ring .*test|IB test|trn=2 ACK' "$RUN/06-dmesg.txt" | tail -100
 ```
 
-If the summary is lengthy, send it first; it contains the run ID, board/kernel,
-PCI_COMMAND, BAR/ReBAR state, kernel VF/MCBP lines, userspace BAR5 probe and
-check results. The two JSON files provide the structured PCI/VBIOS and
-isolated BAR5 results. Include the image source commit shown in the summary
-or a small filtered excerpt from `results.json` if source provenance is not
-visible. Do not send the proprietary `.rom` cache artifact.
+If the output is lengthy, send the summary and the filtered source-manifest
+excerpt first. The summary contains the run ID, board/kernel, PCI_COMMAND,
+BAR/ReBAR state, kernel VF/MCBP lines, userspace BAR5 probe and check results;
+the Python excerpt prints the immutable image source and boot-chain pins. The
+two JSON files provide the structured PCI/VBIOS and isolated BAR5 results.
+Do not send the proprietary `.rom` cache artifact.
 
 ## 2026-12-28 — first physical OPi5Plus/MI50 boot and next-image diagnostics
 
