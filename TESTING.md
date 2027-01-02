@@ -1,3 +1,36 @@
+## 2027-01-02 — retained headless image-stage checkpoint
+
+The source commit
+[`0415ca3cdfd63010fecad2fcafe731f4e47630e2`](https://github.com/HelaFaye/mi50-arm/commit/0415ca3cdfd63010fecad2fcafe731f4e47630e2)
+passed exact-commit standard CI
+[53281987893](https://github.com/HelaFaye/mi50-arm/actions/runs/53281987893):
+all four required jobs passed. The local retained run
+`local-20270102T082627Z-1162386` now has passing kernel, RK3588 boot-chain,
+and firmware attestations; firmware re-audit passed 26/26 checks. The retained
+CI evidence JSON has SHA-256
+`ce12e2aa35dc80cd4b50468a8794c0ea594f0b0fd74b6b43206f454190a38a64`.
+
+The pinned Armbian build log reached
+`TARGET-REACHED: Done building image [orangepi5-plus]` and copied a new raw
+Resolute image candidate to `output/images`. The outer image-stage runner did
+not complete its final audit/compression/manifest steps. The candidate is
+therefore pending verification, not a passed image artifact.
+
+Recovery inspection found no active Armbian build process or Docker
+containers. The Armbian worktree still has the two expected temporary
+compatibility-patch modifications, both of which pass exact reverse checks;
+its `.tmp` workspace remains mounted on `/dev/loop0` through the retained
+24 GiB scratch file. Do not start another build or remove that file until the
+workspace is unmounted and the reversible patches are restored. The Dec 27
+image set was preserved in the run's
+`pre-image-output-archive-0415ca3cdfd6` directory and its six-file checksum
+verification passed.
+
+The current image wrapper also has an unassigned `KERNEL_LOG_TEXT` reference
+under `set -u`; the current invocation must set it to the retained kernel
+stage log until the code path is corrected. Physical Orange Pi/MI50 validation
+remains untested. See the recovery checkpoint and exact paths in
+[`docs/MI50-IMAGE-CI.md`](docs/MI50-IMAGE-CI.md).
 ## 2027-01-02 — package release architecture and CI review
 
 Reviewed the exact branch head
